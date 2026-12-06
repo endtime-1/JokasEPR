@@ -1,0 +1,9 @@
+DROP TRIGGER IF EXISTS `fin_bill_lines_bi`;
+DROP TRIGGER IF EXISTS `fin_bill_lines_bu`;
+DROP TRIGGER IF EXISTS `fin_bill_lines_bd`;
+DROP TRIGGER IF EXISTS `fin_bills_bd`;
+DROP TRIGGER IF EXISTS `fin_bills_bu`;
+DROP TRIGGER IF EXISTS `fin_supplier_payments_bd`;
+DROP TRIGGER IF EXISTS `fin_supplier_payments_bu`;
+DROP TRIGGER IF EXISTS `fin_bill_allocations_bu`;
+DROP TRIGGER IF EXISTS `fin_bill_allocations_bd`;

@@ -55,7 +55,17 @@ const NAV: NavItem[] = [
       { href: "/fin/sales/incoming", label: "From other modules" }
     ]
   },
-  { href: "/fin/purchases", label: "Purchases", icon: ShoppingCart, permission: "fin.purchases.view" },
+  {
+    href: "/fin/purchases",
+    label: "Purchases",
+    icon: ShoppingCart,
+    permission: "fin.purchases.view",
+    children: [
+      { href: "/fin/purchases", label: "Bills" },
+      { href: "/fin/purchases/payments", label: "Payments" },
+      { href: "/fin/purchases/payables", label: "Aged payables" }
+    ]
+  },
   { href: "/fin/contacts", label: "Contacts", icon: BookUser, permission: "fin.contacts.view" },
   {
     href: "/fin/banking",

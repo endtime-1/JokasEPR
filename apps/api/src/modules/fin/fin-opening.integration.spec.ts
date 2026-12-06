@@ -11,7 +11,9 @@ import { FinContactsService } from "./fin-contacts.service";
 import { FinInvoicesService, isOpeningInvoiceRef } from "./fin-invoices.service";
 import { FinLedgerService } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
+import { FinBillsService } from "./fin-bills.service";
 import { FinOpeningService, isControlRole } from "./fin-opening.service";
+import { FinStockService } from "./fin-stock.service";
 import { FinPaymentAccountsService, ledgerBalancePesewas } from "./fin-payment-accounts.service";
 import { FinReportsService } from "./fin-reports.service";
 import { FinTaxService } from "./fin-tax.service";
@@ -41,6 +43,7 @@ maybe("finance v2 opening balances (real database)", () => {
   let accounts: FinPaymentAccountsService;
   let reports: FinReportsService;
   let opening: FinOpeningService;
+  let bills: FinBillsService;
   const user = "user-1";
   const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
   const AS_AT = "2026-12-31";
@@ -58,7 +61,8 @@ maybe("finance v2 opening balances (real database)", () => {
     invoices = new FinInvoicesService(p, audit, numbering, ledger, tax);
     accounts = new FinPaymentAccountsService(p, audit);
     reports = new FinReportsService(p);
-    opening = new FinOpeningService(p, ledger, invoices, reports, audit);
+    bills = new FinBillsService(p, audit, numbering, ledger, tax, new FinStockService(p));
+    opening = new FinOpeningService(p, ledger, invoices, reports, audit, bills);
   });
   afterAll(async () => {
     await prisma.$disconnect();
@@ -201,6 +205,48 @@ maybe("finance v2 opening balances (real database)", () => {
     });
   });
 
+  describe("suppliers", () => {
+    it("makes one opening bill per supplier: Dr Opening Balance Equity, Cr Accounts payable, no expense, and a second go does nothing", async () => {
+      const c = await setup();
+      const r = await opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: "5200.40", reference: "Old bills 11, 12", dueDate: "2027-01-15" }] }, meta);
+      expect(r.posted).toHaveLength(1);
+      expect(r.failed).toHaveLength(0);
+      expect(await bal(c, "2110")).toBe(-5200.4);
+      expect(await bal(c, "3900")).toBe(5200.4);
+      const bill = await prisma.finBill.findFirstOrThrow({ where: { companyId: c.companyId, contactId: c.supplier.id } });
+      expect(bill.status).toBe("POSTED");
+      expect(bill.externalRef).toBe(`OPENING:${c.supplier.id}`);
+      expect(bill.balanceDue.toString()).toBe("5200.4");
+      const again = await opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: 9999 }] }, meta);
+      expect(again.posted).toHaveLength(0);
+      expect(again.skipped[0].reason).toMatch(/already booked/);
+      expect(await bal(c, "2110")).toBe(-5200.4);
+      const s = await opening.status(c.companyId);
+      expect(s.suppliers).toMatchObject({ available: true, count: 1, total: "5200.40" });
+      expect(s.trialBalance?.balanced).toBe(true);
+    });
+    it("refuses a customer, a negative figure and a duplicate row, and skips zero", async () => {
+      const c = await setup();
+      await expect(opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.ada.id, amount: 5 }] }, meta)).rejects.toThrow(/not marked as a supplier/);
+      await expect(opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: -5 }] }, meta)).rejects.toThrow(/Supplier Advances/);
+      await expect(opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: 1 }, { contactId: c.supplier.id, amount: 2 }] }, meta)).rejects.toThrow(/twice/);
+      const r = await opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: 0 }] }, meta);
+      expect(r.skipped).toHaveLength(1);
+    });
+    it("corrects a wrong figure by voiding the opening bill and booking it again under a new reference", async () => {
+      const c = await setup();
+      await opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: 1000 }] }, meta);
+      const first = await prisma.finBill.findFirstOrThrow({ where: { companyId: c.companyId, contactId: c.supplier.id } });
+      await bills.voidBill(c.companyId, user, first.id, "Wrong figure", meta);
+      expect(await bal(c, "2110")).toBe(0);
+      const r = await opening.postSuppliers(c.companyId, user, { asAt: AS_AT, rows: [{ contactId: c.supplier.id, amount: 1200 }] }, meta);
+      expect(r.posted).toHaveLength(1);
+      expect(await bal(c, "2110")).toBe(-1200);
+      expect(await bal(c, "3900")).toBe(1200);
+      expect((await prisma.finBill.findMany({ where: { companyId: c.companyId, contactId: c.supplier.id } })).map((b) => b.externalRef).sort()).toEqual([`OPENING:${c.supplier.id}`, `OPENING:${c.supplier.id}#2`]);
+    });
+  });
+
   describe("status and the whole set", () => {
     it("shows what is booked, keeps the books balanced and the equity figure equal to the sum", async () => {
       const c = await setup();
@@ -216,7 +262,7 @@ maybe("finance v2 opening balances (real database)", () => {
       expect(s.other).toHaveLength(1);
       expect(s.equity.balance).toBe("42500.00");
       expect(s.trialBalance?.balanced).toBe(true);
-      expect(s.suppliers.available).toBe(false);
+      expect(s.suppliers).toMatchObject({ available: true, count: 0, total: "0.00" });
     });
     it("cannot book into a closed period", async () => {
       const c = await setup();

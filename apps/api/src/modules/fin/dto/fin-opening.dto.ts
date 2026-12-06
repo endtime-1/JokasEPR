@@ -43,3 +43,18 @@ export class OpeningOtherDto {
   @IsOptional() @IsString() @MaxLength(200) note?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => OpeningOtherLineDto) lines!: OpeningOtherLineDto[];
 }
+
+/** What the business still owed one supplier on the balance date. */
+export class OpeningSupplierRowDto {
+  @IsUUID() contactId!: string;
+  @IsDefined() amount!: string | number;
+  /** Blank = due on the balance date (already due). */
+  @IsOptional() @IsDateString() dueDate?: string;
+  /** A note kept on the opening bill, such as the old invoice numbers. */
+  @IsOptional() @IsString() @MaxLength(300) reference?: string;
+}
+
+export class OpeningSuppliersDto {
+  @IsDateString() asAt!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => OpeningSupplierRowDto) rows!: OpeningSupplierRowDto[];
+}

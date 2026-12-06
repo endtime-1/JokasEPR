@@ -1,3 +1,3 @@
-import { PurchasesPlaceholder } from "../../../components/fin/fin-route-pages";
+import { FinBillsPage } from "../../../components/fin/fin-purchases-pages";
 
-export default PurchasesPlaceholder;
+export default FinBillsPage;

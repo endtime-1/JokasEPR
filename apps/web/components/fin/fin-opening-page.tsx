@@ -20,12 +20,12 @@ type Status = {
   customers: { count: number; total: string; rows: { id: string; number: string | null; status: string; total: string; customer: { id: string; code: string; name: string } }[] };
   stock: { total: string };
   other: { id: string; reference: string; date: string; description: string; total: string }[];
-  suppliers: { available: boolean; note: string };
+  suppliers: { available: boolean; count: number; total: string; rows: { id: string; number: string | null; status: string; total: string; supplier: { id: string; code: string; name: string } }[] };
   equity: { account: { id: string; code: string; name: string } | null; balance: string };
   trialBalance: { balanced: boolean; totals: Record<string, number> } | null;
 };
 
-type Result = { posted: unknown[]; skipped: { reason: string; name?: string; customer?: string }[]; failed?: { customer: string; reason: string }[] };
+type Result = { posted: unknown[]; skipped: { reason: string; name?: string; customer?: string; supplier?: string }[]; failed?: { customer?: string; supplier?: string; reason: string }[] };
 
 const cedi = (s: string | number) => Number(s).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Accounts that have their own detail ledger: the free-form step refuses them (the server enforces the same). */
@@ -67,12 +67,9 @@ export function FinOpeningPage() {
 
             <CashStep status={status} asAt={asAt} canPost={canPost} reload={load} />
             <CustomersStep status={status} asAt={asAt} canPost={canPost} reload={load} />
+            <SuppliersStep status={status} asAt={asAt} canPost={canPost} reload={load} />
             <StockStep status={status} />
             <OtherStep status={status} asAt={asAt} canPost={canPost} reload={load} />
-            <section className="app-card space-y-2 p-5">
-              <h2 className="text-base font-bold text-ink">Suppliers we owe</h2>
-              <p className="text-sm text-ink/60">{status.suppliers.note} Until then, leave supplier balances out: they are not lost, they simply come in as opening bills so every supplier statement ties to the books.</p>
-            </section>
             <ReviewStep status={status} />
           </>
         )}
@@ -100,8 +97,8 @@ function Outcome({ result, error }: { result: Result | null; error: string }) {
       {result && (
         <div className="rounded-lg bg-field p-3 text-sm text-ink/80">
           <p className="font-medium">{result.posted.length} booked{result.skipped.length ? `, ${result.skipped.length} skipped` : ""}{result.failed?.length ? `, ${result.failed.length} failed` : ""}.</p>
-          {result.skipped.map((s, i) => <p key={`s${i}`} className="text-ink/60">{s.name ?? s.customer}: {s.reason}</p>)}
-          {result.failed?.map((s, i) => <p key={`f${i}`} className="text-red-700">{s.customer}: {s.reason}</p>)}
+          {result.skipped.map((s, i) => <p key={`s${i}`} className="text-ink/60">{s.name ?? s.customer ?? s.supplier}: {s.reason}</p>)}
+          {result.failed?.map((s, i) => <p key={`f${i}`} className="text-red-700">{s.customer ?? s.supplier}: {s.reason}</p>)}
         </div>
       )}
     </>
@@ -183,7 +180,7 @@ function CustomersStep({ status, asAt, canPost, reload }: { status: Status; asAt
       if (!line) continue;
       const parts = line.includes("\t") ? line.split("\t") : line.split(/,(?=[^,]*$)|,(?=[^,]*,[^,]*$)/);
       const name = (parts[0] ?? "").trim().replace(/^"|"$/g, "");
-      const amountText = (parts[1] ?? "").replace(/[^0-9.\-]/g, "");
+      const amountText = (parts[1] ?? "").replace(/[^0-9.-]/g, "");
       const due = (parts[2] ?? "").trim();
       const match = contacts.find((c) => c.code.toLowerCase() === name.toLowerCase()) ?? contacts.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (!match || !amountText || Number.isNaN(Number(amountText))) { missed.push(line); continue; }
@@ -263,11 +260,119 @@ function CustomersStep({ status, asAt, canPost, reload }: { status: Status; asAt
   );
 }
 
-// ─── 3. stock ────────────────────────────────────────────────────────────────
+// ─── 3. suppliers ────────────────────────────────────────────────────────────
+
+type SuppRow = { contactId: string; amount: string; dueDate: string; reference: string };
+
+function SuppliersStep({ status, asAt, canPost, reload }: { status: Status; asAt: string; canPost: boolean; reload: () => void }) {
+  const [contacts, setContacts] = useState<FinContact[]>([]);
+  const [rows, setRows] = useState<SuppRow[]>([]);
+  const [paste, setPaste] = useState("");
+  const [unmatched, setUnmatched] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+
+  useEffect(() => {
+    finGet<FinContact[]>("/contacts?type=supplier&activeOnly=true&take=200").then((r) => setContacts(r.data)).catch(() => undefined);
+  }, []);
+  const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const booked = new Set(status.suppliers.rows.filter((r) => r.status === "POSTED").map((r) => r.supplier.id));
+
+  /** Reads "supplier, amount[, due date]" lines (tab or comma separated, as pasted from a spreadsheet) and matches them to suppliers by code or name. */
+  function applyPaste() {
+    const added: SuppRow[] = [];
+    const missed: string[] = [];
+    for (const raw of paste.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      const parts = line.includes("\t") ? line.split("\t") : line.split(/,(?=[^,]*$)|,(?=[^,]*,[^,]*$)/);
+      const name = (parts[0] ?? "").trim().replace(/^"|"$/g, "");
+      const amountText = (parts[1] ?? "").replace(/[^0-9.-]/g, "");
+      const due = (parts[2] ?? "").trim();
+      const match = contacts.find((c) => c.code.toLowerCase() === name.toLowerCase()) ?? contacts.find((c) => c.name.toLowerCase() === name.toLowerCase());
+      if (!match || !amountText || Number.isNaN(Number(amountText))) { missed.push(line); continue; }
+      if (!added.some((a) => a.contactId === match.id)) added.push({ contactId: match.id, amount: amountText, dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "", reference: "" });
+    }
+    setRows((cur) => [...cur.filter((r) => !added.some((a) => a.contactId === r.contactId)), ...added]);
+    setUnmatched(missed);
+    if (!missed.length) setPaste("");
+  }
+
+  const patch = (i: number, p: Partial<SuppRow>) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const total = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const r = await finSend<Result>("POST", "/accounting/opening/suppliers", { asAt, rows: rows.map((r) => ({ contactId: r.contactId, amount: r.amount.replace(/,/g, ""), ...(r.dueDate ? { dueDate: r.dueDate } : {}), ...(r.reference.trim() ? { reference: r.reference.trim() } : {}) })) });
+      setResult(r.data); setRows([]); reload();
+    } catch (err) { setError(errMsg(err, "Could not book the supplier balances.")); } finally { setBusy(false); }
+  }
+
+  return (
+    <StepShell n={3} title="Suppliers we owe" done={status.suppliers.count > 0}>
+      <p className="text-sm text-ink/60">One opening bill per supplier for what the business still owed them on the balance date. It is not a purchase: nothing is added to expenses or tax, and each supplier&apos;s balance and ageing start correctly. Suppliers must already exist under Contacts.</p>
+      {status.suppliers.count > 0 && <p className="text-sm text-ink/70">Booked so far: {status.suppliers.count} supplier{status.suppliers.count === 1 ? "" : "s"}, GHS {cedi(status.suppliers.total)}.</p>}
+      {canPost && (
+        <form onSubmit={submit} className="space-y-3">
+          <FormField label="Paste from a spreadsheet: supplier name (or code), amount, optional due date (YYYY-MM-DD)">
+            <textarea className={`${control} min-h-24 font-mono text-xs`} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"Feed Mill Ltd\t4200.75\nVet Supplies\t800"} />
+          </FormField>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="app-button-secondary" disabled={!paste.trim() || contacts.length === 0} onClick={applyPaste}>Match to suppliers</button>
+            <select className="app-control" value="" onChange={(e) => { if (e.target.value) setRows((cur) => (cur.some((r) => r.contactId === e.target.value) ? cur : [...cur, { contactId: e.target.value, amount: "", dueDate: "", reference: "" }])); }}>
+              <option value="">Add one supplier…</option>
+              {contacts.filter((c) => !booked.has(c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          {unmatched.length > 0 && (
+            <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+              <p className="font-medium">These lines were not matched to a supplier. Fix the name, or add the supplier under Contacts:</p>
+              {unmatched.map((u, i) => <p key={i} className="font-mono text-xs">{u}</p>)}
+            </div>
+          )}
+          {rows.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-sm">
+                <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Supplier</th><th className="py-1 pr-3">We owe (GHS)</th><th className="py-1 pr-3">Due date</th><th className="py-1 pr-3">Note</th><th /></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {rows.map((r, i) => (
+                    <tr key={r.contactId}>
+                      <td className="py-2 pr-3 font-medium">{byId.get(r.contactId)?.name ?? "?"}{booked.has(r.contactId) && <span className="ml-2 text-xs text-amber-700">already booked</span>}</td>
+                      <td className="w-36 py-2 pr-3"><input inputMode="decimal" className={control} value={r.amount} onChange={(e) => patch(i, { amount: e.target.value })} /></td>
+                      <td className="w-40 py-2 pr-3"><input type="date" className={control} value={r.dueDate} onChange={(e) => patch(i, { dueDate: e.target.value })} /></td>
+                      <td className="py-2 pr-3"><input className={control} maxLength={300} value={r.reference} onChange={(e) => patch(i, { reference: e.target.value })} placeholder="e.g. old invoice numbers" /></td>
+                      <td className="py-2"><button type="button" aria-label="Remove" className="rounded p-2 text-ink/50 hover:bg-field" onClick={() => setRows((cur) => cur.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" aria-hidden /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-sm text-ink/70">{rows.length} supplier{rows.length === 1 ? "" : "s"}, total GHS {cedi(total)}</p>
+            </div>
+          )}
+          <Outcome result={result} error={error} />
+          <button type="submit" className="app-button-primary" disabled={busy || rows.length === 0 || rows.some((r) => !(Number(r.amount.replace(/,/g, "")) > 0)) || !asAt}>{busy ? <Spinner size="xs" /> : null} Book {rows.length || ""} opening bill{rows.length === 1 ? "" : "s"}</button>
+        </form>
+      )}
+      {status.suppliers.rows.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-ink/70">Opening bills booked</summary>
+          <ul className="mt-2 divide-y divide-line">
+            {status.suppliers.rows.map((r) => <li key={r.id} className="flex justify-between py-1.5"><span>{r.supplier.name} <span className="text-xs text-ink/45">{r.number ?? "draft"}{r.status === "VOID" ? " (void)" : ""}</span></span><span>{cedi(r.total)}</span></li>)}
+          </ul>
+        </details>
+      )}
+    </StepShell>
+  );
+}
+
+// ─── 4. stock ────────────────────────────────────────────────────────────────
 
 function StockStep({ status }: { status: Status }) {
   return (
-    <StepShell n={3} title="Stock" done={Number(status.stock.total) > 0}>
+    <StepShell n={4} title="Stock" done={Number(status.stock.total) > 0}>
       <p className="text-sm text-ink/60">Stock comes in through Items, so quantities and values always agree. Import your items with an opening quantity and unit cost, dated on the balance date.</p>
       <p className="text-sm text-ink/70">Opening stock booked so far: GHS {cedi(status.stock.total)}. <Link href="/fin/items" className="text-brand underline">Go to Items</Link></p>
     </StepShell>
@@ -308,7 +413,7 @@ function OtherStep({ status, asAt, canPost, reload }: { status: Status; asAt: st
   }
 
   return (
-    <StepShell n={4} title="Everything else" done={status.other.length > 0}>
+    <StepShell n={5} title="Everything else" done={status.other.length > 0}>
       <p className="text-sm text-ink/60">Fixed assets, accumulated depreciation, loans, owner&apos;s capital and any other balance. Enter each as a debit or a credit. Opening Balance Equity takes the other side automatically, so the entry always balances. Cash, customers, suppliers and stock have their own steps.</p>
       {status.other.length > 0 && (
         <ul className="divide-y divide-line text-sm">
@@ -354,7 +459,7 @@ function OtherStep({ status, asAt, canPost, reload }: { status: Status; asAt: st
 function ReviewStep({ status }: { status: Status }) {
   const eq = Number(status.equity.balance);
   return (
-    <StepShell n={5} title="Review and close">
+    <StepShell n={6} title="Review and close">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Books balanced</p><p className="text-lg font-bold">{status.trialBalance ? (status.trialBalance.balanced ? "Yes" : "NO: check the trial balance") : "Nothing booked yet"}</p></div>
         <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Opening Balance Equity ({status.equity.account?.code ?? "3900"})</p><p className="text-lg font-bold">GHS {cedi(Math.abs(eq))} {eq >= 0 ? "credit" : "debit"}</p></div>

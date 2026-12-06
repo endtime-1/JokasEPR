@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { OpeningCashDto, OpeningCustomersDto, OpeningOtherDto } from "./dto/fin-opening.dto";
+import { OpeningCashDto, OpeningCustomersDto, OpeningOtherDto, OpeningSuppliersDto } from "./dto/fin-opening.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
+import { FinBillsService, OPENING_BILL_PREFIX } from "./fin-bills.service";
+import { isControlRole } from "./fin-control-roles";
 import { FinInvoicesService, OPENING_INVOICE_PREFIX } from "./fin-invoices.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
@@ -12,11 +14,7 @@ export const OPENING_CASH = "FIN_OPENING_CASH";
 export const OPENING_OTHER = "FIN_OPENING_OTHER";
 const STOCK_OPENING = "FIN_STOCK_OPENING";
 
-/** Accounts that have their own detail ledger (customers, suppliers, stock, cash accounts). Their opening balance comes in through that detail, so the control total can never drift from it. */
-const CONTROL_ROLES = new Set(["receivable", "payable", "customer_credit", "opening_equity"]);
-export function isControlRole(role: string | null | undefined): boolean {
-  return !!role && (CONTROL_ROLES.has(role) || role === "inventory" || role.startsWith("inventory_"));
-}
+export { isControlRole };
 
 /**
  * Opening balances: what the business owned and owed on the day before the new books start.
@@ -31,13 +29,14 @@ export class FinOpeningService {
     private readonly ledger: FinLedgerService,
     private readonly invoices: FinInvoicesService,
     private readonly reports: FinReportsService,
-    private readonly audit: FinAuditService
+    private readonly audit: FinAuditService,
+    private readonly bills: FinBillsService
   ) {}
 
   // ─── status ─────────────────────────────────────────────────────────────────
 
   async status(companyId: string) {
-    const [entries, paymentAccounts, openingInvoices, equity, locked] = await Promise.all([
+    const [entries, paymentAccounts, openingInvoices, openingBills, equity, locked] = await Promise.all([
       this.prisma.finJournalEntry.findMany({
         where: { companyId, type: "OPENING", status: { in: COUNTED } },
         select: { id: true, reference: true, entryDate: true, description: true, status: true, sourceModule: true, sourceId: true, totalDebit: true, lines: { select: { accountId: true, debit: true, credit: true } } },
@@ -45,6 +44,7 @@ export class FinOpeningService {
       }),
       this.prisma.finPaymentAccount.findMany({ where: { companyId }, include: { ledgerAccount: { select: { id: true, code: true, name: true } } }, orderBy: [{ isActive: "desc" }, { name: "asc" }] }),
       this.prisma.finInvoice.findMany({ where: { companyId, externalRef: { startsWith: OPENING_INVOICE_PREFIX } }, select: { id: true, number: true, status: true, total: true, issueDate: true, contact: { select: { id: true, code: true, name: true } } }, orderBy: { createdAt: "asc" } }),
+      this.prisma.finBill.findMany({ where: { companyId, externalRef: { startsWith: OPENING_BILL_PREFIX } }, select: { id: true, number: true, status: true, total: true, billDate: true, contact: { select: { id: true, code: true, name: true } } }, orderBy: { createdAt: "asc" } }),
       this.prisma.finAccount.findFirst({ where: { companyId, systemRole: "opening_equity" }, select: { id: true, code: true, name: true } }),
       this.ledger.lockedThrough(companyId)
     ]);
@@ -65,6 +65,9 @@ export class FinOpeningService {
 
     const liveInvoices = openingInvoices.filter((i) => i.status === "SENT");
     const customersTotal = liveInvoices.reduce((s, i) => s + decimalToPesewas(i.total), 0);
+
+    const liveBills = openingBills.filter((b) => b.status === "POSTED");
+    const suppliersTotal = liveBills.reduce((s, b) => s + decimalToPesewas(b.total), 0);
 
     let stock = 0;
     for (const e of live.filter((x) => x.sourceModule === STOCK_OPENING)) stock += decimalToPesewas(e.totalDebit);
@@ -89,10 +92,72 @@ export class FinOpeningService {
       customers: { count: liveInvoices.length, total: pesewasToDecimal(customersTotal), rows: openingInvoices.map((i) => ({ id: i.id, number: i.number, status: i.status, total: pesewasToDecimal(decimalToPesewas(i.total)), customer: i.contact })) },
       stock: { total: pesewasToDecimal(stock) },
       other,
-      suppliers: { available: false, note: "Money owed to suppliers is entered as opening bills once Purchases is available." },
+      suppliers: { available: true, count: liveBills.length, total: pesewasToDecimal(suppliersTotal), rows: openingBills.map((b) => ({ id: b.id, number: b.number, status: b.status, total: pesewasToDecimal(decimalToPesewas(b.total)), supplier: b.contact })) },
       equity: { account: equity, balance: pesewasToDecimal(equityPesewas) },
       trialBalance: tb ? { balanced: tb.balanced, totals: tb.totals } : null
     };
+  }
+
+  // ─── suppliers ──────────────────────────────────────────────────────────────
+
+  /** One opening bill per supplier: what the business still owed them on the balance date. Dr Opening Balance Equity, Cr Accounts payable. */
+  async postSuppliers(companyId: string, userId: string, dto: OpeningSuppliersDto, meta: RequestMeta) {
+    const asAt = parseDay(dto.asAt);
+    await this.assertSameDate(companyId, asAt);
+    const seen = new Set<string>();
+    for (const row of dto.rows) {
+      if (seen.has(row.contactId)) throw new BadRequestException("A supplier is listed twice. Add their amounts together.");
+      seen.add(row.contactId);
+    }
+    const posted: { supplier: string; number: string; amount: string }[] = [];
+    const skipped: { supplier: string; reason: string }[] = [];
+    const failed: { supplier: string; reason: string }[] = [];
+    for (const row of dto.rows) {
+      const contact = await this.prisma.finContact.findFirst({ where: { id: row.contactId, companyId }, select: { id: true, name: true, isSupplier: true } });
+      if (!contact) throw new BadRequestException("One of the suppliers does not exist.");
+      const amount = toPesewas(row.amount, `The amount for ${contact.name}`);
+      if (amount === 0) {
+        skipped.push({ supplier: contact.name, reason: "Zero, nothing to book." });
+        continue;
+      }
+      if (amount < 0) throw new BadRequestException(`${contact.name}: money a supplier owes you (a prepayment or credit) is not an opening bill. Enter it in the "Everything else" step against Supplier Advances.`);
+      if (!contact.isSupplier) throw new BadRequestException(`${contact.name} is not marked as a supplier.`);
+      const base = `${OPENING_BILL_PREFIX}${contact.id}`;
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const found = await tx.finBill.findMany({ where: { companyId, OR: [{ externalRef: base }, { externalRef: { startsWith: `${base}#` } }] }, select: { id: true, status: true, externalRef: true } });
+          if (found.some((b) => b.status === "POSTED")) {
+            skipped.push({ supplier: contact.name, reason: "An opening balance is already booked. Void that bill first to change it." });
+            return;
+          }
+          // A draft left by an earlier try is finished; otherwise a voided one is corrected under a new versioned reference.
+          const draftLeft = found.find((b) => b.status === "DRAFT");
+          const ref = found.length === 0 ? base : `${base}#${found.length + 1}`;
+          let billId = draftLeft?.id;
+          if (!billId) {
+            const draft = await this.bills.createDraft(
+              companyId, userId,
+              {
+                contactId: contact.id,
+                billDate: dayString(asAt),
+                dueDate: row.dueDate ? dayString(parseDay(row.dueDate)) : dayString(asAt),
+                supplierRef: "Opening balance",
+                notes: row.reference?.trim() || `Balance brought forward as at ${dayString(asAt)}`,
+                lines: [{ description: `Balance brought forward as at ${dayString(asAt)}`, quantity: 1, unitCost: pesewasToDecimal(amount) }]
+              } as never,
+              meta, { externalRef: ref }, tx
+            );
+            billId = draft.id;
+          }
+          const post = await this.bills.post(companyId, userId, billId, meta, tx);
+          posted.push({ supplier: contact.name, number: post.number, amount: pesewasToDecimal(amount) });
+        });
+      } catch (e) {
+        failed.push({ supplier: contact.name, reason: e instanceof Error ? e.message : "Could not book this supplier." });
+      }
+    }
+    await this.audit.write({ companyId, userId, area: "accounting", action: "OPENING_SUPPLIERS", entityType: "FinOpening", summary: `Booked opening balances for ${posted.length} supplier(s) as at ${dayString(asAt)}`, after: { posted: posted.length, skipped: skipped.length, failed: failed.length }, ...meta });
+    return { asAt: dayString(asAt), posted, skipped, failed };
   }
 
   // ─── cash, bank, mobile money ───────────────────────────────────────────────

@@ -18,7 +18,8 @@ export type StockMoveInput = {
   cost4?: number;
   /** For stock coming IN: the total value, when that is the figure you have (it wins over cost4). */
   valuePesewas?: number;
-  /** For stock coming IN that undoes an earlier out-movement (a sale return): put it back at exactly this value. */
+  /** For stock going OUT that undoes an earlier in-movement (a voided bill, a debit note): take it out at exactly this value, not the average. */
+  outValuePesewas?: number;
   sourceModule: string;
   sourceId: string;
   reference?: string;
@@ -90,7 +91,10 @@ export class FinStockService {
       }
       // Anything beyond what we hold is taken at zero cost; what we do hold is taken at the average.
       const covered = Math.max(Math.min(out, onHand), 0);
-      valueChange = -costOfStockOut(value, onHand, covered);
+      valueChange = input.outValuePesewas !== undefined ? -input.outValuePesewas : -costOfStockOut(value, onHand, covered);
+      if (input.outValuePesewas !== undefined && (input.outValuePesewas < 0 || value + valueChange < 0)) {
+        throw new BadRequestException(`${item.name}: the stock value left (${pesewasToDecimal(value)}) is less than the ${pesewasToDecimal(input.outValuePesewas)} that has to come out.`);
+      }
     }
 
     const newQty = onHand + qty;

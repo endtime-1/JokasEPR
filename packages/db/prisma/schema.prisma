@@ -8006,6 +8006,8 @@ model FinContact {
   deposits  FinCustomerDeposit[]
   recurring FinRecurringInvoice[]
   payments  FinPayment[]
+  finBills            FinBill[]
+  finSupplierPayments FinSupplierPayment[]
 
   @@unique([companyId, code])
   @@index([companyId, name])
@@ -8995,4 +8997,128 @@ model FinPosRefundPayment {
 
   @@index([refundId])
   @@map("fin_pos_refund_payments")
+}
+
+// ─── Purchases: supplier bills and payments to suppliers ───
+enum FinBillStatus {
+  DRAFT
+  POSTED
+  VOID
+}
+
+// What a supplier invoiced us. DRAFT while being typed; POSTED puts it in the books (Dr expense or stock, Cr payables).
+model FinBill {
+  id             String           @id @default(uuid())
+  companyId      String
+  // Our own number, assigned when the bill is posted, so drafts never burn a number.
+  number         String?          @db.VarChar(40)
+  // The supplier's own invoice number. Warned about (not blocked) when the same supplier repeats it.
+  supplierRef    String?          @db.VarChar(80)
+  contactId      String
+  billDate       DateTime         @db.Date
+  dueDate        DateTime         @db.Date
+  status         FinBillStatus    @default(DRAFT)
+  paymentStatus  FinPaymentStatus @default(UNPAID)
+  currency       String           @default("GHS") @db.VarChar(3)
+  subtotal       Decimal          @default(0) @db.Decimal(15, 2)
+  discountTotal  Decimal          @default(0) @db.Decimal(15, 2)
+  taxTotal       Decimal          @default(0) @db.Decimal(15, 2)
+  total          Decimal          @default(0) @db.Decimal(15, 2)
+  paidAmount     Decimal          @default(0) @db.Decimal(15, 2)
+  debitedAmount  Decimal          @default(0) @db.Decimal(15, 2)
+  balanceDue     Decimal          @default(0) @db.Decimal(15, 2)
+  notes          String?          @db.VarChar(1000)
+  postedAt       DateTime?
+  voidedAt       DateTime?
+  voidReason     String?          @db.VarChar(300)
+  journalEntryId String?          @db.VarChar(36)
+  // "OPENING:<contact id>" for an opening supplier balance; "GRN:<id>" later for a bill made from a goods receipt. Unique per company.
+  externalRef    String?          @db.VarChar(100)
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  contact     FinContact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  lines       FinBillLine[]
+  allocations FinBillAllocation[]
+
+  @@unique([companyId, number])
+  @@unique([companyId, externalRef])
+  @@index([companyId, status])
+  @@index([companyId, contactId])
+  @@index([companyId, billDate])
+  @@index([companyId, dueDate])
+  @@index([companyId, paymentStatus])
+  @@index([companyId, contactId, supplierRef])
+  @@map("fin_bills")
+}
+
+model FinBillLine {
+  id              String  @id @default(uuid())
+  billId          String
+  lineNo          Int
+  itemId          String? @db.VarChar(36)
+  description     String  @db.VarChar(300)
+  quantity        Decimal @db.Decimal(15, 4)
+  unitCost        Decimal @db.Decimal(15, 2)
+  discountPercent Decimal @default(0) @db.Decimal(5, 2)
+  discountAmount  Decimal @default(0) @db.Decimal(15, 2)
+  taxCodeId       String?
+  taxRatePercent  Decimal @default(0) @db.Decimal(7, 4)
+  // Copied from the tax code when the line is priced: recoverable tax is claimed back, the rest is added to the cost.
+  taxRecoverable  Boolean @default(false)
+  // Expense (or asset) account for a line with no stock item. Blank = the Purchases account.
+  accountId       String?
+  lineNet         Decimal @db.Decimal(15, 2)
+  lineTax         Decimal @default(0) @db.Decimal(15, 2)
+  lineTotal       Decimal @db.Decimal(15, 2)
+
+  bill FinBill @relation(fields: [billId], references: [id], onDelete: Restrict)
+
+  @@index([billId])
+  @@map("fin_bill_lines")
+}
+
+// Money paid to a supplier, fully allocated to one or more bills. (A payment with no bill uses fin_payments.)
+model FinSupplierPayment {
+  id                String       @id @default(uuid())
+  companyId         String
+  number            String       @db.VarChar(40)
+  contactId         String
+  paymentDate       DateTime     @db.Date
+  amount            Decimal      @db.Decimal(15, 2)
+  method            FinPayMethod
+  paidFromAccountId String
+  reference         String?      @db.VarChar(100)
+  notes             String?      @db.VarChar(500)
+  status            FinDocState  @default(POSTED)
+  journalEntryId    String?      @db.VarChar(36)
+  voidedAt          DateTime?
+  voidReason        String?      @db.VarChar(300)
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  contact     FinContact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  allocations FinBillAllocation[]
+
+  @@unique([companyId, number])
+  @@index([companyId, paymentDate])
+  @@index([companyId, contactId])
+  @@map("fin_supplier_payments")
+}
+
+model FinBillAllocation {
+  id        String  @id @default(uuid())
+  paymentId String
+  billId    String
+  amount    Decimal @db.Decimal(15, 2)
+
+  payment FinSupplierPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  bill    FinBill            @relation(fields: [billId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, billId])
+  @@index([billId])
+  @@map("fin_bill_allocations")
 }

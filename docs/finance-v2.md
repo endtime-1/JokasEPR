@@ -93,9 +93,22 @@ A wizard for the day before the new books start (for a 1 January start, balances
 - **Customers:** one invoice per customer with `externalRef = OPENING:<contactId>` (`#2`, `#3` after a void; the database forbids changing an invoice's reference). Issuing it posts Dr Receivable, Cr Opening Balance Equity, never income or tax. Customer statements and ageing start right.
 - **Stock:** comes through Items (import with opening quantities and costs, dated the balance date). The wizard only shows the total.
 - **Everything else:** free-form debit/credit lines (fixed assets, accumulated depreciation, loans, capital...), one entry (`FIN_OPENING_OTHER`, idempotent by a key made by the screen); equity takes the other side. Receivable, payable, customer credit, inventory and cash/bank accounts are refused (they have their own detail).
-- **Suppliers:** wait for Purchases (opening bills).
+- **Suppliers:** one opening bill per supplier (Purchases).
 - All opening entries must share one balance date. Needs `fin.accounting.settings` to post, `fin.accounting.view` to look.
 - Closing the books through the balance date is allowed only once that day has ended (existing rule).
+
+## Purchases (`/fin/purchases`)
+
+Supplier bills and payments to suppliers. Everything posts through the one ledger; posted bills and payments are never edited or deleted, only voided (an exact reversing entry).
+
+- **Bills.** Draft, edit, delete while a draft; **Post** numbers it (BILL-...) and books `Dr expense or stock, Dr tax claimed back, Cr Accounts payable`. Each bill also keeps the supplier's own invoice number; the same number entered twice for one supplier shows a warning, never a block.
+- **Tax.** The tax code's "recoverable" flag decides it: claimable tax is debited to the VAT account (2180, which must be switched on, a bill refuses to post otherwise and says so); any other tax is added to the cost.
+- **Stock.** A line with a stock item puts the goods into stock (weighted average) at the line's cost in the same transaction. **Void** takes the stock back out at exactly that value (not the current average) and is refused if some of it has already been used.
+- **Paying.** `Purchases > Payments`: pick a supplier, type the amount against each open bill (part-payments allowed), pick the cash/bank/mobile money account. `Dr Accounts payable, Cr the money account`. A payment must be fully allocated to bills (no advances yet). Voiding a payment puts its bills back to unpaid.
+- **Aged payables.** What is owed to each supplier, by how late it is (counted from the due date).
+- **Opening supplier balances.** Step 3 of the Opening Balances wizard books one opening bill per supplier (`externalRef OPENING:<contact id>`, corrections `#2`, `#3`): `Dr Opening Balance Equity, Cr Accounts payable`, no expense.
+- **Database.** Migrations `20261206000000_fin_purchases` (4 tables) and `20261206000100_fin_purchases_triggers` (9 triggers; posted bills and payments are immutable, balance must equal total - paid - debited). Each has a down.sql.
+- **Not built yet:** expenses with an approval limit, debit notes, attachments, purchase orders, bills from goods receipts (the integration switch still waits for these).
 
 ## Rules it enforces
 
