@@ -14,6 +14,8 @@ export const FIN_DOC_TYPES: Record<string, { label: string; prefix: string; incl
   POS_SESSION: { label: "Till session", prefix: "TILL" },
   BILL: { label: "Supplier bill", prefix: "BILL" },
   PAYMENT: { label: "Payment", prefix: "PAY" },
+  EXPENSE: { label: "Expense", prefix: "EXP" },
+  DEBIT_NOTE: { label: "Supplier debit note", prefix: "DN" },
   JOURNAL: { label: "Journal entry", prefix: "JE" },
   // Contact codes run on forever with no year: CUS-0001, SUP-0001.
   CUSTOMER: { label: "Customer code", prefix: "CUS", includeYear: false, resetYearly: false },

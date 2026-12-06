@@ -65,3 +65,55 @@ export class PayBillsDto {
   @IsOptional() @IsString() @MaxLength(500) notes?: string | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => BillAllocationDto) allocations!: BillAllocationDto[];
 }
+
+// ─── slice 2: expenses, debit notes, attachments ───
+
+export class CreateExpenseDto {
+  @IsOptional() @IsUUID() contactId?: string | null;
+  /** Who was paid, when they are not a saved supplier. */
+  @IsOptional() @IsString() @MaxLength(160) payeeName?: string | null;
+  @IsDateString() expenseDate!: string;
+  @IsUUID() accountId!: string;
+  @IsString() @MinLength(2) @MaxLength(300) description!: string;
+  /** Before tax. */
+  @IsDefined() amount!: string | number;
+  @IsOptional() @IsUUID() taxCodeId?: string | null;
+  @IsUUID() paidFromAccountId!: string;
+  @IsEnum(PAY_METHODS) method!: (typeof PAY_METHODS)[number];
+  @IsOptional() @IsString() @MaxLength(100) reference?: string | null;
+  @IsOptional() @IsString() @MaxLength(500) notes?: string | null;
+}
+
+export class ExpenseQueryDto {
+  @IsOptional() @IsString() status?: string;
+  @IsOptional() @IsUUID() contactId?: string;
+  @IsOptional() @IsString() @MaxLength(80) search?: string;
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) take?: number;
+}
+
+export class RejectExpenseDto {
+  @IsString() @MinLength(3) @MaxLength(300) reason!: string;
+}
+
+export class PurchaseSettingsDto {
+  /** Expenses above this need someone else's approval. 0 = every expense needs approval. */
+  @IsDefined() expenseApprovalLimit!: string | number;
+}
+
+export class DebitLineDto {
+  @IsUUID() billLineId!: string;
+  /** Goods sent back (stock lines, and other lines sold by quantity). Leave blank for a price credit. */
+  @IsOptional() quantity?: string | number | null;
+  /** A price credit, before tax. Not allowed on stock lines. */
+  @IsOptional() amount?: string | number | null;
+}
+
+export class CreateDebitNoteDto {
+  @IsUUID() billId!: string;
+  @IsDateString() debitDate!: string;
+  @IsString() @MinLength(3) @MaxLength(300) reason!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => DebitLineDto) lines!: DebitLineDto[];
+}

@@ -368,6 +368,7 @@ export class FinBillsService {
       for (const id of accountIds) {
         const a = byId.get(id);
         if (!a) throw new BadRequestException("One of the expense accounts does not exist.");
+        if (await db.finPaymentAccount.findFirst({ where: { companyId, ledgerAccountId: a.id }, select: { id: true } })) throw new BadRequestException(`${a.code} ${a.name} is a cash, bank or mobile money account and cannot be used on a bill line.`);
         if (a.type !== "EXPENSE" && a.type !== "ASSET") throw new BadRequestException(`${a.code} ${a.name} is not an expense or asset account.`);
         if (!a.isActive || !a.isPostable) throw new BadRequestException(`${a.code} ${a.name} cannot be posted to.`);
         if (isControlRole(a.systemRole) || a.systemRole === "cash" || a.systemRole === "bank" || a.systemRole === "mobile_money" || a.systemRole === "petty_cash") throw new BadRequestException(`${a.code} ${a.name} is a control account and cannot be used on a bill line.`);

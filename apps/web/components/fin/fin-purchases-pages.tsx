@@ -13,6 +13,7 @@ import { TaxCodeLite } from "./fin-sales-api";
 import { control, money } from "./fin-sales-parts";
 import { VoidModal } from "./fin-sales-invoice-pages";
 import { useFinHeader } from "./fin-shell";
+import { AttachmentsPanel, DebitNoteModal } from "./fin-purchases-extras";
 
 // ─── types and helpers ───────────────────────────────────────────────────────
 
@@ -82,7 +83,9 @@ function StatusPill({ status }: { status: BillStatus }) {
 
 const TABS = [
   { href: "/fin/purchases", label: "Bills" },
+  { href: "/fin/purchases/expenses", label: "Expenses" },
   { href: "/fin/purchases/payments", label: "Payments" },
+  { href: "/fin/purchases/debit-notes", label: "Debit notes" },
   { href: "/fin/purchases/payables", label: "Aged payables" }
 ];
 
@@ -116,7 +119,7 @@ function useSupplierSearch(search: string) {
   return rows;
 }
 
-function SupplierSelect({ value, onChange, selected, disabled }: { value: string; onChange: (id: string) => void; selected?: ContactLite; disabled?: boolean }) {
+export function SupplierSelect({ value, onChange, selected, disabled }: { value: string; onChange: (id: string) => void; selected?: ContactLite; disabled?: boolean }) {
   const [search, setSearch] = useState("");
   const rows = useSupplierSearch(search);
   const options = useMemo(() => {
@@ -136,7 +139,7 @@ function SupplierSelect({ value, onChange, selected, disabled }: { value: string
 }
 
 /** Accounts, tax codes and stock items the purchase screens need. */
-function usePurchaseLookups() {
+export function usePurchaseLookups() {
   const [expense, setExpense] = useState<FinAccount[]>([]);
   const [moneyAccounts, setMoneyAccounts] = useState<FinAccount[]>([]);
   const [taxCodes, setTaxCodes] = useState<TaxCodeLite[]>([]);
@@ -372,7 +375,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
   const [lines, setLines] = useState<BillLine[]>([emptyLine()]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [modal, setModal] = useState<"" | "pay" | "void" | "delete">("");
+  const [modal, setModal] = useState<"" | "pay" | "void" | "delete" | "debit">("");
 
   useFinHeader(bill ? (bill.number ?? "Draft bill") : "New bill", bill ? `${bill.contact?.name ?? ""}` : "Record what a supplier invoiced you");
 
@@ -497,15 +500,18 @@ export function FinBillDetailPage({ id }: { id?: string }) {
           {bill && bill.status === "POSTED" && (
             <>
               {open && canPost && <button className="app-button-primary" onClick={() => setModal("pay")}>Pay this bill</button>}
+              {open && canPost && !opening && <button className="app-button-secondary" onClick={() => setModal("debit")}>Debit note</button>}
               {canVoid && <button className="app-button-danger" onClick={() => setModal("void")}>Void</button>}
             </>
           )}
           <Link href="/fin/purchases" className="ml-auto text-sm text-ink/60 hover:underline">Back to bills</Link>
         </div>
+        {bill && bill.status !== "DRAFT" && <AttachmentsPanel type="BILL" entityId={bill.id} />}
         {bill?.status === "POSTED" && <p className="text-xs text-ink/45">A posted bill can never be edited. To correct it, void it (after undoing any payments) and enter it again.</p>}
 
         {bill && (
           <>
+            <DebitNoteModal open={modal === "debit"} bill={{ id: bill.id, number: bill.number, balanceDue: bill.balanceDue, lines: (bill.lines ?? []).map((l) => ({ id: l.id, description: l.description, quantity: l.quantity, lineTotal: l.lineTotal, itemId: l.itemId })) }} items={items} onClose={() => setModal("")} onDone={() => { setModal(""); void load(); }} />
             <PayBillsModal open={modal === "pay"} contactId={bill.contactId} contactName={bill.contact?.name ?? ""} presetBillId={bill.id} accounts={moneyAccounts} onClose={() => setModal("")} onDone={() => { setModal(""); void load(); }} />
             <VoidModal open={modal === "void"} title={`Void ${bill.number}`} text="This posts an exact reversing entry and cancels the bill (and takes any stock back out). It is refused if payments exist or the stock has already been used." onClose={() => setModal("")} onDone={() => { setModal(""); void load(); }} path={`/purchases/bills/${bill.id}/void`} />
             <ConfirmModal open={modal === "delete"} title="Delete this draft?" message="Only drafts can be deleted. Nothing has been posted." confirmLabel="Delete" loading={busy === "delete"} onConfirm={remove} onClose={() => setModal("")} />

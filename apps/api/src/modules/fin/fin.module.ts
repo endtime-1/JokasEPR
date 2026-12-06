@@ -16,6 +16,9 @@ import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinBillsService } from "./fin-bills.service";
 import { FinPurchasesController } from "./fin-purchases.controller";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
+import { FinAttachmentsService } from "./fin-attachments.service";
+import { FinDebitNotesService } from "./fin-debit-notes.service";
+import { FinExpensesService } from "./fin-expenses.service";
 import { FinOpeningController } from "./fin-opening.controller";
 import { FinOpeningService } from "./fin-opening.service";
 import { FinPosController } from "./fin-pos.controller";
@@ -61,7 +64,7 @@ import { FinTaxService } from "./fin-tax.service";
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,
     FinIntegrationsService, FinIntegrationsScheduler, { provide: SALES_ORDER_SOURCE, useClass: PrismaSalesOrderSource },
-    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinBillsService, FinSupplierPaymentsService
+    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
   ],
   exports: [FinStockService, FinItemsService, FinLedgerService, FinNumberingService, FinAuditService, FinContactsService, FinTaxService, FinInvoicesService]
 })

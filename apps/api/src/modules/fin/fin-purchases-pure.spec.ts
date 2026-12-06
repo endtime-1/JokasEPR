@@ -3,7 +3,7 @@
  * (whitelist + forbidNonWhitelisted + transform), which the service-level tests bypass.
  */
 import { ArgumentMetadata, ValidationPipe } from "@nestjs/common";
-import { BillQueryDto, CreateBillDto, PayBillsDto, UpdateBillDto, VoidDto } from "./dto/fin-purchases.dto";
+import { BillQueryDto, CreateBillDto, CreateDebitNoteDto, CreateExpenseDto, ExpenseQueryDto, PayBillsDto, PurchaseSettingsDto, RejectExpenseDto, UpdateBillDto, VoidDto } from "./dto/fin-purchases.dto";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
 const run = (type: "body" | "query", metatype: new () => unknown, value: unknown) => pipe.transform(value, { type, metatype } as ArgumentMetadata);
@@ -51,7 +51,7 @@ describe("purchases list responses", () => {
     const { FinPurchasesController } = await import("./fin-purchases.controller");
     const bills = { list: async () => ({ rows: [{ id: "b1" }], total: 1, page: 1, take: 50, totals: { billed: "10.00" } }) };
     const payments = { list: async () => ({ rows: [{ id: "p1" }], total: 1, page: 1, take: 50 }) };
-    const c = new FinPurchasesController(bills as never, payments as never);
+    const c = new FinPurchasesController(bills as never, payments as never, {} as never, {} as never, {} as never);
     const user = { companyId: "c", id: "u" } as never;
     const b = await c.listBills(user, {} as never);
     expect(Array.isArray(b.data)).toBe(true);
@@ -59,5 +59,24 @@ describe("purchases list responses", () => {
     const p = await c.listPayments(user);
     expect(Array.isArray(p.data)).toBe(true);
     expect(p.meta).toMatchObject({ total: 1 });
+  });
+});
+
+describe("expenses, debit notes and settings requests as the screens send them", () => {
+  it("accepts a new expense and the expense list query with text numbers", async () => {
+    const body = { contactId: null, payeeName: "Shell", expenseDate: "2026-12-07", accountId: id, description: "Fuel", amount: "120.50", taxCodeId: null, paidFromAccountId: id, method: "CASH", reference: null };
+    await expect(run("body", CreateExpenseDto, body)).resolves.toBeTruthy();
+    await expect(run("body", CreateExpenseDto, { ...body, method: "BARTER" })).rejects.toThrow();
+    await expect(run("body", CreateExpenseDto, { ...body, status: "POSTED" })).rejects.toThrow();
+    const q = (await run("query", ExpenseQueryDto, { page: "1", take: "100", status: "pending" })) as ExpenseQueryDto;
+    expect(q.take).toBe(100);
+  });
+  it("accepts a debit note with a quantity line and a price line, a rejection reason and the limit", async () => {
+    const note = { billId: id, debitDate: "2026-12-07", reason: "Damaged bags", lines: [{ billLineId: id, quantity: "4" }, { billLineId: id, amount: "10.00" }] };
+    await expect(run("body", CreateDebitNoteDto, note)).resolves.toBeTruthy();
+    await expect(run("body", CreateDebitNoteDto, { ...note, lines: [] })).rejects.toThrow();
+    await expect(run("body", RejectExpenseDto, { reason: "Not ours" })).resolves.toBeTruthy();
+    await expect(run("body", PurchaseSettingsDto, { expenseApprovalLimit: "750" })).resolves.toBeTruthy();
+    await expect(run("body", PurchaseSettingsDto, {})).rejects.toThrow();
   });
 });

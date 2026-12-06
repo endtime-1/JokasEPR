@@ -285,7 +285,7 @@ export class FinItemsService {
   async valuation(companyId: string, q: ValuationQueryDto) {
     const asOf = q.asOf ? parseDay(q.asOf) : parseDay(new Date());
     const sums = await this.prisma.finStockMovement.groupBy({ by: ["itemId"], where: { companyId, movementDate: { lte: asOf } }, _sum: { quantity: true, value: true } });
-    const items = await this.prisma.finItem.findMany({ where: { companyId, trackStock: true }, orderBy: { name: "asc" } });
+    const items = await this.prisma.finItem.findMany({ where: { companyId, trackStock: true }, orderBy: [{ name: "asc" }, { sku: "asc" }] });
     const byItem = new Map(sums.map((s) => [s.itemId, s._sum]));
     let totalValue = 0;
     const rows = items

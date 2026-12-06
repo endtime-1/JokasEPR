@@ -8008,6 +8008,7 @@ model FinContact {
   payments  FinPayment[]
   finBills            FinBill[]
   finSupplierPayments FinSupplierPayment[]
+  finExpenses         FinExpense[]
 
   @@unique([companyId, code])
   @@index([companyId, name])
@@ -9042,6 +9043,7 @@ model FinBill {
   contact     FinContact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
   lines       FinBillLine[]
   allocations FinBillAllocation[]
+  debitNotes          FinDebitNote[]
 
   @@unique([companyId, number])
   @@unique([companyId, externalRef])
@@ -9075,6 +9077,7 @@ model FinBillLine {
   lineTotal       Decimal @db.Decimal(15, 2)
 
   bill FinBill @relation(fields: [billId], references: [id], onDelete: Restrict)
+  debitLines          FinDebitNoteLine[]
 
   @@index([billId])
   @@map("fin_bill_lines")
@@ -9121,4 +9124,129 @@ model FinBillAllocation {
   @@unique([paymentId, billId])
   @@index([billId])
   @@map("fin_bill_allocations")
+}
+
+// ─── Purchases slice 2: expenses, debit notes, attachments ───
+
+// One row per company: the amount above which an expense needs someone else's approval.
+model FinPurchaseSettings {
+  id                   String   @id @default(uuid())
+  companyId            String   @unique
+  expenseApprovalLimit Decimal  @default(500) @db.Decimal(15, 2)
+  updatedById          String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("fin_purchase_settings")
+}
+
+enum FinExpenseStatus {
+  PENDING
+  POSTED
+  REJECTED
+  VOID
+}
+
+// Something paid for straight away from cash, bank or mobile money (fuel, repairs, a small purchase).
+// Above the approval limit it waits as PENDING until a different person approves it; only then does it reach the books.
+model FinExpense {
+  id                String           @id @default(uuid())
+  companyId         String
+  number            String           @db.VarChar(40)
+  contactId         String?
+  payeeName         String           @db.VarChar(160)
+  expenseDate       DateTime         @db.Date
+  accountId         String
+  description       String           @db.VarChar(300)
+  amount            Decimal          @db.Decimal(15, 2)
+  taxCodeId         String?
+  taxRatePercent    Decimal          @default(0) @db.Decimal(7, 4)
+  taxRecoverable    Boolean          @default(false)
+  taxAmount         Decimal          @default(0) @db.Decimal(15, 2)
+  total             Decimal          @db.Decimal(15, 2)
+  paidFromAccountId String
+  method            FinPayMethod
+  reference         String?          @db.VarChar(100)
+  notes             String?          @db.VarChar(500)
+  status            FinExpenseStatus @default(PENDING)
+  approvedById      String?
+  approvedAt        DateTime?
+  rejectedReason    String?          @db.VarChar(300)
+  journalEntryId    String?          @db.VarChar(36)
+  voidedAt          DateTime?
+  voidReason        String?          @db.VarChar(300)
+  createdById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  contact FinContact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@index([companyId, expenseDate])
+  @@map("fin_expenses")
+}
+
+// A supplier credit against one bill: goods sent back (stock goes out at the bill's cost) or a price reduction.
+model FinDebitNote {
+  id             String      @id @default(uuid())
+  companyId      String
+  number         String      @db.VarChar(40)
+  billId         String
+  contactId      String
+  debitDate      DateTime    @db.Date
+  reason         String      @db.VarChar(300)
+  taxTotal       Decimal     @default(0) @db.Decimal(15, 2)
+  total          Decimal     @db.Decimal(15, 2)
+  status         FinDocState @default(POSTED)
+  journalEntryId String?     @db.VarChar(36)
+  voidedAt       DateTime?
+  voidReason     String?     @db.VarChar(300)
+  createdById    String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  bill  FinBill             @relation(fields: [billId], references: [id], onDelete: Restrict)
+  lines FinDebitNoteLine[]
+
+  @@unique([companyId, number])
+  @@index([companyId, billId])
+  @@index([companyId, debitDate])
+  @@map("fin_debit_notes")
+}
+
+model FinDebitNoteLine {
+  id          String  @id @default(uuid())
+  debitNoteId String
+  billLineId  String
+  description String  @db.VarChar(300)
+  // Goods sent back; 0 for a price credit.
+  quantity    Decimal @db.Decimal(15, 4)
+  net         Decimal @db.Decimal(15, 2)
+  tax         Decimal @default(0) @db.Decimal(15, 2)
+  total       Decimal @db.Decimal(15, 2)
+
+  debitNote FinDebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Restrict)
+  billLine  FinBillLine  @relation(fields: [billLineId], references: [id], onDelete: Restrict)
+
+  @@index([debitNoteId])
+  @@index([billLineId])
+  @@map("fin_debit_note_lines")
+}
+
+// A scan or photo of a supplier invoice or receipt, kept in the database (not on disk) so it is backed up with everything else.
+model FinAttachment {
+  id           String   @id @default(uuid())
+  companyId    String
+  entityType   String   @db.VarChar(20)
+  entityId     String   @db.VarChar(36)
+  fileName     String   @db.VarChar(200)
+  mimeType     String   @db.VarChar(100)
+  size         Int
+  data         Bytes    @db.LongBlob
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  @@index([companyId, entityType, entityId])
+  @@map("fin_attachments")
 }
