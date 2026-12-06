@@ -22,7 +22,8 @@ export class FinPurchasesController {
   @Get("bills")
   @RequirePermissions(PERMISSIONS.FIN_PURCHASES_VIEW)
   async listBills(@CurrentUser() user: AuthenticatedUser, @Query() q: BillQueryDto) {
-    return { data: await this.bills.list(user.companyId, q) };
+    const { rows, total, page, take, totals } = await this.bills.list(user.companyId, q);
+    return { data: rows, meta: { total, page, take, totals } };
   }
 
   @Get("bills/:id")
@@ -73,7 +74,8 @@ export class FinPurchasesController {
   @Get("payments")
   @RequirePermissions(PERMISSIONS.FIN_PURCHASES_VIEW)
   async listPayments(@CurrentUser() user: AuthenticatedUser, @Query("contactId") contactId?: string, @Query("page") page?: string, @Query("take") take?: string) {
-    return { data: await this.payments.list(user.companyId, { contactId, page: page ? Number(page) : undefined, take: take ? Number(take) : undefined }) };
+    const r = await this.payments.list(user.companyId, { contactId, page: page ? Number(page) : undefined, take: take ? Number(take) : undefined });
+    return { data: r.rows, meta: { total: r.total, page: r.page, take: r.take } };
   }
 
   @Get("payments/:id")

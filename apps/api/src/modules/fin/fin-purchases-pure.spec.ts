@@ -43,3 +43,21 @@ describe("purchases requests as the screens send them", () => {
     await expect(run("body", VoidDto, { reason: "x" })).rejects.toThrow();
   });
 });
+
+describe("purchases list responses", () => {
+  // The screens do rows.map(...) on `data`, so a list must come back as a plain array with the counts in `meta`
+  // (a crash on the live Purchases page came from sending an object here).
+  it("sends bills and payments as arrays, with totals in meta", async () => {
+    const { FinPurchasesController } = await import("./fin-purchases.controller");
+    const bills = { list: async () => ({ rows: [{ id: "b1" }], total: 1, page: 1, take: 50, totals: { billed: "10.00" } }) };
+    const payments = { list: async () => ({ rows: [{ id: "p1" }], total: 1, page: 1, take: 50 }) };
+    const c = new FinPurchasesController(bills as never, payments as never);
+    const user = { companyId: "c", id: "u" } as never;
+    const b = await c.listBills(user, {} as never);
+    expect(Array.isArray(b.data)).toBe(true);
+    expect(b.meta).toMatchObject({ total: 1, totals: { billed: "10.00" } });
+    const p = await c.listPayments(user);
+    expect(Array.isArray(p.data)).toBe(true);
+    expect(p.meta).toMatchObject({ total: 1 });
+  });
+});
