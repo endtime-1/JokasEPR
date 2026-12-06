@@ -85,6 +85,18 @@ A till for walk-in sales, using finance items and stock.
 - Settings and limits: POS > Settings (MoMo and card accounts, float source, discount limit, refund approval limit, receipt header and footer). A chart made before this change needs the account **6730 Cash Over / Short** (role `cash_over_short`) and the number sequences POS_REFUND and POS_SESSION (created automatically).
 - Migrations: `..1000_fin_items_stock`, `..1100_fin_items_stock_triggers`, `..1200_fin_pos`, `..1300_fin_pos_triggers` (each with `down.sql`). Tested on MariaDB 10.11.
 
+## Opening balances (`/fin/accounting/opening`)
+
+A wizard for the day before the new books start (for a 1 January start, balances as at 31 December). Every step posts type `OPENING` through the one ledger door, balanced against account 3900 Opening Balance Equity. It has no tables of its own: the posted entries and the opening invoices are the state, so a retry can never book twice.
+
+- **Cash, bank, mobile money:** one entry per payment account (`FIN_OPENING_CASH`, source id = the account). Negative = overdraft. A reversed entry can be booked again (source id `<id>#2`).
+- **Customers:** one invoice per customer with `externalRef = OPENING:<contactId>` (`#2`, `#3` after a void; the database forbids changing an invoice's reference). Issuing it posts Dr Receivable, Cr Opening Balance Equity, never income or tax. Customer statements and ageing start right.
+- **Stock:** comes through Items (import with opening quantities and costs, dated the balance date). The wizard only shows the total.
+- **Everything else:** free-form debit/credit lines (fixed assets, accumulated depreciation, loans, capital...), one entry (`FIN_OPENING_OTHER`, idempotent by a key made by the screen); equity takes the other side. Receivable, payable, customer credit, inventory and cash/bank accounts are refused (they have their own detail).
+- **Suppliers:** wait for Purchases (opening bills).
+- All opening entries must share one balance date. Needs `fin.accounting.settings` to post, `fin.accounting.view` to look.
+- Closing the books through the balance date is allowed only once that day has ended (existing rule).
+
 ## Rules it enforces
 
 - One posting door: `FinLedgerService.post()`. Balanced inside a database transaction (2+ lines, debits = credits to the pesewa, active posting accounts, open period).

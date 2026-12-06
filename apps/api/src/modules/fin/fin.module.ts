@@ -13,6 +13,8 @@ import { FinContactsController, FinTaxController } from "./fin-contacts.controll
 import { FinContactsService } from "./fin-contacts.service";
 import { FinCreditNotesService } from "./fin-credit-notes.service";
 import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
+import { FinOpeningController } from "./fin-opening.controller";
+import { FinOpeningService } from "./fin-opening.service";
 import { FinPosController } from "./fin-pos.controller";
 import { FinPosReceiptService } from "./fin-pos-receipt.service";
 import { FinPosService } from "./fin-pos.service";
@@ -49,14 +51,14 @@ import { FinTaxService } from "./fin-tax.service";
  */
 @Module({
   imports: [NotificationsModule],
-  controllers: [FinSettingsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController],
+  controllers: [FinSettingsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController],
   providers: [
     FinAuditService, FinNumberingService, FinSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,
     FinIntegrationsService, FinIntegrationsScheduler, { provide: SALES_ORDER_SOURCE, useClass: PrismaSalesOrderSource },
-    FinStockService, FinItemsService, FinPosService, FinPosReceiptService
+    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService
   ],
   exports: [FinStockService, FinItemsService, FinLedgerService, FinNumberingService, FinAuditService, FinContactsService, FinTaxService, FinInvoicesService]
 })

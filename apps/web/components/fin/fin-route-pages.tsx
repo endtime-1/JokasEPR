@@ -41,6 +41,7 @@ const CARDS = [
   { href: "/fin/accounting/chart-of-accounts", title: "Chart of Accounts", text: "The accounts every transaction is posted to. Start from the poultry & feed template.", icon: ListTree },
   { href: "/fin/accounting/journals", title: "Journals", text: "Create manual journals and see everything posted to the ledger.", icon: BookOpen },
   { href: "/fin/accounting/trial-balance", title: "Trial Balance", text: "Check that total debits equal total credits, and drill into any account.", icon: Calculator },
+  { href: "/fin/accounting/opening", title: "Opening Balances", text: "Start the new books: what the business owned and owed on the day before go-live.", icon: Landmark },
   { href: "/fin/accounting/periods", title: "Periods", text: "Close finished periods so their numbers can no longer change.", icon: Lock }
 ];
 

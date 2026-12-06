@@ -23,6 +23,12 @@ export function displayStatus(inv: { status: string; paymentStatus: string; dueD
   return inv.paymentStatus === "PARTIAL" ? "PARTIALLY_PAID" : "SENT";
 }
 
+/** Opening-balance invoices are marked by their externalRef ("OPENING:<contact id>"), one per customer. */
+export const OPENING_INVOICE_PREFIX = "OPENING:";
+export function isOpeningInvoiceRef(ref: string | null | undefined): boolean {
+  return !!ref && ref.startsWith(OPENING_INVOICE_PREFIX);
+}
+
 const money = (d: { toString(): string } | null | undefined) => (d === null || d === undefined ? "0.00" : pesewasToDecimal(decimalToPesewas(d)));
 
 @Injectable()
@@ -194,13 +200,21 @@ export class FinInvoicesService {
     }
     const taxTotal = decimalToPesewas(inv.taxTotal);
     const number = await this.numbering.next(companyId, "INVOICE", db, inv.issueDate);
-    const entryLines: FinPostLine[] = [
-      { role: "receivable", debit: pesewasToDecimal(total), description: `${number} ${inv.contact.name}` },
-      ...[...revenue.values()].map((r) => ({ ...r.line, credit: pesewasToDecimal(r.net) })),
-      ...(taxTotal > 0 ? [{ role: "tax_payable", credit: pesewasToDecimal(taxTotal), description: "Tax on sales" }] : [])
-    ];
+    // An opening-balance invoice (made by the Opening Balances wizard) carries what a customer already owed on the
+    // go-live date. It is not a sale: it credits Opening Balance Equity, never income or tax.
+    const isOpening = isOpeningInvoiceRef(inv.externalRef);
+    const entryLines: FinPostLine[] = isOpening
+      ? [
+          { role: "receivable", debit: pesewasToDecimal(total), description: `${number} ${inv.contact.name}` },
+          { role: "opening_equity", credit: pesewasToDecimal(total), description: `Opening balance ${inv.contact.name}` }
+        ]
+      : [
+          { role: "receivable", debit: pesewasToDecimal(total), description: `${number} ${inv.contact.name}` },
+          ...[...revenue.values()].map((r) => ({ ...r.line, credit: pesewasToDecimal(r.net) })),
+          ...(taxTotal > 0 ? [{ role: "tax_payable", credit: pesewasToDecimal(taxTotal), description: "Tax on sales" }] : [])
+        ];
     const entry = await this.ledger.post(
-      { companyId, userId, entryDate: inv.issueDate, description: `Invoice ${number} - ${inv.contact.name}`, sourceModule: "FIN_INVOICE", sourceId: inv.id, lines: entryLines, meta },
+      { companyId, userId, entryDate: inv.issueDate, description: isOpening ? `Opening balance ${number} - ${inv.contact.name}` : `Invoice ${number} - ${inv.contact.name}`, type: isOpening ? "OPENING" : undefined, sourceModule: "FIN_INVOICE", sourceId: inv.id, lines: entryLines, meta },
       db
     );
     await db.finInvoice.update({
