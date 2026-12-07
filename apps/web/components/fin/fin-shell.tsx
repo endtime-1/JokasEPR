@@ -77,6 +77,8 @@ const NAV: NavItem[] = [
     permission: "fin.banking.view",
     children: [
       { href: "/fin/banking", label: "Accounts" },
+      { href: "/fin/banking/petty-cash", label: "Petty Cash" },
+      { href: "/fin/banking/other-income", label: "Other Income" },
       { href: "/fin/banking/payments", label: "Payments" },
       { href: "/fin/banking/transfers", label: "Transfers" },
       { href: "/fin/banking/online", label: "Online payments" },

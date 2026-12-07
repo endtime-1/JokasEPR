@@ -135,6 +135,13 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - A year with no revenue or expenses cannot be closed; a year that has not finished cannot be closed; a year already closed cannot be closed twice.
 - **Numbering fix.** Journal and document numbers restart each year. A document dated in an earlier year than the counter has reached (for example the last journal of December, posted in January) now continues that year's own numbers from what was actually issued, instead of restarting at 1 and colliding. The current year's counter is left alone.
 
+## Petty cash and other income (`/fin/banking`)
+
+- **Petty cash** is a cash account with one screen: balance, top up (a transfer from bank, cash or MoMo), record spending (a normal expense paid from the box, so the approval limit applies), and its history.
+- **Other income** is money received that pays no invoice: `Dr money account, Cr the chosen income account`. A double click posts once. Correct by reversing.
+- Expense categories from the old finance are the expense accounts of the chart: add one under Accounting > Chart of Accounts.
+- No database change.
+
 ## Approval inbox (`/fin/inbox`)
 
 - Money recorded elsewhere waits here until the accountant decides: sales payments, old-finance and mobile customer payments, procurement and old-finance supplier payments, approved supplier invoices, approved old-finance expenses (procurement's automatic "PRC-" expense copies are skipped). Sales orders still arrive as draft invoices through Settings > Integrations.
