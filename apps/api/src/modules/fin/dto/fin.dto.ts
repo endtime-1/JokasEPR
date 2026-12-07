@@ -264,3 +264,13 @@ export class ReopenYearDto {
   @IsDefined() @IsString() @MaxLength(10) through!: string;
   @IsDefined() @IsString() @MinLength(3) @MaxLength(300) reason!: string;
 }
+
+export class CreateBookDto {
+  @IsDefined() @IsString() @MinLength(2) @MaxLength(120) name!: string;
+}
+
+export class UpdateBookDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(120) name?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) branchIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) userIds?: string[];
+}

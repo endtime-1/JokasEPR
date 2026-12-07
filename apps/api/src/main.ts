@@ -89,7 +89,7 @@ async function bootstrap() {
     origin: allowedOrigins,
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["content-type", "authorization", "x-client-type"]
+    allowedHeaders: ["content-type", "authorization", "x-client-type", "x-fin-book"]
   });
 
   app.useGlobalPipes(

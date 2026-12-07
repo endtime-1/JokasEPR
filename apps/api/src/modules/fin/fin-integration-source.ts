@@ -58,14 +58,36 @@ export function quantityString(value: { toString(): string } | number | string):
 export class PrismaSalesOrderSource implements SalesOrderSource {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listConfirmed(companyId: string, since: Date, excludeIds: string[], limit: number): Promise<SourceOrder[]> {
+  /**
+   * Which company and branches a set of books reads from. A book takes the branches assigned to it; the default book also
+   * takes every branch nobody has claimed. An id with no book row is a plain company (books not set up yet).
+   */
+  private async scope(bookId: string) {
+    const book = await this.prisma.finBook.findUnique({ where: { id: bookId } });
+    if (!book) return { companyId: bookId, branch: {}, siblings: [] as string[] };
+    const [links, books] = await Promise.all([
+      this.prisma.finBookBranch.findMany({ where: { companyId: book.companyId }, select: { bookId: true, branchId: true } }),
+      this.prisma.finBook.findMany({ where: { companyId: book.companyId, id: { not: bookId } }, select: { id: true } })
+    ]);
+    const mine = links.filter((l) => l.bookId === bookId).map((l) => l.branchId);
+    const others = links.filter((l) => l.bookId !== bookId).map((l) => l.branchId);
+    const branch = book.isDefault ? (others.length ? { branchId: { notIn: others } } : {}) : { branchId: { in: mine } };
+    return { companyId: book.companyId, branch, siblings: books.map((b) => b.id) };
+  }
+
+  async listConfirmed(bookId: string, since: Date, excludeIds: string[], limit: number): Promise<SourceOrder[]> {
+    const { companyId, branch, siblings } = await this.scope(bookId);
+    // An order another book has already taken is never taken again, even if its branch was reassigned afterwards.
+    const taken = siblings.length ? await this.prisma.finIntegrationLog.findMany({ where: { companyId: { in: siblings } }, select: { sourceId: true } }) : [];
+    const skip = [...excludeIds, ...taken.map((t) => t.sourceId)];
     const rows = await this.prisma.salesOrder.findMany({
       where: {
         companyId,
+        ...branch,
         deletedAt: null,
         status: { in: ["APPROVED", "FULFILLED"] },
         stockApprovedAt: { gte: since },
-        ...(excludeIds.length ? { id: { notIn: excludeIds } } : {})
+        ...(skip.length ? { id: { notIn: skip } } : {})
       },
       orderBy: [{ stockApprovedAt: "asc" }, { id: "asc" }],
       take: limit,
@@ -98,7 +120,8 @@ export class PrismaSalesOrderSource implements SalesOrderSource {
 
   async statuses(companyId: string, ids: string[]): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
-    const rows = await this.prisma.salesOrder.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, status: true, deletedAt: true } });
+    const { companyId: owner } = await this.scope(companyId);
+    const rows = await this.prisma.salesOrder.findMany({ where: { companyId: owner, id: { in: ids } }, select: { id: true, status: true, deletedAt: true } });
     return new Map(rows.map((r) => [r.id, r.deletedAt ? "CANCELLED" : r.status]));
   }
 }

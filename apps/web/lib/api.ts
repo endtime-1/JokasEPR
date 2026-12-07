@@ -118,6 +118,12 @@ export async function refreshSession(): Promise<RefreshResult> {
 // 2. Startup HTML detection — start.js now returns 503 during startup, but as a safety net
 //    we also catch any 200+HTML response (which used to be the bug) and return 503 so the
 //    TRANSIENT_STATUSES retry logic below handles it the same way.
+/** Finance calls say which company's books are open (see lib/fin-book.ts). */
+function finBookHeader(path: string): Record<string, string> {
+  const id = path.startsWith("/fin/") ? currentFinBook() : null;
+  return id ? { "x-fin-book": id } : {};
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -135,6 +141,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
       signal: controller.signal,
       headers: {
         ...(isFormData ? {} : { "content-type": "application/json" }),
+        ...finBookHeader(path),
         ...init?.headers
       }
     });
@@ -196,6 +203,7 @@ function signalSessionExpired() {
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 const MAX_TRANSIENT_RETRIES = 12;
 
+import { currentFinBook } from "./fin-book";
 import { authReady } from "./auth-gate";
 
 // Shared by apiFetch (JSON) and apiFetchResponse (raw Response, e.g. SVG/blob):

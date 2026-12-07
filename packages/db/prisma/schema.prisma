@@ -9271,3 +9271,42 @@ model FinProviderSetting {
 
   @@map("fin_provider_settings")
 }
+
+// Finance: separate sets of books under one company. A book's id is the companyId stored by every other fin model.
+model FinBook {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String   @db.VarChar(120)
+  isDefault   Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branches FinBookBranch[]
+  users    FinBookUser[]
+
+  @@unique([companyId, name])
+  @@map("fin_books")
+}
+
+model FinBookBranch {
+  id        String  @id @default(uuid())
+  companyId String
+  bookId    String
+  branchId  String
+  book      FinBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, branchId])
+  @@index([bookId])
+  @@map("fin_book_branches")
+}
+
+model FinBookUser {
+  id     String  @id @default(uuid())
+  bookId String
+  userId String
+  book   FinBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, userId])
+  @@map("fin_book_users")
+}

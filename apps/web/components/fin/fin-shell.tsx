@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
+import { FinBookSwitcher } from "./fin-book-switcher";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -128,6 +129,7 @@ const NAV: NavItem[] = [
     permission: "fin.settings.view",
     children: [
       { href: "/fin/settings", label: "Business & Numbering" },
+      { href: "/fin/settings/companies", label: "Companies" },
       { href: "/fin/settings/tax", label: "Tax" },
       { href: "/fin/settings/integrations", label: "Integrations" },
       { href: "/fin/settings/audit-log", label: "Audit Log" }
@@ -170,6 +172,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <p className="text-[10px] uppercase tracking-widest text-white/35">Books &amp; accounts</p>
         </div>
       </div>
+
+      <FinBookSwitcher />
 
       <nav className="flex-1 space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:none]" aria-label="Finance">
         {items.map((item) => {

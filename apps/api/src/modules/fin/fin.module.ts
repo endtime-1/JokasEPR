@@ -49,6 +49,10 @@ import { FinSettingsService } from "./fin-settings.service";
 import { FinProviderSettingsService } from "./fin-provider-settings.service";
 import { FinFinancialReportsController } from "./fin-financial-reports.controller";
 import { FinFinancialReportsService } from "./fin-financial-reports.service";
+import { APP_INTERCEPTOR } from "@nestjs/core";
+import { FinBookInterceptor } from "./fin-book.interceptor";
+import { FinBooksController } from "./fin-books.controller";
+import { FinBooksService } from "./fin-books.service";
 import { FinSetupService } from "./fin-setup.service";
 import { FinYearEndController } from "./fin-year-end.controller";
 import { FinYearEndService } from "./fin-year-end.service";
@@ -63,9 +67,9 @@ import { FinTaxService } from "./fin-tax.service";
  */
 @Module({
   imports: [NotificationsModule],
-  controllers: [FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
+  controllers: [FinBooksController, FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
   providers: [
-    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
+    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinBooksService, { provide: APP_INTERCEPTOR, useClass: FinBookInterceptor }, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,
