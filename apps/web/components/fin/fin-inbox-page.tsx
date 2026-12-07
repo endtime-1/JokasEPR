@@ -27,7 +27,7 @@ type Item = {
 type Doc = { id: string; number: string | null; balanceDue: string | number; contact?: { name: string } };
 
 const KIND = { CUSTOMER_PAYMENT: "Money received", SUPPLIER_PAYMENT: "Paid a supplier", SUPPLIER_BILL: "Supplier invoice", EXPENSE: "Expense", SALE: "Sale" } as const;
-const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile", EGG_SALE: "Egg sales", SOYA_SALE: "Soya sales", MAINTENANCE_COST: "Maintenance", POULTRY_COST: "Flock costs", OLD_INCOME: "Old finance income" };
+const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile", EGG_SALE: "Egg sales", SOYA_SALE: "Soya sales", MAINTENANCE_COST: "Maintenance", POULTRY_COST: "Flock costs", OLD_INCOME: "Old finance income", SALES_INVOICE: "Sales" };
 const CHOICES: Record<Item["kind"], { value: string; label: string }[]> = {
   CUSTOMER_PAYMENT: [
     { value: "RECEIPT", label: "Payment from a customer (against an invoice, or kept as credit)" },
@@ -56,6 +56,11 @@ export function FinInboxPage() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Item | null>(null);
   const [checking, setChecking] = useState(false);
+  const [preview, setPreview] = useState<{ live: boolean; goLiveDate: string | null; items: Item[] } | null>(null);
+  const [posting, setPosting] = useState("");
+  useEffect(() => {
+    finGet<{ live: boolean; goLiveDate: string | null; items: Item[] }>("/inbox/preview").then((r) => setPreview(r.data)).catch(() => undefined);
+  }, []);
 
   const load = useCallback(() => {
     finGet<Item[]>(`/inbox?status=${filter}`)
@@ -85,9 +90,51 @@ export function FinInboxPage() {
     void check();
   }, [check]);
 
+  const waitingSales = filter === "PENDING" ? (items ?? []).filter((i) => i.source === "SALES_INVOICE") : [];
+
+  /** One click: the sale becomes an issued invoice, crediting the right income account. */
+  async function postSales(list: Item[]) {
+    setError("");
+    let done = 0;
+    try {
+      for (const s of list) {
+        setPosting(`Posting ${done + 1} of ${list.length}...`);
+        await finSend("POST", `/inbox/${s.id}/accept`, { action: "INVOICE" });
+        done++;
+      }
+      setNote(`${done} sale(s) posted to the books.`);
+    } catch (e) {
+      setError(`${done} posted. Then: ${errMsg(e)}`);
+    } finally {
+      setPosting("");
+      load();
+    }
+  }
+
   return (
     <FinGuard permission="fin.accounting.view">
       <div className="space-y-4">
+        {preview && !preview.live && (
+          <div className="app-card border-l-4 border-amber-400 p-4">
+            <p className="text-sm font-bold text-ink">Preview: the books are not live yet</p>
+            <p className="text-sm text-ink/65">{preview.goLiveDate ? `Records dated from ${preview.goLiveDate} will wait here for your approval.` : "Set a go-live date in finance setup. Records from that date will wait here for your approval."} Below is what came from the main system in the last 30 days ({preview.items.length}). Nothing here is in the books.</p>
+            <ul className="mt-3 max-h-96 divide-y divide-line overflow-y-auto">
+              {preview.items.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0"><b>{KIND[i.kind]}</b>: {i.partyName}<span className="block truncate text-xs text-ink/55">{i.eventDate} · {SOURCE[i.source] ?? i.source} {i.sourceRef}{i.detail ? ` · ${i.detail}` : ""}</span></span>
+                  <span className="shrink-0 font-semibold tabular-nums">{amount(i.amount)}</span>
+                </li>
+              ))}
+              {preview.items.length === 0 && <li className="py-3 text-sm text-ink/55">No transactions in the last 30 days for this company.</li>}
+            </ul>
+          </div>
+        )}
+        {canDecide && waitingSales.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="app-button-primary" disabled={!!posting} onClick={() => window.confirm(`Post ${waitingSales.length} sale(s) to the books?`) && void postSales(waitingSales)}>Accept all {waitingSales.length} sales</button>
+            {posting && <span className="text-sm text-ink/60">{posting}</span>}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           {FILTERS.map(([value, label]) => (
             <button key={value} className={filter === value ? "app-button-primary" : "app-button-secondary"} onClick={() => { setItems(null); setFilter(value); }}>
@@ -114,7 +161,8 @@ export function FinInboxPage() {
               </div>
             </div>
             <p className="text-base font-bold tabular-nums">{amount(i.amount)}</p>
-            {canDecide && i.status === "PENDING" && <button className="app-button-primary" onClick={() => setOpen(i)}>Review</button>}
+            {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && <button className="app-button-primary" disabled={!!posting} onClick={() => void postSales([i])}>Accept</button>}
+            {canDecide && i.status === "PENDING" && <button className={i.source === "SALES_INVOICE" ? "app-button-secondary" : "app-button-primary"} onClick={() => setOpen(i)}>Review</button>}
             {canDecide && (i.status === "REJECTED" || i.status === "LINKED") && (
               <button className="app-button-secondary" onClick={() => finSend("POST", `/inbox/${i.id}/reopen`).then(load).catch((e) => setError(errMsg(e)))}>Bring back</button>
             )}
@@ -127,7 +175,8 @@ export function FinInboxPage() {
 }
 
 function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
-  const [action, setAction] = useState(CHOICES[item.kind][0].value);
+  const choices = item.source === "SALES_INVOICE" ? [{ value: "INVOICE", label: "Post this sale (customer owes it; income is credited)" }] : CHOICES[item.kind];
+  const [action, setAction] = useState(choices[0].value);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
   const [payAccounts, setPayAccounts] = useState<{ id: string; name: string }[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -181,7 +230,7 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
         <ErrorNote message={error} />
         <label className="grid gap-1">How should this go into the books?
           <select className="app-control" value={action} onChange={(e) => { setAction(e.target.value); setAccountId(""); setDocId(""); }}>
-            {CHOICES[item.kind].map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </label>
         {needsMoney && (
@@ -192,7 +241,7 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
             </select>
           </label>
         )}
-        {(needsAccount || action === "BILL" || action === "INVOICE") && (
+        {(needsAccount || action === "BILL" || (action === "INVOICE" && item.source !== "SALES_INVOICE")) && (
           <label className="grid gap-1">{action === "INCOME" ? "Income account" : action === "INVOICE" ? "Income account (blank = General Sales)" : action === "BILL" ? "Expense account (blank = Purchases)" : "Expense account"}
             <select className="app-control" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               <option value="">Choose</option>

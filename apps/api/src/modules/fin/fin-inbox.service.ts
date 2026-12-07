@@ -85,7 +85,7 @@ export class FinInboxService {
     const where = status === "ALL" ? { companyId } : status === "ATTENTION" ? { companyId, OR: [{ sourceGone: true, status: "ACCEPTED" }, { status: "WORKING" }] } : { companyId, status };
     const items = await this.prisma.finInboxItem.findMany({ where, orderBy: [{ eventDate: "asc" }, { createdAt: "asc" }], take: 500 });
     // Two entries of the same kind, amount and day may be one payment typed in twice.
-    const key = (i: Item) => `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind === "SUPPLIER_PAYMENT" ? "EXPENSE" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
+    const key = (i: Item) => i.source === "SALES_INVOICE" ? `S|${i.id}` : `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind === "SUPPLIER_PAYMENT" ? "EXPENSE" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
     const same = await this.prisma.finInboxItem.findMany({ where: { companyId, status: { in: ["PENDING", "ACCEPTED"] }, eventDate: { in: items.map((i) => i.eventDate) } } });
     const counts = new Map<string, number>();
     for (const i of same) counts.set(key(i), (counts.get(key(i)) ?? 0) + 1);
@@ -105,7 +105,8 @@ export class FinInboxService {
   /** Takes the item so nobody else can, runs the finance action, and gives the item back if the action is refused. */
   async accept(companyId: string, userId: string, id: string, input: AcceptInput, meta: RequestMeta) {
     const item = await this.load(companyId, id);
-    if (!ACTIONS[item.kind as InboxEvent["kind"]]?.includes(input.action)) throw new BadRequestException("That choice does not fit this kind of item.");
+    const allowed = item.source === "SALES_INVOICE" ? ["INVOICE"] : ACTIONS[item.kind as InboxEvent["kind"]];
+    if (!allowed?.includes(input.action)) throw new BadRequestException("That choice does not fit this kind of item.");
     const claimed = await this.prisma.finInboxItem.updateMany({ where: { id, companyId, status: "PENDING" }, data: { status: "WORKING", decidedById: userId, decidedAt: new Date() } });
     if (claimed.count !== 1) throw new BadRequestException("This item has already been dealt with.");
     let result: { type: string; id: string };
@@ -134,8 +135,9 @@ export class FinInboxService {
     if (input.action === "RECEIPT") {
       const pa = await money();
       const contactId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "customer", meta));
-      const invoice = input.invoiceId ? await this.prisma.finInvoice.findFirst({ where: { id: input.invoiceId, companyId } }) : null;
-      if (input.invoiceId && !invoice) throw new BadRequestException("That invoice does not exist.");
+      const invoiceId = input.invoiceId ?? (await this.invoiceOfPayment(companyId, item));
+      const invoice = invoiceId ? await this.prisma.finInvoice.findFirst({ where: { id: invoiceId, companyId } }) : null;
+      if (invoiceId && !invoice) throw new BadRequestException("That invoice does not exist.");
       const applied = invoice ? Math.min(decimalToPesewas(invoice.balanceDue), decimalToPesewas(item.amount)) : 0;
       const receipt = await this.receipts.recordReceipt(companyId, userId, { contactId: invoice?.contactId ?? contactId, receiptDate: date, method, paymentAccountId: pa.id, amount, reference: item.sourceRef, allocations: invoice && applied > 0 ? [{ invoiceId: invoice.id, amount: pesewasToDecimal(applied) }] : [] }, meta);
       return { type: "RECEIPT", id: (receipt as { id: string }).id };
@@ -162,6 +164,7 @@ export class FinInboxService {
       const expense = await this.expenses.create(companyId, userId, { payeeName: item.partyName, expenseDate: date, accountId: input.accountId, description: (item.detail || label).slice(0, 300), amount, paidFromAccountId: pa.ledgerAccountId, method }, meta);
       return { type: "EXPENSE", id: (expense as { id: string }).id };
     }
+    if (input.action === "INVOICE" && item.source === "SALES_INVOICE") return this.issueSale(companyId, userId, item, meta);
     if (input.action === "INVOICE") {
       const customerId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "customer", meta));
       const invoice = await this.invoices.createDraft(companyId, userId, { contactId: customerId, issueDate: date, lines: [{ description: (item.detail || label).slice(0, 300), quantity: 1, unitPrice: amount, accountId: input.accountId || undefined }] }, meta, { externalRef: `INBOX:${item.id}`, sourceLabel: label.slice(0, 80), sourceTotal: amount });
@@ -170,6 +173,78 @@ export class FinInboxService {
     const contactId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "supplier", meta));
     const bill = await this.bills.createDraft(companyId, userId, { contactId, billDate: date, supplierRef: item.sourceRef, notes: item.detail ?? undefined, lines: [{ description: `Supplier invoice ${item.sourceRef}`, quantity: 1, unitCost: amount, accountId: input.accountId || undefined }] }, meta);
     return { type: "BILL", id: bill.id };
+  }
+
+  /** One click for a sale: a finance invoice, issued, so the customer owes it and the income account is credited. */
+  private async issueSale(companyId: string, userId: string, item: Item, meta: RequestMeta): Promise<{ type: string; id: string }> {
+    const sale = await this.prisma.invoice.findFirst({
+      where: { id: item.sourceId },
+      select: { salesOrderId: true, salesOrder: { select: { items: { select: { quantity: true, lineTotal: true, product: { select: { name: true } } } } } } }
+    });
+    const ref = sale?.salesOrderId ? `SO:${sale.salesOrderId}` : `INBOX:${item.id}`;
+    const existing = await this.prisma.finInvoice.findFirst({ where: { companyId, externalRef: ref, status: { not: "VOID" } }, select: { id: true, status: true, number: true } });
+    if (existing?.status === "SENT") throw new BadRequestException(`This sale is already invoice ${existing.number} in finance. Press "I already recorded it".`);
+
+    let draftId = existing?.id;
+    if (!draftId) {
+      const accounts = await this.prisma.finAccount.findMany({ where: { companyId, type: "REVENUE", isActive: true, isPostable: true }, select: { id: true, code: true } });
+      const byCode = (code: string) => accounts.find((a) => a.code === code)?.id;
+      // Eggs, layer feed, other feed and soya each have their own income account; anything else is General Sales.
+      const accountFor = (name: string) => (/egg/i.test(name) ? byCode("4100") : /soya|cake|oil/i.test(name) ? byCode("4200") : /layer/i.test(name) ? byCode("4120") : /broiler|starter|grower|finisher|mash|feed|conc/i.test(name) ? byCode("4130") : undefined);
+      const items = sale?.salesOrder?.items ?? [];
+      const total = decimalToPesewas(item.amount);
+      const lineSum = items.reduce((n, i) => n + Math.round(Number(i.lineTotal) * 100), 0);
+      const lines =
+        items.length && lineSum === total
+          ? items.map((i) => ({ description: `${Number(i.quantity)} x ${i.product.name}`.slice(0, 300), quantity: 1, unitPrice: pesewasToDecimal(Math.round(Number(i.lineTotal) * 100)), accountId: accountFor(i.product.name) }))
+          : // An order discount or tax makes the lines differ from the total: one line for exactly what was invoiced.
+            [{ description: (item.detail || item.sourceRef).slice(0, 300), quantity: 1, unitPrice: pesewasToDecimal(total), accountId: accountFor(item.detail ?? "") }];
+      const contactId = await this.contactFor(companyId, userId, item.partyName, "customer", meta);
+      const draft = await this.invoices.createDraft(companyId, userId, { contactId, issueDate: dayString(item.eventDate), lines }, meta, { externalRef: ref, sourceLabel: item.sourceRef.slice(0, 80), sourceTotal: pesewasToDecimal(total) });
+      draftId = draft.id;
+    }
+    await this.invoices.send(companyId, userId, draftId, meta);
+    return { type: "INVOICE", id: draftId };
+  }
+
+  /** The finance invoice a sales payment belongs to. Refuses while that sale is still waiting in the inbox. */
+  private async invoiceOfPayment(companyId: string, item: Item): Promise<string | undefined> {
+    if (item.source !== "SALES_PAYMENT") return undefined;
+    const payment = await this.prisma.payment.findFirst({ where: { id: item.sourceId }, select: { invoiceId: true, invoice: { select: { salesOrderId: true } } } });
+    const orderId = payment?.invoice?.salesOrderId;
+    const invoice = orderId ? await this.prisma.finInvoice.findFirst({ where: { companyId, externalRef: `SO:${orderId}`, status: "SENT" }, select: { id: true, balanceDue: true } }) : null;
+    if (invoice && decimalToPesewas(invoice.balanceDue) > 0) return invoice.id;
+    if (!invoice && payment?.invoiceId) {
+      const waiting = await this.prisma.finInboxItem.findFirst({ where: { companyId, source: "SALES_INVOICE", sourceId: payment.invoiceId, status: "PENDING" }, select: { sourceRef: true } });
+      if (waiting) throw new BadRequestException(`Accept the sale ${waiting.sourceRef} first, then this payment will attach to it.`);
+    }
+    return undefined;
+  }
+
+  /** What would be waiting if the books were already live: the last 30 days, shown only, never stored or posted. */
+  async preview(bookId: string) {
+    const book = await this.prisma.finBook.findUnique({ where: { id: bookId } });
+    const owner = book?.companyId ?? bookId;
+    const settings = await this.prisma.finSettings.findUnique({ where: { companyId: bookId }, select: { goLiveDate: true } });
+    const live = !!settings?.goLiveDate && settings.goLiveDate.getTime() <= Date.now();
+    if (live) return { live, goLiveDate: dayString(settings!.goLiveDate!), items: [] };
+    const links = await this.prisma.finBookBranch.findMany({ where: { companyId: owner } });
+    const bookOf = new Map(links.map((l) => [l.branchId, l.bookId]));
+    const events = await readInboxEvents(this.prisma, owner, new Date(Date.now() - 30 * 86_400_000));
+    const items = events
+      .filter((e) => ((e.branchId ? bookOf.get(e.branchId) : undefined) ?? owner) === bookId && Number(e.amount) > 0)
+      .sort((a, b) => b.eventDate.getTime() - a.eventDate.getTime())
+      .slice(0, 200)
+      .map((e) => ({ id: `${e.source}:${e.sourceId}`, kind: e.kind, source: e.source, sourceRef: e.sourceRef, eventDate: dayString(e.eventDate), partyName: e.partyName, amount: Math.round(Number(e.amount) * 100) / 100, method: e.method, detail: e.detail }));
+    return { live, goLiveDate: settings?.goLiveDate ? dayString(settings.goLiveDate) : null, items };
+  }
+
+  /** Every company with a go-live date: used by the 5-minute job so the inbox fills without anyone opening it. */
+  async syncAll() {
+    const live = await this.prisma.finSettings.findMany({ where: { goLiveDate: { not: null, lte: new Date() } }, select: { companyId: true } });
+    const books = await this.prisma.finBook.findMany({ where: { id: { in: live.map((s) => s.companyId) } }, select: { id: true, companyId: true } });
+    const ownerOf = new Map(books.map((b) => [b.id, b.companyId]));
+    for (const owner of new Set(live.map((s) => ownerOf.get(s.companyId) ?? s.companyId))) await this.sync(owner);
   }
 
   /** A payment for a sale that is already a finance invoice must pay that invoice, or the sale is counted twice. */

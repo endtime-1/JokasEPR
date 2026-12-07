@@ -185,6 +185,29 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect(refs).not.toContain("REV-COPY");
   });
 
+  it("takes a feed sale in one click, then its payment attaches to that invoice", async () => {
+    const c = await build();
+    const at = new Date("2026-04-01T00:00:00.000Z");
+    const orderId = randomUUID();
+    const invoiceId = randomUUID();
+    other.invoice.push({ id: invoiceId, companyId: c.companyId, deletedAt: null, branchId: null, status: "ISSUED", invoiceNumber: "INV-F1", invoiceDate: at, totalAmount: "700.0000", salesOrderId: orderId, customer: { name: "Adwoa" }, salesOrder: { items: [{ quantity: "2", lineTotal: "700.0000", product: { name: "Layer Mash" } }] } });
+    other.payment.push({ id: "pay-f1", companyId: c.companyId, deletedAt: null, createdById: null, branchId: null, status: "POSTED", paymentNumber: "PMT-F1", paymentDate: at, amount: "700.00", method: "CASH", customer: { name: "Adwoa" }, invoiceId, invoice: { invoiceNumber: "INV-F1", salesOrderId: orderId } });
+    await inbox.sync(c.companyId);
+    const sale = await find(c.companyId, "INV-F1");
+    const money = await find(c.companyId, "PMT-F1");
+    expect(sale).toMatchObject({ kind: "SALE", detail: "2 x Layer Mash", possibleDuplicate: false });
+    await expect(inbox.accept(c.companyId, user, money.id, { action: "RECEIPT", paymentAccountId: c.bank.id }, meta)).rejects.toThrow(/Accept the sale INV-F1 first/);
+    await expect(inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id }, meta)).rejects.toThrow(/does not fit/);
+
+    await inbox.accept(c.companyId, user, sale.id, { action: "INVOICE" }, meta);
+    expect(await balance(c.companyId, "4120")).toBe(-700); // layer feed sales credited
+    expect(await balance(c.companyId, "1210")).toBe(700);
+    await inbox.accept(c.companyId, user, money.id, { action: "RECEIPT", paymentAccountId: c.bank.id }, meta);
+    expect(await balance(c.companyId, "1210")).toBe(0);
+    expect(await balance(c.companyId, c.bank.ledgerAccount.code)).toBe(700);
+    expect(await balance(c.companyId, "2160")).toBe(0);
+  });
+
   it("moves an item to another company, and withdraws one cancelled at its source", async () => {
     const c = await build();
     await inbox.sync(c.companyId);

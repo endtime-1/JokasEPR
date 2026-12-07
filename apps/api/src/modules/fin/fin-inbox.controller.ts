@@ -19,6 +19,11 @@ export class FinInboxController {
     return { data: r.items, meta: { total: r.pending } };
   }
 
+  @Get("preview") @RequirePermissions(P.FIN_ACCOUNTING_VIEW)
+  async preview(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.inbox.preview(u.companyId) };
+  }
+
   @Post("sync") @RequirePermissions(P.FIN_ACCOUNTING_VIEW)
   async sync(@CurrentUser() u: AuthenticatedUser) {
     return { data: await this.inbox.sync(u.companyId) };

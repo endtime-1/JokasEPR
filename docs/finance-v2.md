@@ -148,7 +148,9 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - Only records dated from the company's go-live date, filed by branch (records with no branch follow the branch of whoever entered them; otherwise the default books). An item can be moved to another company.
 - **Accept** goes through the normal finance services: customer receipt (against an invoice, or kept as credit), cash sale to income, payment of a finance bill, expense, or a DRAFT supplier bill. **Reject** and **Already recorded** post nothing and can be brought back. Needs `fin.accounting.post`.
 - Each source record can only ever be in the inbox once (database rule). Same kind, amount and day is flagged as a possible duplicate. A record cancelled at its source is withdrawn, or flagged if already accepted (reverse it by hand). A sales payment for a sale that is already a finance invoice cannot be recorded again as income.
-- It checks for new items when opened and on "Check for new".
+- It checks for new items every 5 minutes, when opened, and on "Check for new".
+- **Feed and product sales** (main sales invoices) are taken with one click (or all at once): an issued finance invoice crediting egg, layer feed, other feed, soya or general sales. A later sales payment attaches to it automatically (and is refused until the sale is accepted).
+- **Before go-live** the page shows a read-only preview of the last 30 days. The older "From other modules" order link should stay off; the inbox replaces it.
 - **Egg and soya sales** come in as sales: take each as money received (income) or, if sold on credit, as a draft invoice. A sale and a customer payment of the same amount on the same day are flagged as a possible duplicate.
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
