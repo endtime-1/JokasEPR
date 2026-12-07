@@ -127,6 +127,14 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Dashboard** (finance home): cash by account, receivables and payables with the overdue part, this month and this financial year, and a six-month revenue/expense chart.
 - Tests: `fin-financial-reports.integration.spec.ts` builds one small company and checks every report against figures worked out by hand, plus two-company separation.
 
+## Year-end close (`Accounting > Year-end Close`)
+
+- A finished financial year (it ends the day before the next one starts, per the fiscal year set in Settings) can be closed from the day after it ends. Closing posts one **CLOSING** journal entry dated the last day of the year: every revenue and expense account is cleared to zero and the net profit (or loss) goes to the account with the role "Retained earnings". Optionally the books are also locked through that date. Needs `fin.accounting.settings`.
+- Nothing is deleted. The profit and loss for a closed year still shows its profit (closing entries, and their reversals, are left out of it), and the balance sheet shows the profit as retained earnings. The next year starts from zero.
+- **Reopen** reverses the closing entry (unlock the period first if it was locked), after which the year's accounts hold its figures again. Closing again afterwards picks up any correction. Each close uses its own key (`YYYY-MM-DD#n`), so a reopen and re-close works.
+- A year with no revenue or expenses cannot be closed; a year that has not finished cannot be closed; a year already closed cannot be closed twice.
+- **Numbering fix.** Journal and document numbers restart each year. A document dated in an earlier year than the counter has reached (for example the last journal of December, posted in January) now continues that year's own numbers from what was actually issued, instead of restarting at 1 and colliding. The current year's counter is left alone.
+
 ## Companies and setup (`/fin/setup`)
 
 - **One set of books per company.** Every finance record carries its company; numbers, codes, settings, bank accounts and ledgers never cross. Two companies can use the same account codes and the same document numbers. `fin-setup.integration.spec.ts` proves this with two companies side by side. Staff log in to one company at a time (separate logins; there is no company switcher).

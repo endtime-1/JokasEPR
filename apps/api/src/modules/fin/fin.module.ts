@@ -50,6 +50,8 @@ import { FinProviderSettingsService } from "./fin-provider-settings.service";
 import { FinFinancialReportsController } from "./fin-financial-reports.controller";
 import { FinFinancialReportsService } from "./fin-financial-reports.service";
 import { FinSetupService } from "./fin-setup.service";
+import { FinYearEndController } from "./fin-year-end.controller";
+import { FinYearEndService } from "./fin-year-end.service";
 import { FinStatementService } from "./fin-statement.service";
 import { FinTaxService } from "./fin-tax.service";
 
@@ -61,9 +63,9 @@ import { FinTaxService } from "./fin-tax.service";
  */
 @Module({
   imports: [NotificationsModule],
-  controllers: [FinSettingsController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
+  controllers: [FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
   providers: [
-    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
+    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,

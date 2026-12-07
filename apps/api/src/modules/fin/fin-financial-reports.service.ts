@@ -92,9 +92,15 @@ export class FinFinancialReportsService {
   }
 
   private async sums(companyId: string, date: Prisma.DateTimeFilter, opts: { excludeClosing?: boolean } = {}): Promise<Sums> {
+    // A year-end closing entry, and the reversal of one (when a year is reopened), are bookkeeping moves, not trading.
+    let notClosing: Prisma.FinJournalEntryWhereInput = {};
+    if (opts.excludeClosing) {
+      const closing = await this.prisma.finJournalEntry.findMany({ where: { companyId, type: "CLOSING" }, select: { id: true } });
+      notClosing = { type: { not: "CLOSING" }, ...(closing.length ? { OR: [{ reversalOf: null }, { reversalOf: { notIn: closing.map((c) => c.id) } }] } : {}) };
+    }
     const grouped = await this.prisma.finJournalLine.groupBy({
       by: ["accountId"],
-      where: { journalEntry: { companyId, status: { in: COUNTED }, entryDate: date, ...(opts.excludeClosing ? { type: { not: "CLOSING" } } : {}) } },
+      where: { journalEntry: { companyId, status: { in: COUNTED }, entryDate: date, ...notClosing } },
       _sum: { debit: true, credit: true }
     });
     return new Map(grouped.map((g) => [g.accountId, { debit: decimalToPesewas(g._sum.debit), credit: decimalToPesewas(g._sum.credit) }]));

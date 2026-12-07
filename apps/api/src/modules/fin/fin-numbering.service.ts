@@ -24,6 +24,25 @@ export const FIN_DOC_TYPES: Record<string, { label: string; prefix: string; incl
   TRANSFER: { label: "Transfer between accounts", prefix: "TRF" }
 };
 
+/**
+ * Where each document type's numbers are stored. Used only when a document is dated in an EARLIER year than the one the
+ * counter has already moved on to (for example the last journal of December posted in January): the next number for that
+ * older year is then found from what was really issued, so a number is never used twice.
+ */
+export const FIN_NUMBER_STORES: Record<string, { table: string; column: string }[]> = {
+  INVOICE: [{ table: "fin_invoices", column: "number" }],
+  CREDIT_NOTE: [{ table: "fin_credit_notes", column: "number" }],
+  RECEIPT: [{ table: "fin_receipts", column: "number" }],
+  QUOTE: [{ table: "fin_quotes", column: "number" }],
+  BILL: [{ table: "fin_bills", column: "number" }],
+  PAYMENT: [{ table: "fin_payments", column: "number" }, { table: "fin_supplier_payments", column: "number" }],
+  EXPENSE: [{ table: "fin_expenses", column: "number" }],
+  DEBIT_NOTE: [{ table: "fin_debit_notes", column: "number" }],
+  JOURNAL: [{ table: "fin_journal_entries", column: "reference" }],
+  DEPOSIT: [{ table: "fin_customer_deposits", column: "number" }],
+  TRANSFER: [{ table: "fin_transfers", column: "number" }]
+};
+
 export type SequenceShape = { prefix: string; padding: number; includeYear: boolean };
 
 /** Pure formatter, shared by the live numbering and the settings-page preview. */
@@ -171,14 +190,29 @@ export class FinNumberingService {
     const row = rows[0];
     const year = on.getUTCFullYear();
     const resetYearly = Boolean(Number(row.resetYearly));
+    const shape = { prefix: row.prefix, padding: Number(row.padding), includeYear: Boolean(Number(row.includeYear)) };
+    // A document dated in an earlier year than the counter has reached: carry on that year's own numbers and leave the counter alone.
+    if (resetYearly && shape.includeYear && row.lastYear !== null && year < Number(row.lastYear) && FIN_NUMBER_STORES[docType]) {
+      const issued = await this.highestIssued(tx, companyId, docType, row.prefix, year);
+      return formatDocNumber(shape, issued + 1, year);
+    }
     const number = resetYearly && row.lastYear !== null && Number(row.lastYear) !== year ? 1 : Number(row.nextNumber);
     // Plain UPDATE (no Prisma re-read): a row another transaction committed a moment ago is visible to the
     // locking SELECT above but not to the snapshot read Prisma would do after an update().
     await tx.$executeRaw(Prisma.sql`UPDATE fin_number_sequences SET nextNumber = ${number + 1}, lastYear = ${year}, updatedAt = NOW(3) WHERE id = ${row.id}`);
-    return formatDocNumber(
-      { prefix: row.prefix, padding: Number(row.padding), includeYear: Boolean(Number(row.includeYear)) },
-      number,
-      year
-    );
+    return formatDocNumber(shape, number, year);
+  }
+
+  /** The highest number already used for this type in one year (0 when none). The caller holds the sequence lock. */
+  private async highestIssued(tx: FinDb, companyId: string, docType: string, prefix: string, year: number): Promise<number> {
+    const pattern = `${prefix.replace(/[\\%_]/g, "\\$&")}-${year}-%`;
+    let highest = 0;
+    for (const { table, column } of FIN_NUMBER_STORES[docType] ?? []) {
+      const rows = await tx.$queryRaw<{ m: number | bigint | null }[]>(
+        Prisma.sql`SELECT MAX(CAST(SUBSTRING_INDEX(${Prisma.raw(column)}, '-', -1) AS UNSIGNED)) AS m FROM ${Prisma.raw(table)} WHERE companyId = ${companyId} AND ${Prisma.raw(column)} LIKE ${pattern}`
+      );
+      highest = Math.max(highest, Number(rows[0]?.m ?? 0));
+    }
+    return highest;
   }
 }

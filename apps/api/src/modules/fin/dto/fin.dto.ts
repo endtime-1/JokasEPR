@@ -252,3 +252,15 @@ export class ReportRangeDto {
 export class ReportAsOfDto {
   @IsOptional() @IsDateString() asOf?: string;
 }
+
+export class CloseYearDto {
+  /** The last day of the financial year to close (YYYY-MM-DD). */
+  @IsDefined() @IsString() @MaxLength(10) through!: string;
+  /** Also lock the books through that date. Default yes. */
+  @IsOptional() @IsBoolean() lockAfter?: boolean;
+}
+
+export class ReopenYearDto {
+  @IsDefined() @IsString() @MaxLength(10) through!: string;
+  @IsDefined() @IsString() @MinLength(3) @MaxLength(300) reason!: string;
+}
