@@ -18,7 +18,6 @@ import {
   Receipt,
   Settings,
   ShoppingCart,
-  Store,
   Users,
   X
 } from "lucide-react";
@@ -90,19 +89,6 @@ const NAV: NavItem[] = [
     children: [
       { href: "/fin/items", label: "Items" },
       { href: "/fin/items/valuation", label: "Stock valuation" }
-    ]
-  },
-  {
-    href: "/fin/pos",
-    label: "POS",
-    icon: Store,
-    permission: "fin.pos.view",
-    children: [
-      { href: "/fin/pos", label: "Till" },
-      { href: "/fin/pos/sales", label: "Receipts" },
-      { href: "/fin/pos/tills", label: "Till sessions" },
-      { href: "/fin/pos/reports", label: "Reports" },
-      { href: "/fin/pos/settings", label: "Settings" }
     ]
   },
   { href: "/fin/payroll", label: "Payroll", icon: Users, permission: "fin.payroll.view" },

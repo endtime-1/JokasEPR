@@ -114,6 +114,14 @@ Supplier bills and payments to suppliers. Everything posts through the one ledge
 - **Database (slice 2).** Migrations `20261207000000_fin_purchases_2` (5 tables: fin_purchase_settings, fin_expenses, fin_debit_notes, fin_debit_note_lines, fin_attachments) and `20261207000100_fin_purchases_2_triggers` (6 triggers: posted expenses and all debit notes are immutable, only voidable). Each has a down.sql. Uploads need MariaDB `max_allowed_packet` of at least 8 MB.
 - **Not built yet:** purchase orders, bills from goods receipts (the integration switch still waits for these).
 
+## Companies and setup (`/fin/setup`)
+
+- **One set of books per company.** Every finance record carries its company; numbers, codes, settings, bank accounts and ledgers never cross. Two companies can use the same account codes and the same document numbers. `fin-setup.integration.spec.ts` proves this with two companies side by side. Staff log in to one company at a time (separate logins; there is no company switcher).
+- **Setup checklist** (`Finance > banner > Continue setup`). Required: business details, chart of accounts, at least one cash/bank/MoMo account, and the **go-live date**. Optional: opening balances and closing old periods. "Mark setup complete" is refused until the required steps are done, and after it the go-live date is fixed. Companies that already had a chart when this was added are treated as set up. Database: `fin_settings` gains `goLiveDate`, `setupCompletedAt`, `setupCompletedById` (migration `20261208000000_fin_setup`).
+- **Starting charts.** Poultry and feed (about 90 accounts), General business (the same without the poultry accounts) and Essentials only (just the accounts the ledger posts to). Loaded into an empty chart only, chosen on the chart page.
+- **Own online payment account.** Settings > Online payments (Paystack): each company pastes its own secret key (stored encrypted, AES-256-GCM, never shown again; only the last 4 characters are). Each company gets its own webhook address `/api/fin/webhooks/paystack/<token>`, checked against that company's key only. A company with no key of its own keeps using the server-wide `PAYSTACK_SECRET_KEY`, so nothing changes until a company connects. The encryption key comes from `FIN_SECRETS_KEY`, else `FIN_LINK_SECRET`, else `JWT_ACCESS_SECRET`; if that secret changes, companies re-enter their key. Database: `fin_provider_settings` (migration `20261208000100_fin_provider_settings`).
+- **Point of sale is switched off.** The business does not sell over a counter, so the POS menu is gone and its pages redirect to the finance home. The API and tables stay (past entries refer to them) and can be removed later.
+
 ## Rules it enforces
 
 - One posting door: `FinLedgerService.post()`. Balanced inside a database transaction (2+ lines, debits = credits to the pesewa, active posting accounts, open period).

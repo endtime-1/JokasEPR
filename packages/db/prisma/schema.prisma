@@ -7852,6 +7852,10 @@ model FinSettings {
   currency             String   @default("GHS") @db.VarChar(3)
   fiscalYearStartMonth Int      @default(1)
   fiscalYearStartDay   Int      @default(1)
+  // The date this company starts keeping its books here; set during setup.
+  goLiveDate           DateTime? @db.Date
+  setupCompletedAt     DateTime?
+  setupCompletedById   String?
   updatedById          String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -9249,4 +9253,21 @@ model FinAttachment {
 
   @@index([companyId, entityType, entityId])
   @@map("fin_attachments")
+}
+
+// Finance setup: a company's own online payment account. The secret key is stored encrypted.
+model FinProviderSetting {
+  id           String   @id @default(uuid())
+  companyId    String   @unique
+  provider     String   @default("paystack") @db.VarChar(20)
+  secretKeyEnc String   @db.Text
+  keyLast4     String   @db.VarChar(4)
+  // Goes in the webhook address given to the provider, so the company is known before anything else is read.
+  webhookToken String   @unique @db.VarChar(64)
+  enabled      Boolean  @default(true)
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("fin_provider_settings")
 }

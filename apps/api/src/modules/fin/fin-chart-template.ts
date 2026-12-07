@@ -173,3 +173,54 @@ export const FIN_CHART_TEMPLATE: FinTemplateAccount[] = [
   { code: "6900", name: "General Expenses", type: X, parent: "6000", role: "general_expense" },
   { code: "6990", name: "Foreign Exchange Gain / Loss", type: X, parent: "6000" }
 ];
+
+// ── Other starting charts ────────────────────────────────────────────────────────────────────────
+
+/** Accounts that only make sense for a poultry or feed business. */
+const POULTRY_ONLY = new Set(["1330", "1340", "1350", "1370", "1500", "1510", "1520", "4100", "4110", "4120", "4130", "4200", "4300", "5110", "5120", "5130", "5400", "6100", "6110"]);
+
+const RENAMED: Record<string, string> = {
+  "1310": "Raw Materials",
+  "1320": "Finished Goods",
+  "1630": "Plant and Machinery",
+  "1640": "Equipment"
+};
+
+function generalBusinessChart(): FinTemplateAccount[] {
+  return FIN_CHART_TEMPLATE.filter((a) => !POULTRY_ONLY.has(a.code)).map((a) => (RENAMED[a.code] ? { ...a, name: RENAMED[a.code] } : a));
+}
+
+/** Only the accounts the ledger needs to work (one per role), under their headings. Everything else is added by the company. */
+function essentialsChart(): FinTemplateAccount[] {
+  const byCode = new Map(FIN_CHART_TEMPLATE.map((a) => [a.code, a]));
+  const keep = new Set<string>();
+  for (const a of FIN_CHART_TEMPLATE) {
+    if (!a.role) continue;
+    for (let c: FinTemplateAccount | undefined = a; c; c = c.parent ? byCode.get(c.parent) : undefined) keep.add(c.code);
+  }
+  return FIN_CHART_TEMPLATE.filter((a) => keep.has(a.code));
+}
+
+export type FinTemplateKey = "poultry_feed" | "general_business" | "essentials";
+
+export const FIN_CHART_TEMPLATES: Record<FinTemplateKey, { label: string; description: string; accounts: FinTemplateAccount[] }> = {
+  poultry_feed: {
+    label: "Poultry and feed",
+    description: "Flocks, eggs, feed mill, soya, veterinary and farm accounts. Best for a farm or feed business.",
+    accounts: FIN_CHART_TEMPLATE
+  },
+  general_business: {
+    label: "General business",
+    description: "The same chart without the poultry and feed accounts. For a trading or service company.",
+    accounts: generalBusinessChart()
+  },
+  essentials: {
+    label: "Essentials only",
+    description: "Only the accounts the system needs to post. You add everything else yourself.",
+    accounts: essentialsChart()
+  }
+};
+
+export function isTemplateKey(v: unknown): v is FinTemplateKey {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(FIN_CHART_TEMPLATES, v);
+}

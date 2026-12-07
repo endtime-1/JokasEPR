@@ -56,9 +56,13 @@ export function FinDashboardPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [periods, setPeriods] = useState<Periods | null>(null);
+  const [setupDone, setSetupDone] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (canSettings) finGet<{ settings: Settings }>("/settings").then((r) => setSettings(r.data.settings)).catch(() => undefined);
+    if (canSettings) {
+      finGet<{ settings: Settings }>("/settings").then((r) => setSettings(r.data.settings)).catch(() => undefined);
+      finGet<{ complete: boolean }>("/setup/status").then((r) => setSetupDone(r.data.complete)).catch(() => undefined);
+    }
     if (canAccounting) {
       finGet<FinAccount[]>("/accounting/accounts").then((r) => setAccountCount(r.data.length)).catch(() => undefined);
       finGet<Periods>("/accounting/periods").then((r) => setPeriods(r.data)).catch(() => undefined);
@@ -74,6 +78,12 @@ export function FinDashboardPage() {
   return (
     <FinGuard permission="fin.dashboard.view">
       <div className="mx-auto max-w-3xl space-y-6">
+        {setupDone === false && (
+          <Link href="/fin/setup" className="app-card flex items-center justify-between gap-3 border-l-4 border-amber-400 p-4 text-sm font-semibold text-ink hover:text-brand">
+            <span>This company&apos;s finance setup is not finished.</span>
+            <span className="shrink-0">Continue setup</span>
+          </Link>
+        )}
         <div className="app-card p-6">
           <h2 className="text-lg font-bold text-ink">Getting started</h2>
           <p className="mt-1 text-sm text-ink/60">This is your finance module&apos;s own set of books. Work through these steps in order.</p>

@@ -100,6 +100,7 @@ export function FinSettingsPage() {
             <BusinessSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <CurrencySection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <NumberingSection sequences={sequences} canEdit={canEdit} onSaved={setSequences} />
+            <OnlinePaymentsSection canEdit={canEdit} />
           </>
         )}
       </div>
@@ -423,5 +424,78 @@ export function FinAuditLogPage() {
         )}
       </div>
     </FinGuard>
+  );
+}
+
+type Provider = { connected: boolean; enabled: boolean; keyLast4: string | null; webhookPath: string | null; usingServerAccount: boolean };
+
+/** This company's own Paystack account, so each company's card and mobile money payments go to its own bank. */
+function OnlinePaymentsSection({ canEdit }: { canEdit: boolean }) {
+  const [p, setP] = useState<Provider | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    finGet<Provider>("/settings/online-payments").then((r) => setP(r.data)).catch((e) => setError(errMsg(e)));
+  }, []);
+
+  async function run(fn: () => Promise<Envelope<Provider>>) {
+    setBusy(true);
+    setError("");
+    try {
+      setP((await fn()).data);
+      setKey("");
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  return (
+    <Section title="Online payments (Paystack)" description="Let customers pay invoices by card or mobile money. Money goes to this company's own Paystack account.">
+      {error && <ErrorNote message={error} />}
+      {p && (
+        <div className="space-y-4 text-sm">
+          <p className="text-ink/70">
+            {p.connected
+              ? `Connected (key ending ${p.keyLast4}). ${p.enabled ? "Customers can pay online." : "Switched off: customers cannot pay online."}`
+              : p.usingServerAccount
+                ? "Not connected. This company currently uses the shared server account; connect its own account to separate the money."
+                : "Not connected. Customers cannot pay online yet."}
+          </p>
+          {p.connected && p.webhookPath && (
+            <div className="rounded-lg border border-line bg-field p-3">
+              <p className="font-semibold text-ink">Webhook address for this company</p>
+              <p className="mt-1 break-all font-mono text-xs text-ink/80">{origin}{p.webhookPath}</p>
+              <p className="mt-1 text-xs text-ink/55">Paste this into this company&apos;s Paystack dashboard under Settings, API keys and webhooks.</p>
+            </div>
+          )}
+          {canEdit && (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-ink/70">{p.connected ? "Replace the secret key" : "Paystack secret key"}</span>
+                <input className="app-control w-80" type="password" autoComplete="off" placeholder="sk_live_..." value={key} onChange={(e) => setKey(e.target.value)} />
+              </label>
+              <button type="button" className="app-button-primary" disabled={busy || !key.trim()} onClick={() => run(() => finSend<Provider>("PUT", "/settings/online-payments", { secretKey: key }))}>
+                {p.connected ? "Replace key" : "Connect"}
+              </button>
+              {p.connected && (
+                <>
+                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("PUT", "/settings/online-payments", { enabled: !p.enabled }))}>
+                    {p.enabled ? "Switch off" : "Switch on"}
+                  </button>
+                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("DELETE", "/settings/online-payments"))}>
+                    Disconnect
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }

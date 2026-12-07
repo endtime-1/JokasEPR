@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Post, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Query, StreamableFile } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Public } from "../../common/decorators/public.decorator";
 import { CreateCheckoutDto } from "./dto/fin-banking.dto";
@@ -33,8 +33,8 @@ export class FinPublicController {
   /** Whether the Pay now button should be shown. */
   @Get("online/config")
   @Header("Cache-Control", "no-store")
-  onlineConfig() {
-    return { data: { enabled: this.online.config().enabled } };
+  async onlineConfig(@Query("token") token?: string) {
+    return { data: { enabled: (await this.online.configForToken(token)).enabled } };
   }
 
   /** Starts a card / mobile money payment for the invoice (or part of it) and returns the provider page to send the customer to. */

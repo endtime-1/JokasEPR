@@ -34,6 +34,12 @@ function depthOf(a: FinAccount, byId: Map<string, FinAccount>): number {
   return d;
 }
 
+const TEMPLATE_LABELS = {
+  poultry_feed: { label: "Poultry and feed", description: "Flocks, eggs, feed mill, soya, veterinary and farm accounts (about 90 accounts)." },
+  general_business: { label: "General business", description: "The same chart without the poultry and feed accounts, for a trading or service company." },
+  essentials: { label: "Essentials only", description: "Only the accounts the system needs to post; you add the rest yourself." }
+} as const;
+
 export function FinChartOfAccountsPage() {
   useFinHeader("Chart of Accounts", "The list of accounts every transaction is posted to");
   const canEdit = useFinPermission("fin.accounting.settings");
@@ -44,6 +50,7 @@ export function FinChartOfAccountsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<FinAccount | "new" | null>(null);
   const [confirmTemplate, setConfirmTemplate] = useState(false);
+  const [template, setTemplate] = useState<keyof typeof TEMPLATE_LABELS>("poultry_feed");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -67,7 +74,7 @@ export function FinChartOfAccountsPage() {
     setBusy(true);
     setError("");
     try {
-      await finSend("POST", "/accounting/accounts/apply-template");
+      await finSend("POST", "/accounting/accounts/apply-template", { template });
       setConfirmTemplate(false);
       load();
     } catch (e) {
@@ -92,7 +99,14 @@ export function FinChartOfAccountsPage() {
               icon={ListTree}
               title="Your chart of accounts is empty"
               description="Start from the ready-made poultry and feed chart (about 90 accounts covering eggs, feed, soya, flock, drugs, payroll and more). You can rename, add and switch off accounts afterwards."
-              action={canEdit ? <button className="app-button-primary" onClick={() => setConfirmTemplate(true)}><Wand2 className="h-4 w-4" aria-hidden /> Use the poultry &amp; feed template</button> : undefined}
+              action={canEdit ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select className="app-control w-52" value={template} onChange={(e) => setTemplate(e.target.value as keyof typeof TEMPLATE_LABELS)} aria-label="Starting chart">
+                    {Object.entries(TEMPLATE_LABELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                  <button className="app-button-primary" onClick={() => setConfirmTemplate(true)}><Wand2 className="h-4 w-4" aria-hidden /> Use this template</button>
+                </div>
+              ) : undefined}
             />
           </div>
         )}
@@ -161,8 +175,8 @@ export function FinChartOfAccountsPage() {
         />
         <ConfirmModal
           open={confirmTemplate}
-          title="Load the poultry & feed chart?"
-          message="This adds about 90 accounts to your empty chart. It can only be done once; after that you edit accounts one by one."
+          title={`Load the ${TEMPLATE_LABELS[template].label} chart?`}
+          message={`${TEMPLATE_LABELS[template].description} This fills your empty chart. It can only be done once; after that you edit accounts one by one.`}
           confirmLabel="Load template"
           variant="primary"
           loading={busy}

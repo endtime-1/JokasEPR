@@ -6,6 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import {
   AccountLedgerQueryDto,
+  ApplyTemplateDto,
   CreateFinAccountDto,
   CreateJournalDto,
   JournalQueryDto,
@@ -51,8 +52,8 @@ export class FinAccountingController {
 
   @Post("accounts/apply-template")
   @RequirePermissions(PERMISSIONS.FIN_ACCOUNTING_SETTINGS)
-  async applyTemplate(@CurrentUser() user: AuthenticatedUser, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return { data: await this.accounts.applyTemplate(user.companyId, user.id, { ipAddress, userAgent }) };
+  async applyTemplate(@CurrentUser() user: AuthenticatedUser, @Body() dto: ApplyTemplateDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return { data: await this.accounts.applyTemplate(user.companyId, user.id, { ipAddress, userAgent }, dto.template) };
   }
 
   @Patch("accounts/:id")

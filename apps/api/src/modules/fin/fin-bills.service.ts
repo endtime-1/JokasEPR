@@ -337,7 +337,7 @@ export class FinBillsService {
     const balance = total - paid - debited;
     if (balance < 0) throw new BadRequestException(`That is more than the bill still owes (${pesewasToDecimal(total - decimalToPesewas(r.paidAmount as never) - decimalToPesewas(r.debitedAmount as never))}).`);
     const status = balance === 0 ? "PAID" : paid + debited > 0 ? "PARTIAL" : "UNPAID";
-    await tx.$executeRaw(Prisma.sql`UPDATE fin_bills SET paidAmount = ${pesewasToDecimal(paid)}, debitedAmount = ${pesewasToDecimal(debited)}, balanceDue = ${pesewasToDecimal(balance)}, paymentStatus = ${status}, updatedAt = NOW(3) WHERE id = ${billId}`);
+    await tx.$executeRaw(Prisma.sql`UPDATE fin_bills SET paidAmount = ${pesewasToDecimal(paid)}, debitedAmount = ${pesewasToDecimal(debited)}, balanceDue = ${pesewasToDecimal(balance)}, paymentStatus = ${status}, updatedAt = NOW(3) WHERE id = ${billId} AND companyId = ${companyId}`);
     return { balance, paymentStatus: status };
   }
 

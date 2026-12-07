@@ -120,7 +120,7 @@ export class FinStockService {
       }
     });
     // Raw UPDATE: Prisma's own update re-reads the row and may not see a row another transaction just committed.
-    await db.$executeRaw`UPDATE fin_items SET qtyOnHand = ${milliToString(newQty)}, stockValue = ${pesewasToDecimal(newValue)}, updatedAt = NOW(3) WHERE id = ${input.itemId}`;
+    await db.$executeRaw`UPDATE fin_items SET qtyOnHand = ${milliToString(newQty)}, stockValue = ${pesewasToDecimal(newValue)}, updatedAt = NOW(3) WHERE id = ${input.itemId} AND companyId = ${companyId}`;
     return { id, itemId: input.itemId, quantityMilli: qty, valuePesewas: valueChange, balanceQtyMilli: newQty, balanceValuePesewas: newValue, created: true };
   }
 

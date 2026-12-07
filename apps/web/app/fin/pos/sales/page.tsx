@@ -1,3 +1,6 @@
-import { FinPosSalesPage } from "../../../../components/fin/fin-pos-pages";
+import { redirect } from "next/navigation";
 
-export default FinPosSalesPage;
+// The point-of-sale screens are switched off: this business does not sell over a counter.
+export default function PosRetiredPage() {
+  redirect("/fin");
+}

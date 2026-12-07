@@ -48,8 +48,11 @@ const PAYSTACK = "https://api.paystack.co";
 export class PaystackProvider implements PaymentProvider {
   readonly name = "paystack";
 
+  /** With no key given it uses the server-wide key from .env (the original single-account setup). */
+  constructor(private readonly ownSecret?: string) {}
+
   private get secret(): string {
-    return process.env.PAYSTACK_SECRET_KEY ?? "";
+    return this.ownSecret ?? process.env.PAYSTACK_SECRET_KEY ?? "";
   }
 
   isConfigured(): boolean {

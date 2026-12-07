@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { FinAccountType, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
-import { FIN_ACCOUNT_ROLES, FIN_CHART_TEMPLATE } from "./fin-chart-template";
+import { FIN_ACCOUNT_ROLES, FIN_CHART_TEMPLATES, FinTemplateKey } from "./fin-chart-template";
 import { FIN_DOC_TYPES } from "./fin-numbering.service";
 import { CreateFinAccountDto, UpdateFinAccountDto } from "./dto/fin.dto";
 
@@ -120,14 +120,16 @@ export class FinAccountsService {
     });
   }
 
-  /** Loads the poultry and feed chart. Only into an empty chart, so it can never collide with real data. */
-  async applyTemplate(companyId: string, userId: string, meta: RequestMeta) {
+  /** Loads a starting chart (poultry and feed unless another is named). Only into an empty chart, so it can never collide with real data. */
+  async applyTemplate(companyId: string, userId: string, meta: RequestMeta, template: FinTemplateKey = "poultry_feed") {
+    const chosen = FIN_CHART_TEMPLATES[template];
+    if (!chosen) throw new BadRequestException("That chart template does not exist.");
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.finAccount.count({ where: { companyId } });
       if (existing > 0) throw new ConflictException("The chart of accounts is not empty, so the template cannot be applied.");
       const idByCode = new Map<string, string>();
       // Template is ordered parents-first.
-      for (const t of FIN_CHART_TEMPLATE) {
+      for (const t of chosen.accounts) {
         const created = await tx.finAccount.create({
           data: {
             companyId,
@@ -149,10 +151,10 @@ export class FinAccountsService {
         await tx.finNumberSequence.upsert({ where: { companyId_docType: { companyId, docType } }, update: {}, create: { companyId, docType, prefix: def.prefix } });
       }
       await this.audit.write(
-        { companyId, userId, area: "accounting", action: "APPLY_TEMPLATE", entityType: "FinAccount", summary: `Applied the poultry and feed chart of accounts (${FIN_CHART_TEMPLATE.length} accounts)`, ...meta },
+        { companyId, userId, area: "accounting", action: "APPLY_TEMPLATE", entityType: "FinAccount", summary: `Applied the ${chosen.label} chart of accounts (${chosen.accounts.length} accounts)`, ...meta },
         tx
       );
-      return { created: FIN_CHART_TEMPLATE.length };
+      return { created: chosen.accounts.length };
     });
   }
 

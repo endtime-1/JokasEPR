@@ -46,6 +46,8 @@ import { FinSalesScheduler } from "./fin-sales.scheduler";
 import { FinSalesShareService } from "./fin-sales-share.service";
 import { FinSettingsController } from "./fin-settings.controller";
 import { FinSettingsService } from "./fin-settings.service";
+import { FinProviderSettingsService } from "./fin-provider-settings.service";
+import { FinSetupService } from "./fin-setup.service";
 import { FinStatementService } from "./fin-statement.service";
 import { FinTaxService } from "./fin-tax.service";
 
@@ -59,7 +61,7 @@ import { FinTaxService } from "./fin-tax.service";
   imports: [NotificationsModule],
   controllers: [FinSettingsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
   providers: [
-    FinAuditService, FinNumberingService, FinSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
+    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,

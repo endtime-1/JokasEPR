@@ -9,6 +9,7 @@ import {
   IsDefined,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -225,4 +226,17 @@ export class AddTaxRateDto {
   @IsDefined() ratePercent!: string | number;
   @IsDateString() effectiveFrom!: string;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+
+export class SetGoLiveDto {
+  @IsDefined() @IsString() @MaxLength(10) date!: string;
+}
+
+export class SaveProviderDto {
+  @IsOptional() @IsString() @MaxLength(200) secretKey?: string;
+  @IsOptional() @IsBoolean() enabled?: boolean;
+}
+
+export class ApplyTemplateDto {
+  @IsOptional() @IsIn(["poultry_feed", "general_business", "essentials"]) template?: "poultry_feed" | "general_business" | "essentials";
 }

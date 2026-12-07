@@ -267,7 +267,7 @@ export class FinInvoicesService {
     if (balance < 0) throw new BadRequestException(`That is more than the invoice still owes (${pesewasToDecimal(total - decimalToPesewas(r.paidAmount as never) - decimalToPesewas(r.creditedAmount as never))}).`);
     const status = balance === 0 ? "PAID" : paid + credited > 0 ? "PARTIAL" : "UNPAID";
     await tx.$executeRaw(
-      Prisma.sql`UPDATE fin_invoices SET paidAmount = ${pesewasToDecimal(paid)}, creditedAmount = ${pesewasToDecimal(credited)}, balanceDue = ${pesewasToDecimal(balance)}, paymentStatus = ${status}, updatedAt = NOW(3) WHERE id = ${invoiceId}`
+      Prisma.sql`UPDATE fin_invoices SET paidAmount = ${pesewasToDecimal(paid)}, creditedAmount = ${pesewasToDecimal(credited)}, balanceDue = ${pesewasToDecimal(balance)}, paymentStatus = ${status}, updatedAt = NOW(3) WHERE id = ${invoiceId} AND companyId = ${companyId}`
     );
     return { balance, paymentStatus: status };
   }

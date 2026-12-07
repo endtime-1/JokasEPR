@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCheckoutDto } from "./dto/fin-banking.dto";
@@ -9,6 +9,7 @@ import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinLinksService } from "./fin-links.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
 import { PaymentProvider, PaystackProvider } from "./fin-payment-provider";
+import { decryptSecret } from "./fin-secrets";
 
 const SYSTEM_USER = "online-payment";
 const MIN_PESEWAS = 100; // GHS 1.00
@@ -17,6 +18,8 @@ const MIN_PESEWAS = 100; // GHS 1.00
 @Injectable()
 export class FinPaymentProviders {
   private readonly map = new Map<string, PaymentProvider>([["paystack", new PaystackProvider()]]);
+
+  constructor(@Optional() private readonly prisma?: PrismaService) {}
 
   register(p: PaymentProvider) {
     this.map.set(p.name, p);
@@ -28,6 +31,23 @@ export class FinPaymentProviders {
     const p = this.map.get(name);
     if (!p) throw new BadRequestException(`The online payment provider "${name}" is not supported.`);
     return p;
+  }
+
+  /**
+   * The provider to use for one company: its own Paystack account when it has connected one, otherwise the
+   * server-wide account from .env (so setups that already work keep working).
+   */
+  async forCompany(companyId: string): Promise<PaymentProvider> {
+    const own = this.prisma ? await this.prisma.finProviderSetting.findUnique({ where: { companyId } }) : null;
+    if (own) return own.enabled ? new PaystackProvider(decryptSecret(own.secretKeyEnc)) : new PaystackProvider("");
+    return this.active();
+  }
+
+  /** The provider for a webhook sent to a company's own address. Null when the address is unknown. */
+  async forWebhookToken(token: string): Promise<{ companyId: string; provider: PaymentProvider } | null> {
+    const own = this.prisma ? await this.prisma.finProviderSetting.findUnique({ where: { webhookToken: token } }) : null;
+    if (!own || !own.enabled) return null;
+    return { companyId: own.companyId, provider: new PaystackProvider(decryptSecret(own.secretKeyEnc)) };
   }
 }
 
@@ -57,7 +77,24 @@ export class FinOnlinePaymentsService {
     private readonly links: FinLinksService
   ) {}
 
-  /** Whether the Pay now button should be shown at all. */
+  /** Whether the Pay now button should be shown for a company (its own account, else the server-wide one). */
+  async configFor(companyId: string) {
+    try {
+      const p = await this.providers.forCompany(companyId);
+      return { enabled: p.isConfigured(), provider: p.name };
+    } catch {
+      return { enabled: false, provider: null };
+    }
+  }
+
+  /** The public invoice page asks with its own link token, so the answer is for that invoice's company. */
+  async configForToken(token?: string) {
+    const parsed = token ? this.links.parseInvoiceToken(token) : null;
+    const inv = parsed ? await this.prisma.finInvoice.findFirst({ where: { id: parsed.invoiceId }, select: { companyId: true } }) : null;
+    return inv ? this.configFor(inv.companyId) : this.config();
+  }
+
+  /** Server-wide setting only. */
   config() {
     try {
       const p = this.providers.active();
@@ -70,11 +107,11 @@ export class FinOnlinePaymentsService {
   // ─── starting a payment (public) ────────────────────────────────────────────
 
   async createCheckout(token: string, dto: CreateCheckoutDto) {
-    const provider = this.providers.active();
-    if (!provider.isConfigured()) throw new BadRequestException("Online payment is not available.");
     const parsed = this.links.parseInvoiceToken(token);
     const inv = parsed ? await this.prisma.finInvoice.findFirst({ where: { id: parsed.invoiceId }, include: { contact: true } }) : null;
     if (!parsed || !inv || inv.status === "DRAFT" || !inv.linkEnabled || !this.links.verifyInvoice(parsed, inv.linkVersion)) throw new NotFoundException("This link is not valid.");
+    const provider = await this.providers.forCompany(inv.companyId);
+    if (!provider.isConfigured()) throw new BadRequestException("Online payment is not available.");
     if (inv.status !== "SENT" || decimalToPesewas(inv.balanceDue) <= 0) throw new BadRequestException("This invoice has nothing left to pay.");
 
     const balance = decimalToPesewas(inv.balanceDue);
@@ -123,22 +160,33 @@ export class FinOnlinePaymentsService {
 
   // ─── the provider tells us (public webhook) ─────────────────────────────────
 
-  async handleWebhook(rawBody: Buffer | string | undefined, headers: Record<string, string | string[] | undefined>, body: unknown) {
-    const provider = this.providers.active();
+  /** With a token the webhook came to one company's own address and is checked against that company's key only. */
+  async handleWebhook(rawBody: Buffer | string | undefined, headers: Record<string, string | string[] | undefined>, body: unknown, token?: string) {
+    let provider: PaymentProvider;
+    let onlyCompany: string | undefined;
+    if (token) {
+      const own = await this.providers.forWebhookToken(token);
+      if (!own) throw new UnauthorizedException("Invalid signature.");
+      provider = own.provider;
+      onlyCompany = own.companyId;
+    } else {
+      provider = this.providers.active();
+    }
     if (!rawBody || !provider.verifySignature(rawBody, headers)) throw new UnauthorizedException("Invalid signature.");
     const evt = provider.parseWebhook(body);
     if (evt.event !== "charge.success" || !evt.reference) return { received: true, handled: false };
-    const outcome = await this.processReference(evt.reference);
+    const outcome = await this.processReference(evt.reference, onlyCompany);
     return { received: true, handled: outcome.status !== "UNKNOWN" };
   }
 
   // ─── the one place a payment becomes a receipt ──────────────────────────────
 
-  async processReference(reference: string): Promise<ProcessOutcome> {
-    const provider = this.providers.active();
-    const row = await this.prisma.finOnlinePayment.findFirst({ where: { provider: provider.name, reference } });
+  async processReference(reference: string, onlyCompanyId?: string): Promise<ProcessOutcome> {
+    const row = await this.prisma.finOnlinePayment.findFirst({ where: { provider: "paystack", reference, ...(onlyCompanyId ? { companyId: onlyCompanyId } : {}) } });
     if (!row) return { status: "UNKNOWN" }; // not ours (the same provider account may serve other things): acknowledge and ignore
     if (row.status === "PAID") return { status: "ALREADY_PAID", receiptId: row.receiptId ?? undefined };
+    // Ask the provider account that belongs to this payment's own company.
+    const provider = await this.providers.forCompany(row.companyId);
 
     const verified = await provider.verify(reference);
     if (verified.status === "failed" || verified.status === "abandoned") {

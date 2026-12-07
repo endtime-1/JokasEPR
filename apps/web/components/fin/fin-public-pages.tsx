@@ -123,11 +123,11 @@ function PayNow({ token, balance, email, currency, onChecked }: { token: string;
   const returned = search?.get("online") ?? "";
 
   useEffect(() => {
-    fetch(`${API_URL}/fin/public/online/config`, { cache: "no-store" })
+    fetch(`${API_URL}/fin/public/online/config?token=${encodeURIComponent(token)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { data?: { enabled?: boolean } } | null) => setEnabled(j?.data?.enabled === true))
       .catch(() => setEnabled(false));
-  }, []);
+  }, [token]);
 
   // Back from the provider: ask our server what happened, a few times, because the confirmation can take a moment.
   useEffect(() => {

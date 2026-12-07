@@ -83,8 +83,8 @@ export class FinBankingController {
   // ─── online payments ───────────────────────────────────────────────────────
 
   @Get("online/config") @RequirePermissions(P.FIN_BANKING_VIEW)
-  onlineConfig() {
-    return { data: this.online.config() };
+  async onlineConfig(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.online.configFor(u.companyId) };
   }
 
   @Get("online") @RequirePermissions(P.FIN_BANKING_VIEW)
