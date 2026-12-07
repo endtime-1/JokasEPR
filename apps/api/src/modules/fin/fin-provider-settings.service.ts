@@ -21,7 +21,7 @@ export class FinProviderSettingsService {
       enabled: row.enabled,
       keyLast4: row.keyLast4,
       // The company pastes this address (with the site's own domain in front) into its Paystack dashboard.
-      webhookPath: `/api/fin/webhooks/paystack/${row.webhookToken}`,
+      webhookPath: `/api/v1/fin/webhooks/paystack/${row.webhookToken}`,
       usingServerAccount: false
     };
   }
