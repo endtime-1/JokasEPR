@@ -9379,3 +9379,31 @@ model FinPayLine {
   @@unique([employeeId, periodKey])
   @@map("fin_pay_lines")
 }
+
+// Money events from other modules, waiting for the accountant to accept them into one company's books.
+model FinInboxItem {
+  id             String    @id @default(uuid())
+  ownerCompanyId String
+  companyId      String
+  kind           String    @db.VarChar(20)
+  source         String    @db.VarChar(30)
+  sourceId       String
+  sourceRef      String    @db.VarChar(80)
+  eventDate      DateTime  @db.Date
+  partyName      String    @db.VarChar(160)
+  amount         Decimal   @db.Decimal(15, 2)
+  method         String?   @db.VarChar(20)
+  detail         String?   @db.VarChar(300)
+  status         String    @default("PENDING") @db.VarChar(10)
+  sourceGone     Boolean   @default(false)
+  resultType     String?   @db.VarChar(20)
+  resultId       String?   @db.VarChar(36)
+  note           String?   @db.VarChar(300)
+  decidedById    String?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([ownerCompanyId, source, sourceId])
+  @@index([companyId, status, eventDate])
+  @@map("fin_inbox_items")
+}

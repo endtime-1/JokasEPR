@@ -135,6 +135,15 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - A year with no revenue or expenses cannot be closed; a year that has not finished cannot be closed; a year already closed cannot be closed twice.
 - **Numbering fix.** Journal and document numbers restart each year. A document dated in an earlier year than the counter has reached (for example the last journal of December, posted in January) now continues that year's own numbers from what was actually issued, instead of restarting at 1 and colliding. The current year's counter is left alone.
 
+## Approval inbox (`/fin/inbox`)
+
+- Money recorded elsewhere waits here until the accountant decides: sales payments, old-finance and mobile customer payments, procurement and old-finance supplier payments, approved supplier invoices, approved old-finance expenses (procurement's automatic "PRC-" expense copies are skipped). Sales orders still arrive as draft invoices through Settings > Integrations.
+- Only records dated from the company's go-live date, filed by branch (records with no branch follow the branch of whoever entered them; otherwise the default books). An item can be moved to another company.
+- **Accept** goes through the normal finance services: customer receipt (against an invoice, or kept as credit), cash sale to income, payment of a finance bill, expense, or a DRAFT supplier bill. **Reject** and **Already recorded** post nothing and can be brought back. Needs `fin.accounting.post`.
+- Each source record can only ever be in the inbox once (database rule). Same kind, amount and day is flagged as a possible duplicate. A record cancelled at its source is withdrawn, or flagged if already accepted (reverse it by hand). A sales payment for a sale that is already a finance invoice cannot be recorded again as income.
+- It checks for new items when opened and on "Check for new".
+- Not yet fed: payroll from HR, egg and soya sales, maintenance, flock and feed costs.
+
 ## Payroll (`/fin/payroll`)
 
 - Per company. Employees and basic salaries are read from HR (branches decide the company; staff with no branch go to the default books) and never changed there.

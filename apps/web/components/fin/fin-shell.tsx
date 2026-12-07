@@ -10,6 +10,7 @@ import {
   BookUser,
   Boxes,
   Calculator,
+  Inbox,
   ChartBar,
   ChevronDown,
   ChevronRight,
@@ -93,6 +94,7 @@ const NAV: NavItem[] = [
     ]
   },
   { href: "/fin/payroll", label: "Payroll", icon: Users, permission: "fin.payroll.view" },
+  { href: "/fin/inbox", label: "Approval Inbox", icon: Inbox, permission: "fin.accounting.view" },
   {
     href: "/fin/accounting",
     label: "Accounting",

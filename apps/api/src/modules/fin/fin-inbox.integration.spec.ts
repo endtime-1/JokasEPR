@@ -1,0 +1,157 @@
+/**
+ * Finance v2 approval inbox (real MySQL/MariaDB with all fin migrations applied). The other modules' tables are stand-ins;
+ * everything finance writes is real.
+ *   FIN_TEST_DATABASE_URL=mysql://root:pw@127.0.0.1:3398/fintest npx jest --runInBand src/modules/fin/fin-inbox
+ */
+import { randomUUID } from "crypto";
+import { PrismaClient } from "@prisma/client";
+import { FinAccountsService } from "./fin-accounts.service";
+import { FinAuditService } from "./fin-audit.service";
+import { FinBillsService } from "./fin-bills.service";
+import { FinContactsService } from "./fin-contacts.service";
+import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
+import { FinExpensesService } from "./fin-expenses.service";
+import { FinInboxService } from "./fin-inbox.service";
+import { FinInvoicesService } from "./fin-invoices.service";
+import { FinLedgerService } from "./fin-ledger.service";
+import { FinNumberingService } from "./fin-numbering.service";
+import { FinPaymentAccountsService } from "./fin-payment-accounts.service";
+import { FinReportsService } from "./fin-reports.service";
+import { FinStockService } from "./fin-stock.service";
+import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
+import { FinTaxService } from "./fin-tax.service";
+
+const URL = process.env.FIN_TEST_DATABASE_URL;
+const maybe = URL ? describe : describe.skip;
+
+type Rows = Record<string, unknown>[];
+const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [] };
+
+maybe("finance v2 approval inbox (real database)", () => {
+  let prisma: PrismaClient;
+  let inbox: FinInboxService;
+  let chart: FinAccountsService;
+  let payAccounts: FinPaymentAccountsService;
+  let reports: FinReportsService;
+  const user = "user-1";
+  const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
+
+  beforeAll(async () => {
+    prisma = new PrismaClient({ datasources: { db: { url: URL } } });
+    await prisma.$connect();
+    const db = new Proxy(prisma, {
+      get: (t, k) => {
+        const rows = other[k as string];
+        if (!rows) return (t as never)[k as never];
+        return {
+          findMany: async ({ where }: { where: { companyId: string } }) => rows.filter((r) => r.companyId === where.companyId && !r.deletedAt),
+          findFirst: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null
+        };
+      }
+    }) as never;
+    const audit = new FinAuditService(db);
+    const numbering = new FinNumberingService(db, audit);
+    const tax = new FinTaxService(db, audit);
+    const ledger = new FinLedgerService(db, numbering, audit);
+    const invoices = new FinInvoicesService(db, audit, numbering, ledger, tax);
+    const contacts = new FinContactsService(db, audit, numbering);
+    const bills = new FinBillsService(db, audit, numbering, ledger, tax, new FinStockService(db));
+    chart = new FinAccountsService(db, audit);
+    payAccounts = new FinPaymentAccountsService(db, audit);
+    reports = new FinReportsService(db);
+    inbox = new FinInboxService(db, audit, ledger, contacts, new FinCustomerPaymentsService(db, audit, numbering, ledger, invoices), new FinSupplierPaymentsService(db, audit, numbering, ledger, bills), new FinExpensesService(db, audit, numbering, ledger, tax), bills);
+  });
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  async function build() {
+    const companyId = randomUUID();
+    const esaso = randomUUID();
+    const jokas = randomUUID();
+    await prisma.finBook.create({ data: { id: companyId, companyId, name: "Akoko", isDefault: true } });
+    await prisma.finBook.create({ data: { id: jokas, companyId, name: "Jokas" } });
+    await prisma.finBookBranch.create({ data: { companyId, bookId: jokas, branchId: esaso } });
+    for (const id of [companyId, jokas]) {
+      await chart.applyTemplate(id, user, meta);
+      await prisma.finSettings.upsert({ where: { companyId: id }, update: { goLiveDate: new Date("2026-01-01") }, create: { companyId: id, goLiveDate: new Date("2026-01-01") } });
+    }
+    const bank = await payAccounts.create(companyId, user, { name: "GCB", type: "BANK", createLedgerAccount: true }, meta);
+    const at = (d: string) => new Date(`${d}T00:00:00.000Z`);
+    const common = { companyId, deletedAt: null, createdById: null };
+    const paymentId = randomUUID();
+    other.payment.push({ ...common, id: paymentId, paymentNumber: "PMT-1", paymentDate: at("2026-02-01"), amount: "500.00", method: "CASH", branchId: null, customer: { name: "Ama Traders" }, invoice: null });
+    other.payment.push({ ...common, id: randomUUID(), paymentNumber: "PMT-OLD", paymentDate: at("2025-12-01"), amount: "70.00", method: "CASH", branchId: null, customer: { name: "Old" }, invoice: null });
+    other.customerPayment.push({ ...common, id: randomUUID(), reference: "CP-1", paymentDate: at("2026-02-01"), amount: "500.00", paymentMethod: "CASH", customerName: "Ama Traders", description: "same money?", invoiceId: null });
+    other.payment.push({ ...common, id: randomUUID(), paymentNumber: "PMT-ESASO", paymentDate: at("2026-02-02"), amount: "90.00", method: "CASH", branchId: esaso, customer: { name: "Kofi" }, invoice: null });
+    other.supplierInvoice.push({ ...common, id: randomUUID(), invoiceNumber: "SI-9", invoiceDate: at("2026-02-03"), totalAmount: "800.00", taxAmount: "0", notes: "Maize", supplier: { name: "Maize Co" } });
+    other.expense.push({ ...common, id: randomUUID(), reference: "EXP-7", expenseDate: at("2026-02-04"), amount: "60.00", paymentMethod: "CASH", vendorName: "Goil", description: "Diesel", branchId: null, category: { name: "Fuel" } });
+    const acc = async (code: string) => (await prisma.finAccount.findFirstOrThrow({ where: { companyId, code } })).id;
+    return { companyId, jokas, bank, acc, paymentId };
+  }
+  const balance = async (companyId: string, code: string) => {
+    const r = (await reports.trialBalance(companyId, { asOf: "2027-12-31" })).rows.find((x) => x.code === code);
+    return r ? Math.round((r.closingDebit - r.closingCredit) * 100) / 100 : 0;
+  };
+  const find = async (companyId: string, ref: string) => (await inbox.list(companyId, "ALL")).items.find((i) => i.sourceRef === ref)!;
+
+  it("brings each event in once, to the right company, from the go-live date, with nothing posted", async () => {
+    const c = await build();
+    expect((await inbox.sync(c.companyId)).added).toBe(5);
+    expect((await inbox.sync(c.companyId)).added).toBe(0);
+    const mine = await inbox.list(c.companyId, "PENDING");
+    expect(mine.items.map((i) => i.sourceRef).sort()).toEqual(["CP-1", "EXP-7", "PMT-1", "SI-9"]);
+    expect((await inbox.list(c.jokas, "PENDING")).items.map((i) => i.sourceRef)).toEqual(["PMT-ESASO"]);
+    expect(mine.items.filter((i) => i.possibleDuplicate).map((i) => i.sourceRef).sort()).toEqual(["CP-1", "PMT-1"]);
+    expect((await reports.trialBalance(c.companyId, { asOf: "2027-12-31" })).rows).toHaveLength(0);
+  });
+
+  it("accepts into the books once, and rejects or marks as recorded without posting", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const sale = await find(c.companyId, "PMT-1");
+    await expect(inbox.accept(c.companyId, user, sale.id, { action: "EXPENSE" }, meta)).rejects.toThrow(/does not fit/);
+    // A refused action gives the item back.
+    await expect(inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id }, meta)).rejects.toThrow(/income account/);
+    expect((await find(c.companyId, "PMT-1")).status).toBe("PENDING");
+    await inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") }, meta);
+    await expect(inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") }, meta)).rejects.toThrow(/already been dealt with/);
+    expect(await balance(c.companyId, "4500")).toBe(-500);
+
+    const dup = await find(c.companyId, "CP-1");
+    await inbox.dismiss(c.companyId, user, dup.id, "REJECTED", "Typed in twice", meta);
+    expect(await balance(c.companyId, "4500")).toBe(-500);
+    await inbox.reopen(c.companyId, user, dup.id, meta);
+    // The same money as a receipt with no invoice becomes customer credit.
+    await inbox.accept(c.companyId, user, dup.id, { action: "RECEIPT", paymentAccountId: c.bank.id }, meta);
+    expect(await balance(c.companyId, "2160")).toBe(-500);
+
+    const fuel = await find(c.companyId, "EXP-7");
+    await inbox.accept(c.companyId, user, fuel.id, { action: "EXPENSE", paymentAccountId: c.bank.id, accountId: await c.acc("6320") }, meta);
+    expect(await balance(c.companyId, "6320")).toBe(60);
+
+    const bill = await find(c.companyId, "SI-9");
+    await inbox.accept(c.companyId, user, bill.id, { action: "BILL" }, meta);
+    const draft = await prisma.finBill.findFirstOrThrow({ where: { companyId: c.companyId }, include: { contact: true } });
+    expect(draft.status).toBe("DRAFT");
+    expect(draft.contact.name).toBe("Maize Co");
+    expect(Number(draft.total)).toBe(800);
+    expect(await balance(c.companyId, "2110")).toBe(0); // a draft bill is not in the books until posted
+  });
+
+  it("moves an item to another company, and withdraws one cancelled at its source", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const fuel = await find(c.companyId, "EXP-7");
+    await expect(inbox.move(c.companyId, user, fuel.id, randomUUID(), meta)).rejects.toThrow(/another company/);
+    await inbox.move(c.companyId, user, fuel.id, c.jokas, meta);
+    expect(await find(c.companyId, "EXP-7")).toBeUndefined();
+    expect((await find(c.jokas, "EXP-7")).status).toBe("PENDING");
+    await expect(inbox.accept(c.companyId, user, fuel.id, { action: "EXPENSE" }, meta)).rejects.toThrow(/not in this company/);
+
+    (other.payment.find((p) => p.id === c.paymentId) as { deletedAt: Date | null }).deletedAt = new Date();
+    await inbox.sync(c.companyId);
+    expect((await find(c.companyId, "PMT-1")).status).toBe("CANCELLED");
+    expect((await inbox.sync(c.companyId)).added).toBe(0); // the moved item is not brought in again
+  });
+});

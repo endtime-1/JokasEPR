@@ -1,0 +1,61 @@
+import { PrismaService } from "../prisma/prisma.service";
+
+/** One money event recorded somewhere else in the system. */
+export type InboxEvent = {
+  kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE";
+  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE";
+  sourceId: string;
+  sourceRef: string;
+  eventDate: Date;
+  partyName: string;
+  amount: string;
+  method: string | null;
+  detail: string | null;
+  /** Decides which company's books it goes to. Null goes to the default books. */
+  branchId: string | null;
+};
+
+/** Read-only look at the other modules: everything confirmed there, dated on or after `since`. */
+export async function readInboxEvents(prisma: PrismaService, companyId: string, since: Date): Promise<InboxEvent[]> {
+  const base = { companyId, deletedAt: null };
+  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses] = await Promise.all([
+    // A credit note is not money received.
+    prisma.payment.findMany({ where: { ...base, status: "POSTED", method: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } }, include: { customer: { select: { name: true } }, invoice: { select: { invoiceNumber: true } } } }),
+    prisma.customerPayment.findMany({ where: { ...base, paymentMethod: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } } }),
+    prisma.procurementPayment.findMany({ where: { ...base, paymentDate: { gte: since } }, include: { supplier: { select: { name: true } } } }),
+    prisma.supplierPayment.findMany({ where: { ...base, paymentDate: { gte: since } } }),
+    prisma.supplierInvoice.findMany({ where: { ...base, status: { in: ["APPROVED", "PAID"] }, invoiceDate: { gte: since } }, include: { supplier: { select: { name: true } } } }),
+    // Procurement makes an automatic copy of each of its payments as a "PRC-" expense: the payment itself is what counts.
+    prisma.expense.findMany({ where: { ...base, status: "APPROVED", expenseDate: { gte: since }, reference: { not: { startsWith: "PRC-" } } }, include: { category: { select: { name: true } } } })
+  ]);
+
+  // Records with no branch of their own follow the branch of whoever entered them.
+  const invoiceIds = customerPayments.map((p) => p.invoiceId).filter((x): x is string => !!x);
+  const invoices = invoiceIds.length ? await prisma.invoice.findMany({ where: { companyId, id: { in: invoiceIds } }, select: { id: true, branchId: true } }) : [];
+  const invoiceBranch = new Map(invoices.map((i) => [i.id, i.branchId]));
+  const userIds = [...customerPayments, ...procurementPayments, ...supplierPayments, ...supplierInvoices, ...expenses].map((r) => r.createdById).filter((x): x is string => !!x);
+  const users = userIds.length ? await prisma.user.findMany({ where: { companyId, id: { in: [...new Set(userIds)] } }, select: { id: true, branchId: true } }) : [];
+  const userBranch = new Map(users.map((u) => [u.id, u.branchId]));
+  const by = (id: string | null) => (id ? (userBranch.get(id) ?? null) : null);
+
+  const out: InboxEvent[] = [];
+  for (const p of salesPayments) {
+    out.push({ kind: "CUSTOMER_PAYMENT", source: "SALES_PAYMENT", sourceId: p.id, sourceRef: p.paymentNumber, eventDate: p.paymentDate, partyName: p.customer.name, amount: String(p.amount), method: p.method, detail: p.invoice ? `For sales invoice ${p.invoice.invoiceNumber}` : null, branchId: p.branchId });
+  }
+  for (const p of customerPayments) {
+    out.push({ kind: "CUSTOMER_PAYMENT", source: "FINANCE_CUSTOMER_PAYMENT", sourceId: p.id, sourceRef: p.reference, eventDate: p.paymentDate, partyName: p.customerName, amount: String(p.amount), method: p.paymentMethod, detail: p.description, branchId: (p.invoiceId ? invoiceBranch.get(p.invoiceId) : null) ?? by(p.createdById) });
+  }
+  for (const p of procurementPayments) {
+    out.push({ kind: "SUPPLIER_PAYMENT", source: "PROCUREMENT_PAYMENT", sourceId: p.id, sourceRef: p.reference, eventDate: p.paymentDate, partyName: p.supplier.name, amount: String(p.amount), method: p.paymentMethod, detail: p.description, branchId: by(p.createdById) });
+  }
+  for (const p of supplierPayments) {
+    out.push({ kind: "SUPPLIER_PAYMENT", source: "FINANCE_SUPPLIER_PAYMENT", sourceId: p.id, sourceRef: p.reference, eventDate: p.paymentDate, partyName: p.supplierName, amount: String(p.amount), method: p.paymentMethod, detail: p.description, branchId: by(p.createdById) });
+  }
+  for (const b of supplierInvoices) {
+    out.push({ kind: "SUPPLIER_BILL", source: "SUPPLIER_INVOICE", sourceId: b.id, sourceRef: b.invoiceNumber, eventDate: b.invoiceDate, partyName: b.supplier.name, amount: String(b.totalAmount), method: null, detail: Number(b.taxAmount) > 0 ? `Includes tax of ${String(b.taxAmount)}. ${b.notes ?? ""}` : b.notes, branchId: by(b.createdById) });
+  }
+  for (const e of expenses) {
+    out.push({ kind: "EXPENSE", source: "OLD_EXPENSE", sourceId: e.id, sourceRef: e.reference, eventDate: e.expenseDate, partyName: e.vendorName ?? e.category.name, amount: String(e.amount), method: e.paymentMethod, detail: `${e.category.name}: ${e.description}`, branchId: e.branchId ?? by(e.createdById) });
+  }
+  return out;
+}
