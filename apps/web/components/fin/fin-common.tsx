@@ -8,6 +8,7 @@ import { EmptyState } from "../ui";
 import { Envelope, FinAccount, finGet, hasFinPermission } from "./fin-api";
 import { useFinHeader } from "./fin-shell";
 import { FinDashboardKpis } from "./fin-dashboard-kpis";
+import { FinLiveSummary } from "./fin-live-summary";
 
 /** Shows its children only to users holding the permission; everyone else gets a clear "no access" page. */
 export function FinGuard({ permission, children }: { permission: string; children: React.ReactNode }) {
@@ -79,6 +80,7 @@ export function FinDashboardPage() {
   return (
     <FinGuard permission="fin.dashboard.view">
       <div className="mx-auto max-w-5xl space-y-6">
+        <FinLiveSummary />
         <FinDashboardKpis />
         {setupDone === false && (
           <Link href="/fin/setup" className="app-card flex items-center justify-between gap-3 border-l-4 border-amber-400 p-4 text-sm font-semibold text-ink hover:text-brand">

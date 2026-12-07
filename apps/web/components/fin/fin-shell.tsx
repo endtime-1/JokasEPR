@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FinBookSwitcher } from "./fin-book-switcher";
+import { BackToTop, MobileBar, QuickJump, SectionTabs } from "./fin-nav";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -164,13 +165,19 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
   const items = NAV.filter((n) => hasFinPermission(profile, n.permission));
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // One section open at a time keeps the menu short; null means "follow the page I am on".
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const activeLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    setOpenGroup(null);
+    activeLink.current?.scrollIntoView({ block: "nearest" });
+  }, [pathname]);
 
   const isActive = (item: NavItem) => (item.href === "/fin" ? pathname === "/fin" : pathname === item.href || pathname.startsWith(`${item.href}/`));
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="mb-6 flex items-center gap-3 px-1">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="mb-4 flex items-center gap-3 px-1">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand shadow-lg">
           <BookOpen className="h-5 w-5 text-white" aria-hidden />
         </div>
@@ -182,15 +189,16 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <FinBookSwitcher />
 
-      <nav className="flex-1 space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:none]" aria-label="Finance">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-color:rgba(255,255,255,0.25)_transparent] [scrollbar-width:thin]" aria-label="Finance">
         {items.map((item) => {
           const active = isActive(item);
           const Icon = item.icon;
-          const expanded = item.children ? (open[item.href] ?? active) : false;
+          const expanded = item.children ? (openGroup === null ? active : openGroup === item.href) : false;
           return (
             <div key={item.href}>
               <div className="flex items-center">
                 <Link
+                  ref={active ? activeLink : undefined}
                   href={item.href}
                   onClick={onNavigate}
                   className={`flex flex-1 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
@@ -204,7 +212,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   <button
                     type="button"
                     aria-label={`${expanded ? "Collapse" : "Expand"} ${item.label}`}
-                    onClick={() => setOpen((o) => ({ ...o, [item.href]: !expanded }))}
+                    onClick={() => setOpenGroup(expanded ? "" : item.href)}
                     className="ml-1 rounded-md p-1.5 text-white/35 hover:bg-white/10 hover:text-white"
                   >
                     {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -266,6 +274,16 @@ export function FinShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [header, setHeader] = useState<Header>({});
+  const pathname = usePathname();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Every new page starts at the top.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+    setScrolled(false);
+    setMobileOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (ready && !profile) router.replace("/login");
@@ -282,10 +300,12 @@ export function FinShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const items = NAV.filter((n) => hasFinPermission(profile, n.permission));
+
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-ink">
-      <aside className="hidden h-full w-60 shrink-0 flex-col overflow-y-auto bg-sidebar lg:flex xl:w-64">
-        <div className="flex h-full flex-col px-3 py-5">
+    <div className="flex h-screen h-[100dvh] overflow-hidden bg-canvas text-ink">
+      <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden bg-sidebar lg:flex xl:w-64 print:hidden">
+        <div className="flex h-full min-h-0 flex-col px-3 py-5">
           <Sidebar />
         </div>
       </aside>
@@ -300,15 +320,17 @@ export function FinShell({ children }: { children: React.ReactNode }) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-4">
+            <div className="min-h-0 flex-1 px-3 py-4">
               <Sidebar onNavigate={() => setMobileOpen(false)} />
             </div>
           </aside>
         </>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-surface/90 px-5 py-3.5 backdrop-blur-md lg:px-8 print:hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={scroller} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 400)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain print:overflow-visible">
+        <div className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md print:hidden">
+        <header className="flex items-center gap-3 px-4 py-3 lg:px-8">
           <button className="flex items-center justify-center rounded-lg border border-line p-2 text-muted hover:bg-field lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open finance menu">
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -324,12 +346,18 @@ export function FinShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <div className="flex-1" />
+          <QuickJump items={items} />
           <ThemeToggle />
           <NotificationBell />
         </header>
-        <main className="flex-1 px-5 py-6 lg:px-8">
+        <SectionTabs items={items} />
+        </div>
+        <main className="mx-auto w-full max-w-[1500px] px-4 pb-24 pt-5 lg:px-8 lg:pb-10">
           <HeaderContext.Provider value={setHeader}>{children}</HeaderContext.Provider>
         </main>
+        </div>
+        <BackToTop show={scrolled} onClick={() => scroller.current?.scrollTo({ top: 0, behavior: "smooth" })} />
+        <MobileBar onMenu={() => setMobileOpen(true)} />
       </div>
     </div>
   );

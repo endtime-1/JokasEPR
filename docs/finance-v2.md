@@ -153,6 +153,11 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Navigation
+
+- Section pages are tabs under the header; **Go to page** (Ctrl+K) jumps anywhere; phones have a bottom bar (Home, Inbox, Debtors, Reports, Menu); one menu section is open at a time and each page opens at the top.
+- The finance home shows live debtors, creditors and the approval-inbox count. The main app's finance dashboard goes to it, and the main menu now lists "Finance" (new) before "Finance (Old)".
+
 ## Live view and profitability
 
 - **Live: Debtors & Creditors** (`/fin/live`): customers, suppliers, who owes us (open main-system sales invoices) and whom we owe (supplier invoices with a balance), per company by branch. Read straight from the main system; nothing is posted, so nothing has to be cleared at go-live. **Bring into Contacts** copies customers and suppliers into the finance contact list (safe to repeat).
