@@ -1,3 +1,3 @@
-import { ReportsPlaceholder } from "../../../components/fin/fin-route-pages";
+import { FinReportsHubPage } from "../../../components/fin/fin-statement-pages";
 
-export default ReportsPlaceholder;
+export default FinReportsHubPage;

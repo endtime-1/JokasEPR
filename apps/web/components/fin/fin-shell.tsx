@@ -105,7 +105,21 @@ const NAV: NavItem[] = [
       { href: "/fin/accounting/periods", label: "Periods" }
     ]
   },
-  { href: "/fin/reports", label: "Reports", icon: ChartBar, permission: "fin.reports.view" },
+  {
+    href: "/fin/reports",
+    label: "Reports",
+    icon: ChartBar,
+    permission: "fin.reports.view",
+    children: [
+      { href: "/fin/reports", label: "All reports" },
+      { href: "/fin/reports/profit-loss", label: "Profit and Loss" },
+      { href: "/fin/reports/balance-sheet", label: "Balance Sheet" },
+      { href: "/fin/reports/cash-flow", label: "Cash Flow" },
+      { href: "/fin/reports/aged-receivables", label: "Aged Receivables" },
+      { href: "/fin/reports/tax", label: "VAT and Levies" },
+      { href: "/fin/reports/general-ledger", label: "General Ledger" }
+    ]
+  },
   {
     href: "/fin/settings",
     label: "Settings",

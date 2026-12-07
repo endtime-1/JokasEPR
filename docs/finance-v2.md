@@ -114,6 +114,19 @@ Supplier bills and payments to suppliers. Everything posts through the one ledge
 - **Database (slice 2).** Migrations `20261207000000_fin_purchases_2` (5 tables: fin_purchase_settings, fin_expenses, fin_debit_notes, fin_debit_note_lines, fin_attachments) and `20261207000100_fin_purchases_2_triggers` (6 triggers: posted expenses and all debit notes are immutable, only voidable). Each has a down.sql. Uploads need MariaDB `max_allowed_packet` of at least 8 MB.
 - **Not built yet:** purchase orders, bills from goods receipts (the integration switch still waits for these).
 
+## Reports (`/fin/reports`)
+
+All read-only, built straight from the ledger (no figure is stored, so they can never drift from the books). Permission `fin.reports.view`; the general ledger needs `fin.reports.export`. Every report has Print and Export CSV.
+
+- **Profit and loss.** Any period, optionally beside a second period. Grouped under the chart's own top-level headings. A heading whose code starts with 5 counts as cost of sales (so gross profit is shown); other expense headings are operating expenses. Year-end closing entries are left out, so a closed year still shows its profit.
+- **Balance sheet.** Any date. Assets, liabilities and equity grouped under their headings. Profit that has not been rolled into retained earnings is shown on two lines (earlier years, current year) so the sheet always balances; it shows a "Balanced" badge or the difference.
+- **Cash flow.** Direct method: cash means the cash box, banks, mobile money and the online-payments clearing account. Each line is the other side of money that moved, sorted into operating, investing (fixed-asset accounts, headings starting 16) and financing (equity, and liabilities under headings starting 22). Moves between cash accounts are ignored. It shows whether opening cash plus the net change equals closing cash.
+- **Aged receivables.** Open invoices by customer and by days past due (not yet due, 1-30, 31-60, 61-90, over 90). Uses today's date. (Aged payables is on the Bills page.)
+- **VAT and levies.** Read from the account with the role "VAT / levies payable": output tax from sales less credit notes, input tax from bills, expenses and debit notes, voids counted with the document they undo, the amount payable for the period, and the account's opening and closing balance. If no such account exists it says so; if it is switched off it warns. This is a working summary for the accountant, not a filed return, and it does not split by tax code.
+- **General ledger.** Every posted line in a period for export (stops at 20,000 lines and says so).
+- **Dashboard** (finance home): cash by account, receivables and payables with the overdue part, this month and this financial year, and a six-month revenue/expense chart.
+- Tests: `fin-financial-reports.integration.spec.ts` builds one small company and checks every report against figures worked out by hand, plus two-company separation.
+
 ## Companies and setup (`/fin/setup`)
 
 - **One set of books per company.** Every finance record carries its company; numbers, codes, settings, bank accounts and ledgers never cross. Two companies can use the same account codes and the same document numbers. `fin-setup.integration.spec.ts` proves this with two companies side by side. Staff log in to one company at a time (separate logins; there is no company switcher).

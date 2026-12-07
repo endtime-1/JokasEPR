@@ -240,3 +240,15 @@ export class SaveProviderDto {
 export class ApplyTemplateDto {
   @IsOptional() @IsIn(["poultry_feed", "general_business", "essentials"]) template?: "poultry_feed" | "general_business" | "essentials";
 }
+
+export class ReportRangeDto {
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  /** Profit and loss only: a second period to put alongside the first. */
+  @IsOptional() @IsDateString() compareFrom?: string;
+  @IsOptional() @IsDateString() compareTo?: string;
+}
+
+export class ReportAsOfDto {
+  @IsOptional() @IsDateString() asOf?: string;
+}
