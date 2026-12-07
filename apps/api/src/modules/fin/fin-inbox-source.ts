@@ -65,8 +65,12 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
   for (const e of expenses) {
     out.push({ kind: "EXPENSE", source: "OLD_EXPENSE", sourceId: e.id, sourceRef: e.reference, eventDate: e.expenseDate, partyName: e.vendorName ?? e.category.name, amount: String(e.amount), method: e.paymentMethod, detail: `${e.category.name}: ${e.description}`, branchId: e.branchId ?? by(e.createdById) });
   }
+  // An egg sale with no branch of its own belongs to the branch of the store it was sold from.
+  const storeIds = [...new Set(eggSales.filter((s) => !s.branchId).map((s) => s.warehouseId))];
+  const stores = storeIds.length ? await prisma.warehouse.findMany({ where: { companyId, id: { in: storeIds } }, select: { id: true, branchId: true } }) : [];
+  const storeBranch = new Map(stores.map((w) => [w.id, w.branchId]));
   for (const s of eggSales) {
-    out.push({ kind: "SALE", source: "EGG_SALE", sourceId: s.id, sourceRef: s.saleNumber, eventDate: s.saleDate, partyName: s.buyerName?.trim() || "Egg buyer", amount: String(s.totalAmount), method: null, detail: `${String(s.quantityCrates)} crates of eggs at ${Number(s.unitPriceCrate).toFixed(2)}`, branchId: s.branchId });
+    out.push({ kind: "SALE", source: "EGG_SALE", sourceId: s.id, sourceRef: s.saleNumber, eventDate: s.saleDate, partyName: s.buyerName?.trim() || "Egg buyer", amount: String(s.totalAmount), method: null, detail: `${String(s.quantityCrates)} crates of eggs at ${Number(s.unitPriceCrate).toFixed(2)}`, branchId: s.branchId ?? storeBranch.get(s.warehouseId) ?? null });
   }
   for (const s of soyaSales) {
     out.push({ kind: "SALE", source: "SOYA_SALE", sourceId: s.id, sourceRef: `SOYA-${s.id.slice(0, 8).toUpperCase()}`, eventDate: s.saleDate, partyName: s.customerName, amount: String(s.totalAmount), method: null, detail: `${Number(s.quantity)} of ${s.product.name} at ${Number(s.unitPrice).toFixed(2)}`, branchId: s.branchId });

@@ -24,7 +24,16 @@ function build(contactsThere: unknown[] = []) {
     finContact: rows(contactsThere)
   };
   const contacts = { create: jest.fn().mockResolvedValue({}) };
-  return { live: new FinLiveService(prisma as never, contacts as never), contacts };
+  const items = { create: jest.fn().mockResolvedValue({}) };
+  Object.assign(prisma, {
+    product: rows([
+      { id: "p1", sku: "LM#1", name: "Layer Mash", type: "FINISHED_GOOD", feedForm: "MASH", unitLabel: null, uom: { symbol: "kg" } },
+      { id: "p2", sku: "MZ", name: "Maize", type: "RAW_MATERIAL", feedForm: null, unitLabel: null, uom: { symbol: "kg" } }
+    ]),
+    finItem: rows([]),
+    finAccount: rows([{ id: "inc", code: "4120" }, { id: "buy", code: "5200" }])
+  });
+  return { live: new FinLiveService(prisma as never, contacts as never, items as never), contacts, items };
 }
 
 describe("live view of the main system", () => {
@@ -38,6 +47,13 @@ describe("live view of the main system", () => {
     expect(jokas.debtors.total).toBe(70);
     expect(jokas.creditors.total).toBe(400);
     expect(jokas.customers.map((c) => c.name)).toEqual(["Kofi"]);
+  });
+
+  it("brings products and ingredients in as pick-list items, without taking over stock", async () => {
+    const { live, items } = build();
+    expect(await live.importItems("c", "u", {})).toEqual({ added: 2, failed: [] });
+    expect(items.create).toHaveBeenCalledWith("c", "u", expect.objectContaining({ name: "Layer Mash", sku: "LM-1", trackStock: false, incomeAccountId: "inc", externalRef: "PROD:p1" }), {});
+    expect(items.create).toHaveBeenCalledWith("c", "u", expect.objectContaining({ name: "Maize", incomeAccountId: undefined, cogsAccountId: "buy" }), {});
   });
 
   it("imports only the contacts that are not there yet", async () => {

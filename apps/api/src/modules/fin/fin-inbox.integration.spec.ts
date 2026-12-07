@@ -25,7 +25,7 @@ const URL = process.env.FIN_TEST_DATABASE_URL;
 const maybe = URL ? describe : describe.skip;
 
 type Rows = Record<string, unknown>[];
-const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [], maintenanceCost: [], poultryCostRecord: [], revenue: [] };
+const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [], maintenanceCost: [], poultryCostRecord: [], revenue: [], warehouse: [] };
 
 maybe("finance v2 approval inbox (real database)", () => {
   let prisma: PrismaClient;

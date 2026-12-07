@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { Badge, Modal, Spinner } from "../ui";
 import { FinAccount, amount, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
@@ -23,7 +24,20 @@ type Item = {
   sourceGone: boolean;
   note: string | null;
   possibleDuplicate: boolean;
+  resultType?: string | null;
+  resultId?: string | null;
 };
+
+/** Where an accepted item now lives. */
+function recordLink(type?: string | null, id?: string | null): { href: string; label: string } | null {
+  if (!type || !id) return null;
+  if (type === "INVOICE") return { href: `/fin/sales/invoices/${id}`, label: "Open the invoice" };
+  if (type === "BILL") return { href: `/fin/purchases/bills/${id}`, label: "Open the bill" };
+  if (type === "RECEIPT") return { href: "/fin/sales/receipts", label: "See it under Receipts" };
+  if (type === "PAYMENT") return { href: "/fin/purchases/payments", label: "See it under Payments" };
+  if (type === "EXPENSE") return { href: "/fin/purchases/expenses", label: "See it under Expenses" };
+  return { href: "/fin/accounting/journals", label: "See it under Journals" };
+}
 type Doc = { id: string; number: string | null; balanceDue: string | number; contact?: { name: string } };
 
 const KIND = { CUSTOMER_PAYMENT: "Money received", SUPPLIER_PAYMENT: "Paid a supplier", SUPPLIER_BILL: "Supplier invoice", EXPENSE: "Expense", SALE: "Sale" } as const;
@@ -58,6 +72,9 @@ export function FinInboxPage() {
   const [checking, setChecking] = useState(false);
   const [preview, setPreview] = useState<{ live: boolean; goLiveDate: string | null; items: Item[] } | null>(null);
   const [posting, setPosting] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [done, setDone] = useState<{ text: string; href: string; label: string }[]>([]);
   useEffect(() => {
     finGet<{ live: boolean; goLiveDate: string | null; items: Item[] }>("/inbox/preview").then((r) => setPreview(r.data)).catch(() => undefined);
   }, []);
@@ -92,24 +109,38 @@ export function FinInboxPage() {
 
   const waitingSales = filter === "PENDING" ? (items ?? []).filter((i) => i.source === "SALES_INVOICE") : [];
 
-  /** One click: the sale becomes an issued invoice, crediting the right income account. */
+  /** Each sale is posted on its own: one that fails shows why on its own row, and the others still go through. */
   async function postSales(list: Item[]) {
     setError("");
-    let done = 0;
-    try {
-      for (const s of list) {
-        setPosting(`Posting ${done + 1} of ${list.length}...`);
-        await finSend("POST", `/inbox/${s.id}/accept`, { action: "INVOICE" });
-        done++;
+    const ok: { text: string; href: string; label: string }[] = [];
+    const failed: Record<string, string> = {};
+    for (const [n, s] of list.entries()) {
+      setPosting(`Posting ${n + 1} of ${list.length}...`);
+      try {
+        const r = await finSend<{ type: string; id: string }>("POST", `/inbox/${s.id}/accept`, { action: "INVOICE" });
+        const link = recordLink(r.data.type, r.data.id);
+        if (link) ok.push({ text: `${s.partyName}, ${amount(s.amount)} posted.`, ...link });
+      } catch (e) {
+        failed[s.id] = errMsg(e);
       }
-      setNote(`${done} sale(s) posted to the books.`);
-    } catch (e) {
-      setError(`${done} posted. Then: ${errMsg(e)}`);
-    } finally {
-      setPosting("");
-      load();
     }
+    setRowError(failed);
+    setDone(ok);
+    setPicked(new Set());
+    setPosting("");
+    const bad = Object.keys(failed).length;
+    if (bad) setError(`${bad} could not be posted. The reason is shown on each one below.`);
+    load();
   }
+
+  function reject(i: Item) {
+    const reason = window.prompt(`Reject ${i.sourceRef} from ${i.partyName}? Say why:`)?.trim();
+    if (!reason) return;
+    if (reason.length < 3) return setError("Give a short reason (3 letters or more).");
+    finSend("POST", `/inbox/${i.id}/dismiss`, { status: "REJECTED", note: reason }).then(load).catch((e) => setRowError((r) => ({ ...r, [i.id]: errMsg(e) })));
+  }
+
+  const chosen = waitingSales.filter((s) => picked.has(s.id));
 
   return (
     <FinGuard permission="fin.accounting.view">
@@ -131,7 +162,11 @@ export function FinInboxPage() {
         )}
         {canDecide && waitingSales.length > 0 && (
           <div className="flex flex-wrap items-center gap-3">
-            <button className="app-button-primary" disabled={!!posting} onClick={() => window.confirm(`Post ${waitingSales.length} sale(s) to the books?`) && void postSales(waitingSales)}>Accept all {waitingSales.length} sales</button>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={chosen.length === waitingSales.length} onChange={(e) => setPicked(new Set(e.target.checked ? waitingSales.map((s) => s.id) : []))} />
+              Select all {waitingSales.length} sales
+            </label>
+            <button className="app-button-primary" disabled={!!posting || chosen.length === 0} onClick={() => window.confirm(`Post ${chosen.length} sale(s) to the books?`) && void postSales(chosen)}>Accept selected ({chosen.length})</button>
             {posting && <span className="text-sm text-ink/60">{posting}</span>}
           </div>
         )}
@@ -148,13 +183,24 @@ export function FinInboxPage() {
         <ErrorNote message={error} />
         {!items && !error && <div className="flex justify-center py-16"><Spinner /></div>}
         {items && items.length === 0 && <div className="app-card p-8 text-center text-sm text-ink/55">Nothing here.</div>}
+        {done.length > 0 && (
+          <div className="app-card border-l-4 border-emerald-500 p-4 text-sm">
+            {done.slice(0, 8).map((d) => <p key={d.href + d.text}>{d.text} <Link className="font-semibold underline" href={d.href}>{d.label}</Link></p>)}
+            {done.length > 8 && <p>and {done.length - 8} more, under Sales, Invoices.</p>}
+          </div>
+        )}
         {items?.map((i) => (
           <div key={i.id} className="app-card flex flex-wrap items-center gap-3 p-4">
+            {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && (
+              <input type="checkbox" aria-label={`Select ${i.sourceRef}`} checked={picked.has(i.id)} onChange={(e) => setPicked((p) => { const next = new Set(p); if (e.target.checked) next.add(i.id); else next.delete(i.id); return next; })} />
+            )}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-ink">{KIND[i.kind]}: {i.partyName}</p>
               <p className="text-xs text-ink/60">{i.eventDate} · {SOURCE[i.source] ?? i.source} {i.sourceRef}{i.method ? ` · ${i.method.replace("_", " ").toLowerCase()}` : ""}</p>
               {i.detail && <p className="text-xs text-ink/60">{i.detail}</p>}
               {i.note && <p className="text-xs text-ink/60">Note: {i.note}</p>}
+              {rowError[i.id] && <p className="text-xs font-semibold text-red-600" role="alert">{rowError[i.id]}</p>}
+              {i.status === "ACCEPTED" && recordLink(i.resultType, i.resultId) && <Link className="text-xs font-semibold underline" href={recordLink(i.resultType, i.resultId)!.href}>{recordLink(i.resultType, i.resultId)!.label}</Link>}
               <div className="mt-1 flex gap-2">
                 {i.possibleDuplicate && <Badge variant="danger">Possible duplicate: same amount and day</Badge>}
                 {i.sourceGone && i.status === "ACCEPTED" && <Badge variant="danger">Cancelled at source after you accepted it: reverse it</Badge>}
@@ -163,6 +209,7 @@ export function FinInboxPage() {
             <p className="text-base font-bold tabular-nums">{amount(i.amount)}</p>
             {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && <button className="app-button-primary" disabled={!!posting} onClick={() => void postSales([i])}>Accept</button>}
             {canDecide && i.status === "PENDING" && <button className={i.source === "SALES_INVOICE" ? "app-button-secondary" : "app-button-primary"} onClick={() => setOpen(i)}>Review</button>}
+            {canDecide && i.status === "PENDING" && <button className="app-button-secondary" onClick={() => reject(i)}>Reject</button>}
             {canDecide && (i.status === "REJECTED" || i.status === "LINKED") && (
               <button className="app-button-secondary" onClick={() => finSend("POST", `/inbox/${i.id}/reopen`).then(load).catch((e) => setError(errMsg(e)))}>Bring back</button>
             )}

@@ -16,6 +16,11 @@ export class FinLiveController {
     return { data: await this.live.overview(u.companyId) };
   }
 
+  @Post("import-items") @RequirePermissions(P.FIN_ACCOUNTING_POST)
+  async importItems(@CurrentUser() u: AuthenticatedUser, @Ip() ip: string, @Headers("user-agent") ua?: string) {
+    return { data: await this.live.importItems(u.companyId, u.id, { ipAddress: ip, userAgent: ua }) };
+  }
+
   @Post("import-contacts") @RequirePermissions(P.FIN_ACCOUNTING_POST)
   async importContacts(@CurrentUser() u: AuthenticatedUser, @Ip() ip: string, @Headers("user-agent") ua?: string) {
     return { data: await this.live.importContacts(u.companyId, u.id, { ipAddress: ip, userAgent: ua }) };

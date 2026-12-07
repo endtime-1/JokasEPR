@@ -92,7 +92,7 @@ export class FinInboxService {
     const pending = await this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING" } });
     return {
       pending,
-      items: items.map((i) => ({ id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
+      items: items.map((i) => ({ id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, resultType: i.resultType, resultId: i.resultId, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
     };
   }
 

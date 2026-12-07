@@ -47,6 +47,19 @@ export function FinLivePage() {
     }
   }
 
+  async function importItems() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await finSend<{ added: number; failed: string[] }>("POST", "/live/import-items");
+      setNote(`${r.data.added} added to Items.${r.data.failed.length ? ` Not added: ${r.data.failed.slice(0, 5).join("; ")}` : ""}`);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const match = (p: { name: string; code: string }) => `${p.name} ${p.code}`.toLowerCase().includes(search.trim().toLowerCase());
   const owed = tab === "debtors" || tab === "creditors" ? data?.[tab] : undefined;
 
@@ -68,6 +81,7 @@ export function FinLivePage() {
           <input className="app-control w-48" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
           <button className="app-button-secondary" onClick={csv}><Download className="h-4 w-4" aria-hidden /> CSV</button>
           {canImport && <button className="app-button-secondary" disabled={busy} onClick={() => void importContacts()}>{busy ? <Spinner size="sm" /> : null} Bring into Contacts</button>}
+          {canImport && <button className="app-button-secondary" disabled={busy} onClick={() => void importItems()}>Bring in products &amp; ingredients</button>}
         </div>
         {note && <p className="rounded-lg border border-line bg-field px-4 py-3 text-sm text-ink/70">{note}</p>}
         <ErrorNote message={error} />

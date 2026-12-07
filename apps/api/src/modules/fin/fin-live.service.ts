@@ -3,6 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { RequestMeta } from "./fin-audit.service";
 import { bookScope } from "./fin-book-scope";
 import { FinContactsService } from "./fin-contacts.service";
+import { FinItemsService } from "./fin-items.service";
 import { dayString } from "./fin-ledger.service";
 
 const money = (n: number) => Math.round(n * 100) / 100;
@@ -15,7 +16,8 @@ const money = (n: number) => Math.round(n * 100) / 100;
 export class FinLiveService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly contacts: FinContactsService
+    private readonly contacts: FinContactsService,
+    private readonly items: FinItemsService
   ) {}
 
   /** Records with no branch of their own follow whoever entered them; with neither, they belong to the default books. */
@@ -63,6 +65,55 @@ export class FinLiveService {
       // Suppliers are shared: either company may buy from any of them.
       suppliers
     };
+  }
+
+  /**
+   * Copies the main system's products and ingredients into the finance item list, so a bill or invoice line can simply be
+   * picked. The main system keeps the stock quantities: these items only say which account the money goes to.
+   */
+  async importItems(bookId: string, userId: string, meta: RequestMeta) {
+    const { owner } = await this.mine(bookId);
+    const [products, existing, accounts] = await Promise.all([
+      this.prisma.product.findMany({ where: { companyId: owner, deletedAt: null }, select: { id: true, sku: true, name: true, type: true, feedForm: true, unitLabel: true, uom: { select: { symbol: true } } }, orderBy: { name: "asc" } }),
+      this.prisma.finItem.findMany({ where: { companyId: bookId }, select: { externalRef: true, sku: true, name: true } }),
+      this.prisma.finAccount.findMany({ where: { companyId: bookId, isActive: true, isPostable: true }, select: { id: true, code: true } })
+    ]);
+    if (accounts.length === 0) return { added: 0, failed: ["Set up the chart of accounts for this company first."] };
+    const code = (c: string) => accounts.find((a) => a.code === c)?.id;
+    const income = (name: string) => (/egg/i.test(name) ? code("4100") : /soya|cake|oil/i.test(name) ? code("4200") : /layer/i.test(name) ? code("4120") : /broiler|starter|grower|finisher|mash|feed|conc/i.test(name) ? code("4130") : undefined);
+    const refs = new Set(existing.map((i) => i.externalRef).filter(Boolean));
+    const taken = new Set(existing.flatMap((i) => [`s:${i.sku.toLowerCase()}`, `n:${i.name.toLowerCase()}`]));
+    let added = 0;
+    const failed: string[] = [];
+    for (const p of products) {
+      const ref = `PROD:${p.id}`;
+      const sku = p.sku.replace(/[^A-Za-z0-9._\-/ ]/g, "-").slice(0, 60);
+      if (refs.has(ref) || taken.has(`s:${sku.toLowerCase()}`) || taken.has(`n:${p.name.toLowerCase()}`)) continue;
+      const sold = p.type === "FINISHED_GOOD" || !!p.feedForm;
+      try {
+        await this.items.create(
+          bookId,
+          userId,
+          { sku, name: p.name.slice(0, 200), kind: p.type === "SERVICE" ? "SERVICE" : "GOODS", unit: (p.unitLabel || p.uom?.symbol || "unit").slice(0, 20), category: p.type.replace(/_/g, " ").toLowerCase(), trackStock: false, incomeAccountId: sold ? income(p.name) : undefined, cogsAccountId: code("5200"), externalRef: ref },
+          meta
+        );
+        added++;
+        taken.add(`s:${sku.toLowerCase()}`);
+        taken.add(`n:${p.name.toLowerCase()}`);
+      } catch (e) {
+        failed.push(`${p.name}: ${e instanceof Error ? e.message : "could not be added"}`);
+      }
+    }
+    return { added, failed: failed.slice(0, 50) };
+  }
+
+  /** Every set-up company gets new customers, suppliers and products without anyone pressing a button. */
+  async importAll() {
+    const ready = await this.prisma.finSettings.findMany({ where: { setupCompletedAt: { not: null } }, select: { companyId: true } });
+    for (const { companyId } of ready) {
+      await this.importContacts(companyId, "system", { userAgent: "scheduler" });
+      await this.importItems(companyId, "system", { userAgent: "scheduler" });
+    }
   }
 
   /** Copies customers and suppliers into the finance contact list. Safe to repeat: ones already there are left alone. */
