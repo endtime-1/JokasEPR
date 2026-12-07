@@ -2,8 +2,8 @@ import { PrismaService } from "../prisma/prisma.service";
 
 /** One money event recorded somewhere else in the system. */
 export type InboxEvent = {
-  kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE";
-  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE";
+  kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE" | "SALE";
+  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE" | "EGG_SALE" | "SOYA_SALE";
   sourceId: string;
   sourceRef: string;
   eventDate: Date;
@@ -18,7 +18,7 @@ export type InboxEvent = {
 /** Read-only look at the other modules: everything confirmed there, dated on or after `since`. */
 export async function readInboxEvents(prisma: PrismaService, companyId: string, since: Date): Promise<InboxEvent[]> {
   const base = { companyId, deletedAt: null };
-  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses] = await Promise.all([
+  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses, eggSales, soyaSales] = await Promise.all([
     // A credit note is not money received.
     prisma.payment.findMany({ where: { ...base, status: "POSTED", method: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } }, include: { customer: { select: { name: true } }, invoice: { select: { invoiceNumber: true } } } }),
     prisma.customerPayment.findMany({ where: { ...base, paymentMethod: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } } }),
@@ -26,7 +26,9 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
     prisma.supplierPayment.findMany({ where: { ...base, paymentDate: { gte: since } } }),
     prisma.supplierInvoice.findMany({ where: { ...base, status: { in: ["APPROVED", "PAID"] }, invoiceDate: { gte: since } }, include: { supplier: { select: { name: true } } } }),
     // Procurement makes an automatic copy of each of its payments as a "PRC-" expense: the payment itself is what counts.
-    prisma.expense.findMany({ where: { ...base, status: "APPROVED", expenseDate: { gte: since }, reference: { not: { startsWith: "PRC-" } } }, include: { category: { select: { name: true } } } })
+    prisma.expense.findMany({ where: { ...base, status: "APPROVED", expenseDate: { gte: since }, reference: { not: { startsWith: "PRC-" } } }, include: { category: { select: { name: true } } } }),
+    prisma.eggSale.findMany({ where: { ...base, saleDate: { gte: since } } }),
+    prisma.soyaSalesLink.findMany({ where: { ...base, status: "POSTED", saleDate: { gte: since } }, include: { product: { select: { name: true } } } })
   ]);
 
   // Records with no branch of their own follow the branch of whoever entered them.
@@ -56,6 +58,12 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
   }
   for (const e of expenses) {
     out.push({ kind: "EXPENSE", source: "OLD_EXPENSE", sourceId: e.id, sourceRef: e.reference, eventDate: e.expenseDate, partyName: e.vendorName ?? e.category.name, amount: String(e.amount), method: e.paymentMethod, detail: `${e.category.name}: ${e.description}`, branchId: e.branchId ?? by(e.createdById) });
+  }
+  for (const s of eggSales) {
+    out.push({ kind: "SALE", source: "EGG_SALE", sourceId: s.id, sourceRef: s.saleNumber, eventDate: s.saleDate, partyName: s.buyerName?.trim() || "Egg buyer", amount: String(s.totalAmount), method: null, detail: `${String(s.quantityCrates)} crates of eggs at ${Number(s.unitPriceCrate).toFixed(2)}`, branchId: s.branchId });
+  }
+  for (const s of soyaSales) {
+    out.push({ kind: "SALE", source: "SOYA_SALE", sourceId: s.id, sourceRef: `SOYA-${s.id.slice(0, 8).toUpperCase()}`, eventDate: s.saleDate, partyName: s.customerName, amount: String(s.totalAmount), method: null, detail: `${Number(s.quantity)} of ${s.product.name} at ${Number(s.unitPrice).toFixed(2)}`, branchId: s.branchId });
   }
   return out;
 }

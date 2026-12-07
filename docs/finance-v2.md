@@ -142,7 +142,8 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Accept** goes through the normal finance services: customer receipt (against an invoice, or kept as credit), cash sale to income, payment of a finance bill, expense, or a DRAFT supplier bill. **Reject** and **Already recorded** post nothing and can be brought back. Needs `fin.accounting.post`.
 - Each source record can only ever be in the inbox once (database rule). Same kind, amount and day is flagged as a possible duplicate. A record cancelled at its source is withdrawn, or flagged if already accepted (reverse it by hand). A sales payment for a sale that is already a finance invoice cannot be recorded again as income.
 - It checks for new items when opened and on "Check for new".
-- Not yet fed: payroll from HR, egg and soya sales, maintenance, flock and feed costs.
+- **Egg and soya sales** come in as sales: take each as money received (income) or, if sold on credit, as a draft invoice. A sale and a customer payment of the same amount on the same day are flagged as a possible duplicate.
+- Not yet fed: payroll from HR, maintenance, flock and feed costs.
 
 ## Payroll (`/fin/payroll`)
 

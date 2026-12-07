@@ -25,7 +25,7 @@ const URL = process.env.FIN_TEST_DATABASE_URL;
 const maybe = URL ? describe : describe.skip;
 
 type Rows = Record<string, unknown>[];
-const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [] };
+const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [] };
 
 maybe("finance v2 approval inbox (real database)", () => {
   let prisma: PrismaClient;
@@ -59,7 +59,7 @@ maybe("finance v2 approval inbox (real database)", () => {
     chart = new FinAccountsService(db, audit);
     payAccounts = new FinPaymentAccountsService(db, audit);
     reports = new FinReportsService(db);
-    inbox = new FinInboxService(db, audit, ledger, contacts, new FinCustomerPaymentsService(db, audit, numbering, ledger, invoices), new FinSupplierPaymentsService(db, audit, numbering, ledger, bills), new FinExpensesService(db, audit, numbering, ledger, tax), bills);
+    inbox = new FinInboxService(db, audit, ledger, contacts, new FinCustomerPaymentsService(db, audit, numbering, ledger, invoices), new FinSupplierPaymentsService(db, audit, numbering, ledger, bills), new FinExpensesService(db, audit, numbering, ledger, tax), bills, invoices);
   });
   afterAll(async () => {
     await prisma.$disconnect();
@@ -137,6 +137,28 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect(draft.contact.name).toBe("Maize Co");
     expect(Number(draft.total)).toBe(800);
     expect(await balance(c.companyId, "2110")).toBe(0); // a draft bill is not in the books until posted
+  });
+
+  it("brings in egg and soya sales: taken as money received, or as a draft invoice when sold on credit", async () => {
+    const c = await build();
+    const at = new Date("2026-03-01T00:00:00.000Z");
+    const common = { companyId: c.companyId, deletedAt: null, createdById: null, branchId: null, saleDate: at };
+    other.eggSale.push({ ...common, id: randomUUID(), saleNumber: "EGG-1", buyerName: null, quantityCrates: "10", unitPriceCrate: "50.0000", totalAmount: "500.0000" });
+    other.soyaSalesLink.push({ ...common, id: randomUUID(), customerName: "Mensah", quantity: "100", unitPrice: "3.0000", totalAmount: "300.0000", product: { name: "Soya cake" } });
+    await inbox.sync(c.companyId);
+    const egg = await find(c.companyId, "EGG-1");
+    expect(egg).toMatchObject({ kind: "SALE", partyName: "Egg buyer", amount: 500 });
+    await expect(inbox.accept(c.companyId, user, egg.id, { action: "RECEIPT" }, meta)).rejects.toThrow(/does not fit/);
+    await inbox.accept(c.companyId, user, egg.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4100") }, meta);
+    expect(await balance(c.companyId, "4100")).toBe(-500);
+
+    const soya = (await inbox.list(c.companyId, "PENDING")).items.find((i) => i.source === "SOYA_SALE")!;
+    await inbox.accept(c.companyId, user, soya.id, { action: "INVOICE", accountId: await c.acc("4200") }, meta);
+    const draft = await prisma.finInvoice.findFirstOrThrow({ where: { companyId: c.companyId }, include: { contact: true } });
+    expect(draft.status).toBe("DRAFT");
+    expect(draft.contact.name).toBe("Mensah");
+    expect(Number(draft.total)).toBe(300);
+    expect(await balance(c.companyId, "4200")).toBe(0); // not in the books until the invoice is issued
   });
 
   it("moves an item to another company, and withdraws one cancelled at its source", async () => {

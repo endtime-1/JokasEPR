@@ -5,13 +5,14 @@ import { FinBillsService } from "./fin-bills.service";
 import { FinContactsService } from "./fin-contacts.service";
 import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinExpensesService } from "./fin-expenses.service";
+import { FinInvoicesService } from "./fin-invoices.service";
 import { InboxEvent, readInboxEvents } from "./fin-inbox-source";
 import { FinLedgerService, dayString } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, pesewasToNumber } from "./fin-money";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
 
 export type AcceptInput = {
-  action: "RECEIPT" | "INCOME" | "PAY_BILL" | "EXPENSE" | "BILL";
+  action: "RECEIPT" | "INCOME" | "PAY_BILL" | "EXPENSE" | "BILL" | "INVOICE";
   paymentAccountId?: string;
   accountId?: string;
   contactId?: string;
@@ -23,7 +24,8 @@ const ACTIONS: Record<InboxEvent["kind"], AcceptInput["action"][]> = {
   CUSTOMER_PAYMENT: ["RECEIPT", "INCOME"],
   SUPPLIER_PAYMENT: ["PAY_BILL", "EXPENSE"],
   SUPPLIER_BILL: ["BILL"],
-  EXPENSE: ["EXPENSE"]
+  EXPENSE: ["EXPENSE"],
+  SALE: ["INCOME", "INVOICE"]
 };
 const METHODS = ["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CHEQUE"] as const;
 type Item = NonNullable<Awaited<ReturnType<PrismaService["finInboxItem"]["findUnique"]>>>;
@@ -42,7 +44,8 @@ export class FinInboxService {
     private readonly receipts: FinCustomerPaymentsService,
     private readonly supplierPayments: FinSupplierPaymentsService,
     private readonly expenses: FinExpensesService,
-    private readonly bills: FinBillsService
+    private readonly bills: FinBillsService,
+    private readonly invoices: FinInvoicesService
   ) {}
 
   /** Looks for new events and files each under the books of its branch. Safe to run as often as wanted. */
@@ -82,7 +85,7 @@ export class FinInboxService {
     const where = status === "ALL" ? { companyId } : status === "ATTENTION" ? { companyId, OR: [{ sourceGone: true, status: "ACCEPTED" }, { status: "WORKING" }] } : { companyId, status };
     const items = await this.prisma.finInboxItem.findMany({ where, orderBy: [{ eventDate: "asc" }, { createdAt: "asc" }], take: 500 });
     // Two entries of the same kind, amount and day may be one payment typed in twice.
-    const key = (i: Item) => `${i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
+    const key = (i: Item) => `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
     const same = await this.prisma.finInboxItem.findMany({ where: { companyId, status: { in: ["PENDING", "ACCEPTED"] }, eventDate: { in: items.map((i) => i.eventDate) } } });
     const counts = new Map<string, number>();
     for (const i of same) counts.set(key(i), (counts.get(key(i)) ?? 0) + 1);
@@ -158,6 +161,11 @@ export class FinInboxService {
       if (!input.accountId) throw new BadRequestException("Choose the expense account.");
       const expense = await this.expenses.create(companyId, userId, { payeeName: item.partyName, expenseDate: date, accountId: input.accountId, description: (item.detail || label).slice(0, 300), amount, paidFromAccountId: pa.ledgerAccountId, method }, meta);
       return { type: "EXPENSE", id: (expense as { id: string }).id };
+    }
+    if (input.action === "INVOICE") {
+      const customerId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "customer", meta));
+      const invoice = await this.invoices.createDraft(companyId, userId, { contactId: customerId, issueDate: date, lines: [{ description: (item.detail || label).slice(0, 300), quantity: 1, unitPrice: amount, accountId: input.accountId || undefined }] }, meta, { externalRef: `INBOX:${item.id}`, sourceLabel: label.slice(0, 80), sourceTotal: amount });
+      return { type: "INVOICE", id: invoice.id };
     }
     const contactId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "supplier", meta));
     const bill = await this.bills.createDraft(companyId, userId, { contactId, billDate: date, supplierRef: item.sourceRef, notes: item.detail ?? undefined, lines: [{ description: `Supplier invoice ${item.sourceRef}`, quantity: 1, unitCost: amount, accountId: input.accountId || undefined }] }, meta);

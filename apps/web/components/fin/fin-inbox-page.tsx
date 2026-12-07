@@ -11,7 +11,7 @@ import { currentFinBook } from "../../lib/fin-book";
 
 type Item = {
   id: string;
-  kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE";
+  kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE" | "SALE";
   source: string;
   sourceRef: string;
   eventDate: string;
@@ -26,8 +26,8 @@ type Item = {
 };
 type Doc = { id: string; number: string | null; balanceDue: string | number; contact?: { name: string } };
 
-const KIND = { CUSTOMER_PAYMENT: "Money received", SUPPLIER_PAYMENT: "Paid a supplier", SUPPLIER_BILL: "Supplier invoice", EXPENSE: "Expense" } as const;
-const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile" };
+const KIND = { CUSTOMER_PAYMENT: "Money received", SUPPLIER_PAYMENT: "Paid a supplier", SUPPLIER_BILL: "Supplier invoice", EXPENSE: "Expense", SALE: "Sale" } as const;
+const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile", EGG_SALE: "Egg sales", SOYA_SALE: "Soya sales" };
 const CHOICES: Record<Item["kind"], { value: string; label: string }[]> = {
   CUSTOMER_PAYMENT: [
     { value: "RECEIPT", label: "Payment from a customer (against an invoice, or kept as credit)" },
@@ -38,7 +38,11 @@ const CHOICES: Record<Item["kind"], { value: string; label: string }[]> = {
     { value: "EXPENSE", label: "Paid on the spot (record as an expense)" }
   ],
   SUPPLIER_BILL: [{ value: "BILL", label: "Make a draft bill (you check and post it under Purchases)" }],
-  EXPENSE: [{ value: "EXPENSE", label: "Record the expense" }]
+  EXPENSE: [{ value: "EXPENSE", label: "Record the expense" }],
+  SALE: [
+    { value: "INCOME", label: "Cash sale: the money has been received" },
+    { value: "INVOICE", label: "Sold on credit: make a draft invoice (you issue it under Sales)" }
+  ]
 };
 const FILTERS = [["PENDING", "Waiting"], ["ACCEPTED", "Accepted"], ["REJECTED", "Rejected"], ["LINKED", "Already recorded"], ["CANCELLED", "Cancelled"], ["ATTENTION", "Needs attention"]] as const;
 
@@ -137,15 +141,22 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    finGet<FinAccount[]>("/accounting/accounts").then((r) => setAccounts(r.data)).catch(() => undefined);
+    finGet<FinAccount[]>("/accounting/accounts")
+      .then((r) => {
+        setAccounts(r.data);
+        const code = item.source === "EGG_SALE" ? "4100" : item.source === "SOYA_SALE" ? "4200" : "";
+        const match = r.data.find((a) => a.code === code && a.isActive);
+        if (match) setAccountId(match.id);
+      })
+      .catch(() => undefined);
     finGet<{ id: string; name: string }[]>("/banking/accounts").then((r) => setPayAccounts(r.data)).catch(() => undefined);
     finGet<FinBook[]>("/books").then((r) => setBooks(r.data)).catch(() => undefined);
     if (item.kind === "CUSTOMER_PAYMENT") finGet<Doc[]>("/sales/invoices?take=200").then((r) => setDocs(r.data)).catch(() => undefined);
     if (item.kind === "SUPPLIER_PAYMENT") finGet<Doc[]>("/purchases/bills?take=200").then((r) => setDocs(r.data)).catch(() => undefined);
-  }, [item.kind]);
+  }, [item.kind, item.source]);
 
-  const needsMoney = action !== "BILL";
-  const accountType = action === "INCOME" ? "REVENUE" : "EXPENSE";
+  const needsMoney = action !== "BILL" && action !== "INVOICE";
+  const accountType = action === "INCOME" || action === "INVOICE" ? "REVENUE" : "EXPENSE";
   const needsAccount = action === "INCOME" || action === "EXPENSE";
   const openDocs = docs.filter((d) => Number(d.balanceDue) > 0 && d.number);
   const here = currentFinBook() ?? books.find((b) => b.isDefault)?.id;
@@ -181,8 +192,8 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
             </select>
           </label>
         )}
-        {(needsAccount || action === "BILL") && (
-          <label className="grid gap-1">{action === "INCOME" ? "Income account" : action === "BILL" ? "Expense account (blank = Purchases)" : "Expense account"}
+        {(needsAccount || action === "BILL" || action === "INVOICE") && (
+          <label className="grid gap-1">{action === "INCOME" ? "Income account" : action === "INVOICE" ? "Income account (blank = General Sales)" : action === "BILL" ? "Expense account (blank = Purchases)" : "Expense account"}
             <select className="app-control" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               <option value="">Choose</option>
               {accounts.filter((a) => a.type === accountType && a.isPostable && a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}

@@ -5,7 +5,7 @@ export class InboxQueryDto {
 }
 
 export class InboxAcceptDto {
-  @IsIn(["RECEIPT", "INCOME", "PAY_BILL", "EXPENSE", "BILL"]) action!: "RECEIPT" | "INCOME" | "PAY_BILL" | "EXPENSE" | "BILL";
+  @IsIn(["RECEIPT", "INCOME", "PAY_BILL", "EXPENSE", "BILL", "INVOICE"]) action!: "RECEIPT" | "INCOME" | "PAY_BILL" | "EXPENSE" | "BILL" | "INVOICE";
   @IsOptional() @IsUUID() paymentAccountId?: string;
   @IsOptional() @IsUUID() accountId?: string;
   @IsOptional() @IsUUID() contactId?: string;
