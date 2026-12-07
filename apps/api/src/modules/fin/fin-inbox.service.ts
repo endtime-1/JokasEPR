@@ -85,7 +85,7 @@ export class FinInboxService {
     const where = status === "ALL" ? { companyId } : status === "ATTENTION" ? { companyId, OR: [{ sourceGone: true, status: "ACCEPTED" }, { status: "WORKING" }] } : { companyId, status };
     const items = await this.prisma.finInboxItem.findMany({ where, orderBy: [{ eventDate: "asc" }, { createdAt: "asc" }], take: 500 });
     // Two entries of the same kind, amount and day may be one payment typed in twice.
-    const key = (i: Item) => `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
+    const key = (i: Item) => `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind === "SUPPLIER_PAYMENT" ? "EXPENSE" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
     const same = await this.prisma.finInboxItem.findMany({ where: { companyId, status: { in: ["PENDING", "ACCEPTED"] }, eventDate: { in: items.map((i) => i.eventDate) } } });
     const counts = new Map<string, number>();
     for (const i of same) counts.set(key(i), (counts.get(key(i)) ?? 0) + 1);

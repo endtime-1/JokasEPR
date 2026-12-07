@@ -150,7 +150,8 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - Each source record can only ever be in the inbox once (database rule). Same kind, amount and day is flagged as a possible duplicate. A record cancelled at its source is withdrawn, or flagged if already accepted (reverse it by hand). A sales payment for a sale that is already a finance invoice cannot be recorded again as income.
 - It checks for new items when opened and on "Check for new".
 - **Egg and soya sales** come in as sales: take each as money received (income) or, if sold on credit, as a draft invoice. A sale and a customer payment of the same amount on the same day are flagged as a possible duplicate.
-- Not yet fed: payroll from HR, maintenance, flock and feed costs.
+- **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
+- **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
 ## Payroll (`/fin/payroll`)
 

@@ -3,7 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 /** One money event recorded somewhere else in the system. */
 export type InboxEvent = {
   kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE" | "SALE";
-  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE" | "EGG_SALE" | "SOYA_SALE";
+  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE" | "EGG_SALE" | "SOYA_SALE" | "MAINTENANCE_COST" | "POULTRY_COST";
   sourceId: string;
   sourceRef: string;
   eventDate: Date;
@@ -18,7 +18,7 @@ export type InboxEvent = {
 /** Read-only look at the other modules: everything confirmed there, dated on or after `since`. */
 export async function readInboxEvents(prisma: PrismaService, companyId: string, since: Date): Promise<InboxEvent[]> {
   const base = { companyId, deletedAt: null };
-  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses, eggSales, soyaSales] = await Promise.all([
+  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses, eggSales, soyaSales, maintenance, flockCosts] = await Promise.all([
     // A credit note is not money received.
     prisma.payment.findMany({ where: { ...base, status: "POSTED", method: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } }, include: { customer: { select: { name: true } }, invoice: { select: { invoiceNumber: true } } } }),
     prisma.customerPayment.findMany({ where: { ...base, paymentMethod: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } } }),
@@ -28,7 +28,10 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
     // Procurement makes an automatic copy of each of its payments as a "PRC-" expense: the payment itself is what counts.
     prisma.expense.findMany({ where: { ...base, status: "APPROVED", expenseDate: { gte: since }, reference: { not: { startsWith: "PRC-" } } }, include: { category: { select: { name: true } } } }),
     prisma.eggSale.findMany({ where: { ...base, saleDate: { gte: since } } }),
-    prisma.soyaSalesLink.findMany({ where: { ...base, status: "POSTED", saleDate: { gte: since } }, include: { product: { select: { name: true } } } })
+    prisma.soyaSalesLink.findMany({ where: { ...base, status: "POSTED", saleDate: { gte: since } }, include: { product: { select: { name: true } } } }),
+    // Spare parts, and feed, drugs and vaccines given to flocks, are stock already paid for: taking them again would count the money twice.
+    prisma.maintenanceCost.findMany({ where: { ...base, status: "COMPLETED", costType: { notIn: ["SPARE_PART"] }, costDate: { gte: since } } }),
+    prisma.poultryCostRecord.findMany({ where: { ...base, status: "APPROVED", costType: { notIn: ["FEED", "MEDICATION", "VACCINATION"] }, costDate: { gte: since } } })
   ]);
 
   // Records with no branch of their own follow the branch of whoever entered them.
@@ -64,6 +67,14 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
   }
   for (const s of soyaSales) {
     out.push({ kind: "SALE", source: "SOYA_SALE", sourceId: s.id, sourceRef: `SOYA-${s.id.slice(0, 8).toUpperCase()}`, eventDate: s.saleDate, partyName: s.customerName, amount: String(s.totalAmount), method: null, detail: `${Number(s.quantity)} of ${s.product.name} at ${Number(s.unitPrice).toFixed(2)}`, branchId: s.branchId });
+  }
+  const words = (t: string) => t.replace(/_/g, " ").toLowerCase();
+  const check = "Check it was not already paid through a bill, petty cash or payroll.";
+  for (const m of maintenance) {
+    out.push({ kind: "EXPENSE", source: "MAINTENANCE_COST", sourceId: m.id, sourceRef: `MNT-${m.id.slice(0, 8).toUpperCase()}`, eventDate: m.costDate, partyName: `Maintenance ${words(m.costType)}`, amount: String(m.amount), method: null, detail: `${m.description ?? words(m.costType)}. ${check}`, branchId: m.branchId });
+  }
+  for (const c of flockCosts) {
+    out.push({ kind: "EXPENSE", source: "POULTRY_COST", sourceId: c.id, sourceRef: `FLK-${c.id.slice(0, 8).toUpperCase()}`, eventDate: c.costDate, partyName: `Flock ${words(c.costType)}`, amount: String(c.amount), method: null, detail: `${c.description ?? words(c.costType)}. ${check}`, branchId: c.branchId });
   }
   return out;
 }

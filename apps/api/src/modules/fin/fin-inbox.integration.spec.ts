@@ -25,7 +25,7 @@ const URL = process.env.FIN_TEST_DATABASE_URL;
 const maybe = URL ? describe : describe.skip;
 
 type Rows = Record<string, unknown>[];
-const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [] };
+const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [], maintenanceCost: [], poultryCostRecord: [] };
 
 maybe("finance v2 approval inbox (real database)", () => {
   let prisma: PrismaClient;
@@ -159,6 +159,19 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect(draft.contact.name).toBe("Mensah");
     expect(Number(draft.total)).toBe(300);
     expect(await balance(c.companyId, "4200")).toBe(0); // not in the books until the invoice is issued
+  });
+
+  it("brings in maintenance and flock costs as expenses to approve", async () => {
+    const c = await build();
+    const common = { companyId: c.companyId, deletedAt: null, createdById: null, branchId: null, costDate: new Date("2026-03-05T00:00:00.000Z"), description: null };
+    other.maintenanceCost.push({ ...common, id: randomUUID(), costType: "OUTSOURCED_SERVICE", amount: "150.00" });
+    other.poultryCostRecord.push({ ...common, id: randomUUID(), costType: "CHICK_PURCHASE", amount: "900.00" });
+    await inbox.sync(c.companyId);
+    const items = (await inbox.list(c.companyId, "PENDING")).items;
+    const chicks = items.find((i) => i.source === "POULTRY_COST")!;
+    expect(chicks).toMatchObject({ kind: "EXPENSE", partyName: "Flock chick purchase", amount: 900 });
+    expect(items.find((i) => i.source === "MAINTENANCE_COST")).toMatchObject({ partyName: "Maintenance outsourced service", amount: 150 });
+    expect(chicks.detail).toMatch(/not already paid/);
   });
 
   it("moves an item to another company, and withdraws one cancelled at its source", async () => {
