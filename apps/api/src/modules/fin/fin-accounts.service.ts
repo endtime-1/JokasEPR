@@ -155,7 +155,8 @@ export class FinAccountsService {
         tx
       );
       return { created: chosen.accounts.length };
-    });
+      // About 100 rows in one transaction: allow more than Prisma's 5 second default on a busy or slow database.
+    }, { timeout: 30_000, maxWait: 10_000 });
   }
 
   // ─── rules ──────────────────────────────────────────────────────────────────
