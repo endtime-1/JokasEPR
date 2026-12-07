@@ -1,8 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { Badge } from "../ui";
 import { FinAccount } from "./fin-api";
@@ -11,32 +9,9 @@ import { ContactLite, DisplayStatus, SalesLine, STATUS_LABEL, STATUS_VARIANT, Ta
 
 export const control = "app-control w-full";
 
-const TABS = [
-  { href: "/fin/sales/invoices", label: "Invoices" },
-  { href: "/fin/sales/quotes", label: "Quotes" },
-  { href: "/fin/sales/receipts", label: "Receipts" },
-  { href: "/fin/sales/deposits", label: "Deposits" },
-  { href: "/fin/sales/credit-notes", label: "Credit notes" },
-  { href: "/fin/sales/recurring", label: "Recurring" },
-  { href: "/fin/sales/statements", label: "Statements" },
-  { href: "/fin/sales/incoming", label: "From other modules" }
-];
-
-/** The strip of links across the top of every sales screen. */
+/** The section's pages are listed once, in the portal header (see fin-nav.tsx), so there is no second row here. */
 export function SalesTabs() {
-  const pathname = usePathname();
-  return (
-    <nav className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-1 print:hidden" aria-label="Sales sections">
-      {TABS.map((t) => {
-        const active = pathname === t.href || pathname.startsWith(`${t.href}/`);
-        return (
-          <Link key={t.href} href={t.href} className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${active ? "bg-brand text-white" : "text-ink/65 hover:bg-field hover:text-ink"}`}>
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  return null;
 }
 
 export function StatusPill({ status }: { status: DisplayStatus }) {

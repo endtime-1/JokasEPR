@@ -19,7 +19,10 @@ export function SectionTabs({ items }: { items: NavSection[] }) {
   const section = sectionOf(items, pathname);
   const current = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+    // Only the tab row moves: scrollIntoView would shift the whole screen too.
+    const tab = current.current;
+    const row = tab?.parentElement;
+    if (tab && row) row.scrollLeft += tab.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - tab.offsetWidth) / 2;
   }, [pathname]);
   if (!section?.children?.length) return null;
   // The deepest match wins, so "/fin/purchases" is not lit while on "/fin/purchases/expenses".

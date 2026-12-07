@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter, usePathname } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, ConfirmModal, Modal, Spinner } from "../ui";
@@ -81,29 +81,9 @@ function StatusPill({ status }: { status: BillStatus }) {
   return <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>;
 }
 
-const TABS = [
-  { href: "/fin/purchases", label: "Bills" },
-  { href: "/fin/purchases/expenses", label: "Expenses" },
-  { href: "/fin/purchases/payments", label: "Payments" },
-  { href: "/fin/purchases/debit-notes", label: "Debit notes" },
-  { href: "/fin/purchases/payables", label: "Aged payables" }
-];
-
-/** The strip of links across the top of every purchases screen. */
+/** The section's pages are listed once, in the portal header (see fin-nav.tsx), so there is no second row here. */
 export function PurchasesTabs() {
-  const pathname = usePathname();
-  return (
-    <nav className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-1 print:hidden" aria-label="Purchases sections">
-      {TABS.map((t) => {
-        const active = t.href === "/fin/purchases" ? pathname === t.href || pathname.startsWith("/fin/purchases/bills") : pathname === t.href || pathname.startsWith(`${t.href}/`);
-        return (
-          <Link key={t.href} href={t.href} className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${active ? "bg-brand text-white" : "text-ink/65 hover:bg-field hover:text-ink"}`}>
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  return null;
 }
 
 function useSupplierSearch(search: string) {

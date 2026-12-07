@@ -170,7 +170,12 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const activeLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     setOpenGroup(null);
-    activeLink.current?.scrollIntoView({ block: "nearest" });
+    const link = activeLink.current;
+    const menu = link?.closest("nav");
+    if (link && menu) {
+      const gap = link.getBoundingClientRect().top - menu.getBoundingClientRect().top;
+      if (gap < 0 || gap > menu.clientHeight - link.offsetHeight) menu.scrollTop += gap - menu.clientHeight / 3;
+    }
   }, [pathname]);
 
   const isActive = (item: NavItem) => (item.href === "/fin" ? pathname === "/fin" : pathname === item.href || pathname.startsWith(`${item.href}/`));
@@ -193,7 +198,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {items.map((item) => {
           const active = isActive(item);
           const Icon = item.icon;
-          const expanded = item.children ? (openGroup === null ? active : openGroup === item.href) : false;
+          const expanded = !!item.children && openGroup === item.href;
           return (
             <div key={item.href}>
               <div className="flex items-center">

@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { errMsg, finGet, FinAccount } from "./fin-api";
 
 export const control = "app-control w-full";
@@ -25,29 +23,9 @@ export type PayAccount = {
 export const TYPE_NAME: Record<PayAccount["type"], string> = { CASH: "Cash", BANK: "Bank", MOBILE_MONEY: "Mobile money", PROVIDER: "Payment provider" };
 export const PROVIDER_NAME: Record<string, string> = { MTN_MOMO: "MTN MoMo", TELECEL_CASH: "Telecel Cash", AT_MONEY: "AT Money", OTHER: "Other" };
 
-const TABS = [
-  { href: "/fin/banking", label: "Accounts", exact: true },
-  { href: "/fin/banking/payments", label: "Payments" },
-  { href: "/fin/banking/transfers", label: "Transfers" },
-  { href: "/fin/banking/online", label: "Online payments" },
-  { href: "/fin/banking/reconcile", label: "Reconcile" }
-];
-
-/** The strip of links across the top of every banking screen. */
+/** The section's pages are listed once, in the portal header (see fin-nav.tsx), so there is no second row here. */
 export function BankingTabs() {
-  const pathname = usePathname();
-  return (
-    <nav className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-1 print:hidden" aria-label="Banking sections">
-      {TABS.map((t) => {
-        const active = t.exact ? pathname === t.href : pathname === t.href || pathname.startsWith(`${t.href}/`);
-        return (
-          <Link key={t.href} href={t.href} className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition ${active ? "bg-brand text-white" : "text-ink/65 hover:bg-field hover:text-ink"}`}>
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  return null;
 }
 
 /** Payment accounts (with live balances); reload by changing `reload`. */
