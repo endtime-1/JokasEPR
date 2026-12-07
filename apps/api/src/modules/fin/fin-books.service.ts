@@ -28,11 +28,14 @@ export class FinBooksService {
     return this.prisma.finBook.upsert({ where: { id: companyId }, update: {}, create: { id: companyId, companyId, name, isDefault: true } });
   }
 
-  /** The books this person may open: owners see all; others see the default book and the ones they were given. */
+  /**
+   * The books this person may open: owners see all; others see the ones they were given. The default book is open to every
+   * finance user until the owner names people for it; from then on only they (and owners) may open it.
+   */
   async listFor(user: BookUser) {
     await this.ensureDefault(user.companyId);
     const books = await this.prisma.finBook.findMany({
-      where: { companyId: user.companyId, ...(user.hasGlobalAccess ? {} : { OR: [{ isDefault: true }, { users: { some: { userId: user.id } } }] }) },
+      where: { companyId: user.companyId, ...(user.hasGlobalAccess ? {} : { OR: [{ isDefault: true, users: { none: {} } }, { users: { some: { userId: user.id } } }] }) },
       include: { branches: { select: { branchId: true } }, users: { select: { userId: true } } },
       orderBy: [{ isDefault: "desc" }, { name: "asc" }]
     });
@@ -47,13 +50,22 @@ export class FinBooksService {
 
   /** The book id to work in. Refuses a book of another company, or one this person was not given. */
   async resolve(user: BookUser, requested: string | undefined): Promise<string> {
-    if (!requested || requested === user.companyId) return user.companyId;
-    const book = await this.prisma.finBook.findFirst({
-      where: { id: requested, companyId: user.companyId },
-      select: { id: true, users: { where: { userId: user.id }, select: { id: true } } }
+    const wanted = requested || user.companyId;
+    // An owner in the default books, and companies with no books set up, need no look-up.
+    if (user.hasGlobalAccess && wanted === user.companyId) return user.companyId;
+    const books = await this.prisma.finBook.findMany({
+      where: { companyId: user.companyId },
+      select: { id: true, isDefault: true, name: true, users: { select: { userId: true } } },
+      orderBy: { name: "asc" }
     });
-    if (!book || (!user.hasGlobalAccess && book.users.length === 0)) throw new ForbiddenException("You do not have access to that company's books.");
-    return book.id;
+    const allowed = (x: (typeof books)[number]) => user.hasGlobalAccess || x.users.some((u) => u.userId === user.id) || (x.isDefault && x.users.length === 0);
+    if (wanted === user.companyId && books.length === 0) return user.companyId;
+    const book = books.find((x) => x.id === wanted);
+    if (book && allowed(book)) return book.id;
+    // Nothing chosen on screen, and the default books are closed to this person: open the first company they do have.
+    const first = requested ? undefined : books.find(allowed);
+    if (first) return first.id;
+    throw new ForbiddenException("You do not have access to that company's books.");
   }
 
   /** Branches and staff to choose from when setting books up. */

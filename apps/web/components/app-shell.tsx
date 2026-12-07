@@ -87,8 +87,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/storefront", label: "Storefront", icon: Globe, permission: "sales.read" },
       { href: "/finance", label: "Finance", icon: Wallet, permission: "finance.read" },
       { href: "/fin", label: "Finance (New)", icon: Calculator, permission: "fin.dashboard.view" },
-      { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" },
-      { href: "/quickbooks", label: "QuickBooks", icon: BookOpen, permission: "quickbooks.read" }
+      { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" }
     ]
   },
   {

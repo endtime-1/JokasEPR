@@ -113,6 +113,21 @@ maybe("finance v2 sets of books (real database)", () => {
     expect(await books.resolve(c.owner, jokas.id)).toBe(jokas.id);
   });
 
+  it("closes the default books to others once the owner names who may open them", async () => {
+    const c = await build();
+    await books.create(c.owner, "Jokas", meta);
+    const jokas = (await books.listFor(c.owner)).find((b) => b.name === "Jokas")!;
+    await books.update(c.owner, jokas.id, { userIds: [c.staff.id] }, meta);
+    expect(await books.resolve(c.staff, undefined)).toBe(c.company.id); // nobody named yet: open as before
+    await books.update(c.owner, c.company.id, { userIds: [c.owner.id] }, meta);
+    expect((await books.listFor(c.staff)).map((b) => b.id)).toEqual([jokas.id]);
+    expect(await books.resolve(c.staff, undefined)).toBe(jokas.id);
+    await expect(books.resolve(c.staff, c.company.id)).rejects.toThrow(/do not have access/);
+    expect(await books.resolve(c.owner, undefined)).toBe(c.company.id);
+    await books.update(c.owner, jokas.id, { userIds: [] }, meta);
+    await expect(books.resolve(c.staff, undefined)).rejects.toThrow(/do not have access/);
+  });
+
   it("never opens the books of an unrelated company", async () => {
     const a = await build();
     const b = await build();

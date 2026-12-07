@@ -3,7 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 /** One money event recorded somewhere else in the system. */
 export type InboxEvent = {
   kind: "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT" | "SUPPLIER_BILL" | "EXPENSE" | "SALE";
-  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE" | "EGG_SALE" | "SOYA_SALE" | "MAINTENANCE_COST" | "POULTRY_COST";
+  source: "SALES_PAYMENT" | "FINANCE_CUSTOMER_PAYMENT" | "PROCUREMENT_PAYMENT" | "FINANCE_SUPPLIER_PAYMENT" | "SUPPLIER_INVOICE" | "OLD_EXPENSE" | "EGG_SALE" | "SOYA_SALE" | "MAINTENANCE_COST" | "POULTRY_COST" | "OLD_INCOME";
   sourceId: string;
   sourceRef: string;
   eventDate: Date;
@@ -18,7 +18,7 @@ export type InboxEvent = {
 /** Read-only look at the other modules: everything confirmed there, dated on or after `since`. */
 export async function readInboxEvents(prisma: PrismaService, companyId: string, since: Date): Promise<InboxEvent[]> {
   const base = { companyId, deletedAt: null };
-  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses, eggSales, soyaSales, maintenance, flockCosts] = await Promise.all([
+  const [salesPayments, customerPayments, procurementPayments, supplierPayments, supplierInvoices, expenses, eggSales, soyaSales, maintenance, flockCosts, income] = await Promise.all([
     // A credit note is not money received.
     prisma.payment.findMany({ where: { ...base, status: "POSTED", method: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } }, include: { customer: { select: { name: true } }, invoice: { select: { invoiceNumber: true } } } }),
     prisma.customerPayment.findMany({ where: { ...base, paymentMethod: { not: "CREDIT_NOTE" }, paymentDate: { gte: since } } }),
@@ -31,7 +31,8 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
     prisma.soyaSalesLink.findMany({ where: { ...base, status: "POSTED", saleDate: { gte: since } }, include: { product: { select: { name: true } } } }),
     // Spare parts, and feed, drugs and vaccines given to flocks, are stock already paid for: taking them again would count the money twice.
     prisma.maintenanceCost.findMany({ where: { ...base, status: "COMPLETED", costType: { notIn: ["SPARE_PART"] }, costDate: { gte: since } } }),
-    prisma.poultryCostRecord.findMany({ where: { ...base, status: "APPROVED", costType: { notIn: ["FEED", "MEDICATION", "VACCINATION"] }, costDate: { gte: since } } })
+    prisma.poultryCostRecord.findMany({ where: { ...base, status: "APPROVED", costType: { notIn: ["FEED", "MEDICATION", "VACCINATION"] }, costDate: { gte: since } } }),
+    prisma.revenue.findMany({ where: { ...base, revenueDate: { gte: since } } })
   ]);
 
   // Records with no branch of their own follow the branch of whoever entered them.
@@ -75,6 +76,11 @@ export async function readInboxEvents(prisma: PrismaService, companyId: string, 
   }
   for (const c of flockCosts) {
     out.push({ kind: "EXPENSE", source: "POULTRY_COST", sourceId: c.id, sourceRef: `FLK-${c.id.slice(0, 8).toUpperCase()}`, eventDate: c.costDate, partyName: `Flock ${words(c.costType)}`, amount: String(c.amount), method: null, detail: `${c.description ?? words(c.costType)}. ${check}`, branchId: c.branchId });
+  }
+  for (const r of income) {
+    // Sales writes its own copy of each payment (and of each return) here: only income typed in by a person is new money.
+    if ((r.source === "PRODUCT_SALES" && r.invoiceRef) || r.description.startsWith("Sales return")) continue;
+    out.push({ kind: "SALE", source: "OLD_INCOME", sourceId: r.id, sourceRef: r.reference, eventDate: r.revenueDate, partyName: r.customerName?.trim() || "Other income", amount: String(r.amount), method: r.paymentMethod, detail: r.description, branchId: r.branchId });
   }
   return out;
 }

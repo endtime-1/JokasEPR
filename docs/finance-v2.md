@@ -153,6 +153,13 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Retiring the old finance (in progress)
+
+- QuickBooks is switched off (the module is not loaded, so no endpoints or jobs; its tables and records are kept). The mobile app is suspended and gets no further finance work.
+- Income typed by hand in the old finance reaches the approval inbox (the copies sales makes of its own payments do not).
+- Once the owner names people for the default books, only they (and owners) can open them.
+- Still to do: profitability reports, point the main app's finance figures at these books, stop sales/procurement/HR posting to the old ledger, hide the old finance menu at go-live.
+
 ## Payroll (`/fin/payroll`)
 
 - Per company. Employees and basic salaries are read from HR (branches decide the company; staff with no branch go to the default books) and never changed there.

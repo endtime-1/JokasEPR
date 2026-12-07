@@ -81,10 +81,10 @@ export function FinCompaniesPage() {
               </div>
               {b.isDefault && <p className="mt-2 text-xs text-ink/50">Any branch not ticked anywhere also goes to these books.</p>}
             </fieldset>
-            {!b.isDefault && (
+            {(
               <fieldset>
                 <legend className="text-sm font-bold text-ink">Staff who may open these books</legend>
-                <p className="text-xs text-ink/50">Owners can always open every company. Staff also need their finance permissions.</p>
+                <p className="text-xs text-ink/50">Owners can always open every company. Staff also need their finance permissions.{b.isDefault ? " While nobody is ticked here, every finance user can open these books." : ""}</p>
                 <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto sm:grid-cols-2">
                   {options?.users.map((u) => {
                     const has = b.userIds.includes(u.id);

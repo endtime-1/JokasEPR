@@ -25,7 +25,7 @@ const URL = process.env.FIN_TEST_DATABASE_URL;
 const maybe = URL ? describe : describe.skip;
 
 type Rows = Record<string, unknown>[];
-const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [], maintenanceCost: [], poultryCostRecord: [] };
+const other: Record<string, Rows> = { payment: [], customerPayment: [], procurementPayment: [], supplierPayment: [], supplierInvoice: [], expense: [], invoice: [], user: [], eggSale: [], soyaSalesLink: [], maintenanceCost: [], poultryCostRecord: [], revenue: [] };
 
 maybe("finance v2 approval inbox (real database)", () => {
   let prisma: PrismaClient;
@@ -172,6 +172,17 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect(chicks).toMatchObject({ kind: "EXPENSE", partyName: "Flock chick purchase", amount: 900 });
     expect(items.find((i) => i.source === "MAINTENANCE_COST")).toMatchObject({ partyName: "Maintenance outsourced service", amount: 150 });
     expect(chicks.detail).toMatch(/not already paid/);
+  });
+
+  it("brings in income typed by hand, not the copies sales makes of its own payments", async () => {
+    const c = await build();
+    const common = { companyId: c.companyId, deletedAt: null, branchId: null, revenueDate: new Date("2026-03-06T00:00:00.000Z"), paymentMethod: "CASH", customerName: null };
+    other.revenue.push({ ...common, id: randomUUID(), reference: "REV-HAND", source: "SERVICE_INCOME", description: "Truck hire", invoiceRef: null, amount: "200.00" });
+    other.revenue.push({ ...common, id: randomUUID(), reference: "REV-COPY", source: "PRODUCT_SALES", description: "Sales payment PMT-1", invoiceRef: "INV-1", amount: "500.00" });
+    await inbox.sync(c.companyId);
+    const refs = (await inbox.list(c.companyId, "PENDING")).items.map((i) => i.sourceRef);
+    expect(refs).toContain("REV-HAND");
+    expect(refs).not.toContain("REV-COPY");
   });
 
   it("moves an item to another company, and withdraws one cancelled at its source", async () => {

@@ -23,7 +23,7 @@ export function FinBookSwitcher() {
           return;
         }
         setBooks(r.data);
-        setCurrent(found?.id ?? r.data.find((b) => b.isDefault)?.id ?? "");
+        setCurrent(found?.id ?? r.data.find((b) => b.isDefault)?.id ?? r.data[0]?.id ?? "");
       })
       .catch(() => undefined);
   }, []);

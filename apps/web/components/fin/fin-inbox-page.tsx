@@ -27,7 +27,7 @@ type Item = {
 type Doc = { id: string; number: string | null; balanceDue: string | number; contact?: { name: string } };
 
 const KIND = { CUSTOMER_PAYMENT: "Money received", SUPPLIER_PAYMENT: "Paid a supplier", SUPPLIER_BILL: "Supplier invoice", EXPENSE: "Expense", SALE: "Sale" } as const;
-const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile", EGG_SALE: "Egg sales", SOYA_SALE: "Soya sales", MAINTENANCE_COST: "Maintenance", POULTRY_COST: "Flock costs" };
+const SOURCE: Record<string, string> = { SALES_PAYMENT: "Sales", FINANCE_CUSTOMER_PAYMENT: "Old finance / mobile", PROCUREMENT_PAYMENT: "Procurement", FINANCE_SUPPLIER_PAYMENT: "Old finance", SUPPLIER_INVOICE: "Procurement", OLD_EXPENSE: "Old finance / mobile", EGG_SALE: "Egg sales", SOYA_SALE: "Soya sales", MAINTENANCE_COST: "Maintenance", POULTRY_COST: "Flock costs", OLD_INCOME: "Old finance income" };
 const CHOICES: Record<Item["kind"], { value: string; label: string }[]> = {
   CUSTOMER_PAYMENT: [
     { value: "RECEIPT", label: "Payment from a customer (against an invoice, or kept as credit)" },
