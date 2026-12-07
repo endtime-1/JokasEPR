@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { BookOpen, Calculator, ChartBar, Landmark, ListTree, Lock, Receipt, ShoppingCart, Store, Users } from "lucide-react";
+import { BookOpen, Calculator, ChartBar, Landmark, ListTree, Lock, Receipt, ShoppingCart, Store } from "lucide-react";
 import { FinGuard, FinPlaceholder } from "./fin-common";
 import { FinJournalDetailPage } from "./fin-journal-pages";
 import { FinAccountLedgerPage } from "./fin-report-pages";
@@ -34,7 +34,6 @@ export const SalesPlaceholder = () => <FinPlaceholder title="Sales" permission="
 export const PurchasesPlaceholder = () => <FinPlaceholder title="Purchases" permission="fin.purchases.view" icon={ShoppingCart} description="Supplier bills, purchase orders and supplier payments will live here." />;
 export const BankingPlaceholder = () => <FinPlaceholder title="Banking" permission="fin.banking.view" icon={Landmark} description="Bank and mobile money accounts, transfers and reconciliation will live here." />;
 export const PosPlaceholder = () => <FinPlaceholder title="POS" permission="fin.pos.view" icon={Store} description="Point-of-sale tills, shifts and cash-up will live here." />;
-export const PayrollPlaceholder = () => <FinPlaceholder title="Payroll" permission="fin.payroll.view" icon={Users} description="Pay runs, PAYE and SSNIT will live here, with their rates kept in dated settings tables." />;
 export const ReportsPlaceholder = () => <FinPlaceholder title="Reports" permission="fin.reports.view" icon={ChartBar} description="Profit and loss, balance sheet and cash flow will live here. The trial balance is already available under Accounting." />;
 
 const CARDS = [

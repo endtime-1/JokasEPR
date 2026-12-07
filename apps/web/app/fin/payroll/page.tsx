@@ -1,3 +1,3 @@
-import { PayrollPlaceholder } from "../../../components/fin/fin-route-pages";
+import { FinPayrollPage } from "../../../components/fin/fin-payroll-pages";
 
-export default PayrollPlaceholder;
+export default FinPayrollPage;

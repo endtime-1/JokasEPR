@@ -9310,3 +9310,72 @@ model FinBookUser {
   @@unique([bookId, userId])
   @@map("fin_book_users")
 }
+
+// Finance payroll. Employees stay in HR; these keep the rates used and what each pay run actually paid.
+model FinPayRate {
+  id            String   @id @default(uuid())
+  companyId     String
+  effectiveFrom DateTime @db.Date
+  bands         Json
+  employeePct   Decimal  @db.Decimal(6, 3)
+  employerPct   Decimal  @db.Decimal(6, 3)
+  base          String   @default("BASIC") @db.VarChar(5)
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  @@unique([companyId, effectiveFrom])
+  @@map("fin_pay_rates")
+}
+
+model FinPayRun {
+  id               String   @id @default(uuid())
+  companyId        String
+  period           String   @db.VarChar(7)
+  // Equals period while the run is live, null once voided, so a month can be run again.
+  periodKey        String?  @db.VarChar(7)
+  payDate          DateTime @db.Date
+  status           String   @default("DRAFT") @db.VarChar(10)
+  rateId           String
+  approvals        Int      @default(0)
+  payments         Int      @default(0)
+  journalEntryId   String?  @db.VarChar(36)
+  paymentEntryId   String?  @db.VarChar(36)
+  paymentAccountId String?  @db.VarChar(36)
+  payeEntryId      String?  @db.VarChar(36)
+  ssnitEntryId     String?  @db.VarChar(36)
+  createdById      String?
+  approvedById     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  lines FinPayLine[]
+
+  @@unique([companyId, periodKey])
+  @@index([companyId, period])
+  @@map("fin_pay_runs")
+}
+
+model FinPayLine {
+  id            String    @id @default(uuid())
+  runId         String
+  employeeId    String
+  periodKey     String?   @db.VarChar(7)
+  employeeCode  String    @db.VarChar(30)
+  employeeName  String    @db.VarChar(160)
+  bankName      String?   @db.VarChar(120)
+  bankAccount   String?   @db.VarChar(40)
+  basic         Decimal   @db.Decimal(15, 2)
+  allowances    Decimal   @default(0) @db.Decimal(15, 2)
+  overtime      Decimal   @default(0) @db.Decimal(15, 2)
+  deductions    Decimal   @default(0) @db.Decimal(15, 2)
+  gross         Decimal   @db.Decimal(15, 2)
+  ssnitEmployee Decimal   @db.Decimal(15, 2)
+  ssnitEmployer Decimal   @db.Decimal(15, 2)
+  paye          Decimal   @db.Decimal(15, 2)
+  net           Decimal   @db.Decimal(15, 2)
+  run           FinPayRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, employeeId])
+  @@unique([employeeId, periodKey])
+  @@map("fin_pay_lines")
+}

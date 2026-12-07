@@ -135,6 +135,16 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - A year with no revenue or expenses cannot be closed; a year that has not finished cannot be closed; a year already closed cannot be closed twice.
 - **Numbering fix.** Journal and document numbers restart each year. A document dated in an earlier year than the counter has reached (for example the last journal of December, posted in January) now continues that year's own numbers from what was actually issued, instead of restarting at 1 and colliding. The current year's counter is left alone.
 
+## Payroll (`/fin/payroll`)
+
+- Per company. Employees and basic salaries are read from HR (branches decide the company; staff with no branch go to the default books) and never changed there.
+- **Rates** (yearly PAYE bands, employee and employer SSNIT %, charged on basic or gross) are dated, entered by someone with `fin.payroll.approve`, and never overwritten. The screen starts from HR's 2024 figures, which are NOT confirmed current.
+- **Pay run:** DRAFT (edit basic, allowances, overtime, deductions; leave people out; last month's allowances and deductions carry over), then APPROVED by a different person (posts Dr salaries, Dr employer SSNIT 6220, Cr PAYE payable, Cr SSNIT payable, Cr 1220 for deductions, Cr salaries payable), then PAID from a bank, cash or MoMo account. PAYE and SSNIT are recorded as sent separately. Void reverses everything and frees the month.
+- One run per company per month, and one person is paid once per month across companies (database rule). Months before the go-live date are refused.
+- Bank file (CSV) and printable payslips. Not included: overtime from attendance, tier 2/3 split reporting, loan balances, emailing payslips.
+- HR's own payroll still posts to the OLD finance ledger; do not run the same month in both.
+- Database: `fin_pay_rates`, `fin_pay_runs`, `fin_pay_lines` (migration `20261210000000_fin_payroll`).
+
 ## Separate books per company (`Settings > Companies`)
 
 - One login, several sets of books. Each has its own chart, bank accounts, numbering, reports, year-end, setup checklist and Paystack key. A switcher at the top of the finance menu chooses which is open (per browser tab).
