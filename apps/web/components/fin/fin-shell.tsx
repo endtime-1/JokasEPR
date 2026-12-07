@@ -96,6 +96,7 @@ const NAV: NavItem[] = [
     ]
   },
   { href: "/fin/payroll", label: "Payroll", icon: Users, permission: "fin.payroll.view" },
+  { href: "/fin/live", label: "Live: Debtors & Creditors", icon: Inbox, permission: "fin.reports.view" },
   { href: "/fin/inbox", label: "Approval Inbox", icon: Inbox, permission: "fin.accounting.view" },
   {
     href: "/fin/accounting",
@@ -122,6 +123,8 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/balance-sheet", label: "Balance Sheet" },
       { href: "/fin/reports/cash-flow", label: "Cash Flow" },
       { href: "/fin/reports/aged-receivables", label: "Aged Receivables" },
+      { href: "/fin/reports/product-profit", label: "Product Profit" },
+      { href: "/fin/reports/flock-costs", label: "Flock Costs" },
       { href: "/fin/reports/tax", label: "VAT and Levies" },
       { href: "/fin/reports/general-ledger", label: "General Ledger" }
     ]

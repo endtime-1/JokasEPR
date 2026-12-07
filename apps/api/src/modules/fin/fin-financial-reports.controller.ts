@@ -6,12 +6,16 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { ReportAsOfDto, ReportRangeDto } from "./dto/fin.dto";
 import { FinFinancialReportsService } from "./fin-financial-reports.service";
+import { FinProfitabilityService } from "./fin-profitability.service";
 
 /** Finance v2 statements: profit and loss, balance sheet, cash flow, aged receivables, tax, general ledger, dashboard. Read-only. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller("fin/reports")
 export class FinFinancialReportsController {
-  constructor(private readonly reports: FinFinancialReportsService) {}
+  constructor(
+    private readonly reports: FinFinancialReportsService,
+    private readonly profitability: FinProfitabilityService
+  ) {}
 
   @Get("profit-loss")
   @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
@@ -47,6 +51,18 @@ export class FinFinancialReportsController {
   @RequirePermissions(PERMISSIONS.FIN_REPORTS_EXPORT)
   async generalLedger(@CurrentUser() u: AuthenticatedUser, @Query() q: ReportRangeDto) {
     return { data: await this.reports.generalLedger(u.companyId, q) };
+  }
+
+  @Get("product-profitability")
+  @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
+  async productProfitability(@CurrentUser() u: AuthenticatedUser, @Query() q: ReportRangeDto) {
+    return { data: await this.profitability.products(u.companyId, q) };
+  }
+
+  @Get("flock-costs")
+  @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
+  async flockCosts(@CurrentUser() u: AuthenticatedUser, @Query("includeClosed") includeClosed?: string) {
+    return { data: await this.profitability.flocks(u.companyId, { includeClosed: includeClosed === "true" }) };
   }
 
   @Get("dashboard")

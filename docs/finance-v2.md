@@ -153,6 +153,11 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Live view and profitability
+
+- **Live: Debtors & Creditors** (`/fin/live`): customers, suppliers, who owes us (open main-system sales invoices) and whom we owe (supplier invoices with a balance), per company by branch. Read straight from the main system; nothing is posted, so nothing has to be cleared at go-live. **Bring into Contacts** copies customers and suppliers into the finance contact list (safe to repeat).
+- **Product profit** and **Flock costs** (Reports): management views from sales orders, production costs and flock records (feed in 50 kg bags; feed never counted twice), not the ledger.
+
 ## Retiring the old finance (in progress)
 
 - QuickBooks is switched off (the module is not loaded, so no endpoints or jobs; its tables and records are kept). The mobile app is suspended and gets no further finance work.
