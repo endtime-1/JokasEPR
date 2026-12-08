@@ -15,7 +15,8 @@ const SHORTCUTS = [
   ["/fin/banking/other-income", "Other income"],
   ["/fin/banking", "Bank, cash and MoMo"],
   ["/fin/banking/transfers", "Transfers"],
-  ["/fin/accounting/journals", "Journals"]
+  ["/fin/accounting/journals", "Journals"],
+  ["/fin/accounting/assets", "Fixed assets"]
 ] as const;
 
 const control = "app-control w-full";

@@ -107,6 +107,7 @@ const NAV: NavItem[] = [
     children: [
       { href: "/fin/accounting/chart-of-accounts", label: "Chart of Accounts" },
       { href: "/fin/accounting/journals", label: "Journals" },
+      { href: "/fin/accounting/assets", label: "Fixed Assets" },
       { href: "/fin/accounting/trial-balance", label: "Trial Balance" },
       { href: "/fin/accounting/opening", label: "Opening Balances" },
       { href: "/fin/accounting/periods", label: "Periods" },

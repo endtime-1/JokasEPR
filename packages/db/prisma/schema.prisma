@@ -9407,3 +9407,47 @@ model FinInboxItem {
   @@index([companyId, status, eventDate])
   @@map("fin_inbox_items")
 }
+
+// Fixed asset register, and the depreciation charged on each asset month by month.
+model FinAsset {
+  id                  String    @id @default(uuid())
+  companyId           String
+  code                String    @db.VarChar(40)
+  name                String    @db.VarChar(160)
+  accountId           String    @db.VarChar(36)
+  purchaseDate        DateTime  @db.Date
+  cost                Decimal   @db.Decimal(15, 2)
+  salvage             Decimal   @default(0) @db.Decimal(15, 2)
+  lifeMonths          Int
+  openingDepreciation Decimal   @default(0) @db.Decimal(15, 2)
+  startPeriod         String    @db.VarChar(7)
+  status              String    @default("ACTIVE") @db.VarChar(10)
+  acquisitionEntryId  String?   @db.VarChar(36)
+  disposalDate        DateTime? @db.Date
+  disposalProceeds    Decimal?  @db.Decimal(15, 2)
+  disposalEntryId     String?   @db.VarChar(36)
+  disposals           Int       @default(0)
+  notes               String?   @db.VarChar(500)
+  createdById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  depreciations FinAssetDepreciation[]
+
+  @@unique([companyId, code])
+  @@map("fin_assets")
+}
+
+model FinAssetDepreciation {
+  id             String   @id @default(uuid())
+  companyId      String
+  assetId        String
+  period         String   @db.VarChar(7)
+  amount         Decimal  @db.Decimal(15, 2)
+  journalEntryId String   @db.VarChar(36)
+  asset          FinAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([assetId, period])
+  @@index([companyId, period])
+  @@map("fin_asset_depreciations")
+}

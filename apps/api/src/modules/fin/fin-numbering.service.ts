@@ -21,7 +21,8 @@ export const FIN_DOC_TYPES: Record<string, { label: string; prefix: string; incl
   CUSTOMER: { label: "Customer code", prefix: "CUS", includeYear: false, resetYearly: false },
   SUPPLIER: { label: "Supplier code", prefix: "SUP", includeYear: false, resetYearly: false },
   DEPOSIT: { label: "Customer deposit", prefix: "DEP" },
-  TRANSFER: { label: "Transfer between accounts", prefix: "TRF" }
+  TRANSFER: { label: "Transfer between accounts", prefix: "TRF" },
+  ASSET: { label: "Fixed asset code", prefix: "FA", includeYear: false, resetYearly: false }
 };
 
 /**

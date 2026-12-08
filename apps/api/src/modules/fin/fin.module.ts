@@ -63,6 +63,8 @@ import { FinProfitabilityService } from "./fin-profitability.service";
 import { FinLiveController } from "./fin-live.controller";
 import { FinLiveService } from "./fin-live.service";
 import { FinInboxScheduler } from "./fin-inbox.scheduler";
+import { FinAssetsController } from "./fin-assets.controller";
+import { FinAssetsService } from "./fin-assets.service";
 import { FinSetupService } from "./fin-setup.service";
 import { FinYearEndController } from "./fin-year-end.controller";
 import { FinYearEndService } from "./fin-year-end.service";
@@ -77,9 +79,9 @@ import { FinTaxService } from "./fin-tax.service";
  */
 @Module({
   imports: [NotificationsModule],
-  controllers: [FinLiveController, FinOtherIncomeController, FinInboxController, FinPayrollController, FinBooksController, FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
+  controllers: [FinAssetsController, FinLiveController, FinOtherIncomeController, FinInboxController, FinPayrollController, FinBooksController, FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinPurchasesController],
   providers: [
-    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinInboxScheduler, FinLiveService, FinProfitabilityService, FinOtherIncomeService, FinInboxService, FinPayrollService, FinBooksService, { provide: APP_INTERCEPTOR, useClass: FinBookInterceptor }, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
+    FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinAssetsService, FinInboxScheduler, FinLiveService, FinProfitabilityService, FinOtherIncomeService, FinInboxService, FinPayrollService, FinBooksService, { provide: APP_INTERCEPTOR, useClass: FinBookInterceptor }, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,

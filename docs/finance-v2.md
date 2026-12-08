@@ -157,6 +157,14 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Fixed assets (`Accounting > Fixed Assets`)
+
+- Register of buildings, machines, vehicles and equipment (codes FA-0001). An asset either posts its purchase now (`Dr asset, Cr money account`) or is marked already in the books (opening balance, bill or journal), with any depreciation already charged.
+- **Straight-line** depreciation, one entry per month (`Dr depreciation, Cr accumulated depreciation`), previewed first; earlier months must be charged first; only the latest month can be undone; one charge per asset per month (database rule).
+- **Sell or scrap** removes cost and depreciation, records the money and posts the gain (other income) or loss (general expenses); can be undone.
+- Not included: reducing-balance method, revaluation. Rates and lives are for the accountant to decide.
+- Database: `fin_assets`, `fin_asset_depreciations` (migration `20261212000000_fin_assets`).
+
 ## Working inside an account
 
 - **Chart of Accounts** shows every account's balance; click one to open it: balance, every transaction with a running balance, date filter, CSV and print.

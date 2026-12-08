@@ -148,7 +148,7 @@ export class FinAccountsService {
       }
       // Numbering rows exist from day one, so the first postings never have to create them.
       for (const [docType, def] of Object.entries(FIN_DOC_TYPES)) {
-        await tx.finNumberSequence.upsert({ where: { companyId_docType: { companyId, docType } }, update: {}, create: { companyId, docType, prefix: def.prefix } });
+        await tx.finNumberSequence.upsert({ where: { companyId_docType: { companyId, docType } }, update: {}, create: { companyId, docType, prefix: def.prefix, includeYear: def.includeYear ?? true, resetYearly: def.resetYearly ?? true } });
       }
       await this.audit.write(
         { companyId, userId, area: "accounting", action: "APPLY_TEMPLATE", entityType: "FinAccount", summary: `Applied the ${chosen.label} chart of accounts (${chosen.accounts.length} accounts)`, ...meta },
