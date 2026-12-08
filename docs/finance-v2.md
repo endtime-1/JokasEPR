@@ -157,6 +157,11 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Working inside an account
+
+- **Chart of Accounts** shows every account's balance; click one to open it: balance, every transaction with a running balance, date filter, CSV and print.
+- From a cash, bank or MoMo account: **Spend**, **Receive**, **Transfer** (a money account not yet set up, such as Petty Cash, has a one-time "Start using this account"). From an expense account: **Record expense**. From an income account: **Record income**. All use the normal expense, other-income and transfer rules (approval limit, reversal only).
+
 ## Navigation
 
 - Section pages are tabs under the header; **Go to page** (Ctrl+K) jumps anywhere; phones have a bottom bar (Home, Inbox, Debtors, Reports, Menu); one menu section is open at a time and each page opens at the top.

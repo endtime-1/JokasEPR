@@ -6,7 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { BookOpen, Calculator, ChartBar, Landmark, ListTree, Lock, Receipt, ShoppingCart, Store } from "lucide-react";
 import { FinGuard, FinPlaceholder } from "./fin-common";
 import { FinJournalDetailPage } from "./fin-journal-pages";
-import { FinAccountLedgerPage } from "./fin-report-pages";
+import { FinAccountPage } from "./fin-account-page";
 import { useFinHeader } from "./fin-shell";
 
 // Thin wrappers so the app/ route files stay one line each.
@@ -27,7 +27,7 @@ export function AccountLedgerRoute() {
 
 function LedgerWithQuery({ accountId }: { accountId: string }) {
   const sp = useSearchParams();
-  return <FinAccountLedgerPage accountId={accountId} initialFrom={sp.get("from") ?? undefined} initialTo={sp.get("to") ?? undefined} />;
+  return <FinAccountPage accountId={accountId} initialFrom={sp.get("from") ?? undefined} initialTo={sp.get("to") ?? undefined} />;
 }
 
 export const SalesPlaceholder = () => <FinPlaceholder title="Sales" permission="fin.sales.view" icon={Receipt} description="Invoices, quotes, credit notes and customer receipts will live here. They will post to the ledger through the same single posting service." />;

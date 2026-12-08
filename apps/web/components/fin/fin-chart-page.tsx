@@ -5,9 +5,18 @@ import Link from "next/link";
 import { ListTree, Pencil, Plus, Search, Wand2 } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, ConfirmModal, EmptyState, Modal, Spinner } from "../ui";
-import { ACCOUNT_TYPES, AccountType, FinAccount, FinRole, TYPE_LABEL, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
+import { ACCOUNT_TYPES, AccountType, FinAccount, FinRole, TYPE_LABEL, amount, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
+
+const SHORTCUTS = [
+  ["/fin/banking/petty-cash", "Petty cash"],
+  ["/fin/purchases/expenses", "Expenses"],
+  ["/fin/banking/other-income", "Other income"],
+  ["/fin/banking", "Bank, cash and MoMo"],
+  ["/fin/banking/transfers", "Transfers"],
+  ["/fin/accounting/journals", "Journals"]
+] as const;
 
 const control = "app-control w-full";
 
@@ -52,6 +61,13 @@ export function FinChartOfAccountsPage() {
   const [confirmTemplate, setConfirmTemplate] = useState(false);
   const [template, setTemplate] = useState<keyof typeof TEMPLATE_LABELS>("poultry_feed");
   const [busy, setBusy] = useState(false);
+
+  const [balances, setBalances] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    finGet<{ rows: { accountId: string; closingDebit: number; closingCredit: number }[] }>("/accounting/reports/trial-balance")
+      .then((r) => setBalances(new Map(r.data.rows.map((x) => [x.accountId, x.closingDebit - x.closingCredit]))))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(() => {
     Promise.all([finGet<FinAccount[]>("/accounting/accounts"), finGet<FinRole[]>("/accounting/roles")])
@@ -118,6 +134,10 @@ export function FinChartOfAccountsPage() {
                 These ledger roles have no account yet, so automatic postings that need them will be refused: {unassigned.map((r) => r.label).join(", ")}. Open an account and choose its role.
               </div>
             )}
+            <nav aria-label="Everyday accounting" className="flex flex-wrap gap-2">
+              {SHORTCUTS.map(([href, label]) => <Link key={href} href={href} className="app-button-secondary">{label}</Link>)}
+            </nav>
+            <p className="text-sm text-ink/60">Click any account to see its balance and transactions, and to record entries from inside it.</p>
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/40" aria-hidden />
@@ -139,13 +159,15 @@ export function FinChartOfAccountsPage() {
                       <li key={a.id} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${a.isActive ? "" : "opacity-50"}`}>
                         <span className="w-16 shrink-0 font-mono text-xs text-ink/50">{a.code}</span>
                         <span className={`min-w-0 flex-1 text-sm ${a.isPostable ? "text-ink" : "font-bold text-ink"}`} style={{ paddingLeft: depthOf(a, byId) * 16 }}>
-                          {a.name}
+                          {a.isPostable ? <Link href={`/fin/accounting/ledger/${a.id}`} className="font-medium hover:text-brand hover:underline">{a.name}</Link> : a.name}
                         </span>
                         {a.systemRole && <Badge variant="info">{roles.find((r) => r.role === a.systemRole)?.label ?? a.systemRole}</Badge>}
                         {!a.isPostable && <Badge variant="neutral">Heading</Badge>}
                         {!a.isActive && <Badge variant="neutral">Inactive</Badge>}
-                        {a.isPostable && a.isActive && (
-                          <Link href={`/fin/accounting/ledger/${a.id}`} className="text-xs font-semibold text-brand hover:underline">Ledger</Link>
+                        {a.isPostable && (
+                          <Link href={`/fin/accounting/ledger/${a.id}`} className="w-28 shrink-0 text-right text-sm font-semibold tabular-nums text-ink hover:text-brand" aria-label={`Open ${a.name}`}>
+                            {amount((balances.get(a.id) ?? 0) * (a.type === "ASSET" || a.type === "EXPENSE" ? 1 : -1))}
+                          </Link>
                         )}
                         {canEdit && (
                           <button className="rounded-md p-1.5 text-ink/50 hover:bg-field hover:text-ink" onClick={() => setEditing(a)} aria-label={`Edit ${a.name}`}>
