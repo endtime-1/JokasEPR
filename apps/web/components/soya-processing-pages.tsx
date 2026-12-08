@@ -385,15 +385,12 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setSubmitError("");
     // Beans come from the chosen intake's own product when there is one;
     // oil/cake are picked on the form (pre-filled with the best catalog match).
     const chosenIntakeId = form.intakeId || defaultIntake?.id || "";
     const chosen = options.intakes.find((item) => item.id === chosenIntakeId);
-    if (chosen && chosen.remainingKg != null && Number(form.beansUsedKg) > Number(chosen.remainingKg) + 0.0001) {
-      setSubmitError(`Delivery ${chosen.receiptNumber} has only ${number(chosen.remainingKg)} kg left. Record ${number(chosen.remainingKg)} kg as this run, and the rest as a separate run from the next delivery, so each delivery's oil and cake stay separate.`);
-      return;
-    }
     const intakeProductId = chosen?.productId;
     const beanProductId = intakeProductId || soyaProducts(options, "BEANS")[0]?.id || "";
     const oilProductId = form.oilProductId || oilCandidates[0]?.id || "";
@@ -403,11 +400,16 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
       setSubmitError(`No ${missing.join(", ")} product found — pick it above, or add it in Settings → Catalog first.`);
       return;
     }
+    // soya-web-fix: one save at a time, and the same key if it has to be retried.
+    if (formElement.dataset.busy) return;
+    formElement.dataset.busy = "1";
+    formElement.dataset.key = formElement.dataset.key || `soya-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     try {
       await apiFetch("/soya-processing/batches", {
         method: "POST",
         body: JSON.stringify({
           ...form,
+          idempotencyKey: formElement.dataset.key,
           productionSiteId: form.productionSiteId || options.productionSites[0]?.id,
           rawWarehouseId,
           oilWarehouseId,
@@ -422,9 +424,12 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           wasteKg: Number(form.wasteKg || 0)
         })
       });
+      delete formElement.dataset.key;
       await load();
     } catch (err: any) {
       setSubmitError(err?.message ?? "Failed to save batch.");
+    } finally {
+      delete formElement.dataset.busy;
     }
   }
 
@@ -439,7 +444,7 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           <SelectField label="Raw warehouse" value={rawWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, rawWarehouseId: value })} />
           <SelectField label="Oil warehouse" value={oilWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, oilWarehouseId: value })} />
           <SelectField label="Cake warehouse" value={cakeWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, cakeWarehouseId: value })} />
-          <SelectField label="Bean delivery (this run uses only this delivery)" value={form.intakeId || defaultIntake?.id || ""} options={deliveryChoices.map((item) => ({ ...item, name: `${item.receiptNumber} · ${item.supplierName}${item.remainingKg !== null && item.remainingKg !== undefined ? ` · ${number(item.remainingKg)} kg left` : ""}` }))} onChange={(value) => setForm({ ...form, intakeId: value })} />
+          <SelectField label="Bean delivery (used first; others follow, oldest first)" value={form.intakeId || defaultIntake?.id || ""} options={deliveryChoices.map((item) => ({ ...item, name: `${item.receiptNumber} · ${item.supplierName}${item.remainingKg !== null && item.remainingKg !== undefined ? ` · ${number(item.remainingKg)} kg left` : ""}` }))} onChange={(value) => setForm({ ...form, intakeId: value })} />
           <SelectField label="Oil product" value={form.oilProductId || oilCandidates[0]?.id || ""} options={oilCandidates} onChange={(value) => setForm({ ...form, oilProductId: value })} />
           <SelectField label="Cake product" value={form.cakeProductId || cakeCandidates[0]?.id || ""} options={cakeCandidates} onChange={(value) => setForm({ ...form, cakeProductId: value })} />
           {[
@@ -965,7 +970,7 @@ export function SoyaSalesPage({ create = false }: { create?: boolean }) {
   const [loading, setLoading] = useState(!hasCached("/soya-processing/sales"));
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ productionBatchId: "", warehouseId: "", productId: "", outputType: "CAKE", customerName: "", quantity: "", unitPrice: "" });
-  const outputProducts = useMemo(() => [...soyaProducts(options, "OIL"), ...soyaProducts(options, "CAKE")], [options]);
+  const outputProducts = useMemo(() => soyaProducts(options, form.outputType === "OIL" ? "OIL" : "CAKE"), [options, form.outputType]);
   const [editRow, setEditRow] = useState<Record<string, unknown> | null>(null);
   const [editForm, setEditForm] = useState({ customerName: "", saleDate: "" });
   const [editError, setEditError] = useState("");
@@ -1051,7 +1056,7 @@ export function SoyaSalesPage({ create = false }: { create?: boolean }) {
           <SelectField label="Batch" value={form.productionBatchId || options.batches[0]?.id || ""} options={options.batches.map((batch) => ({ ...batch, name: batch.batchNumber }))} onChange={(value) => setForm({ ...form, productionBatchId: value })} />
           <SelectField label="Warehouse" value={form.warehouseId || options.warehouses[0]?.id || ""} options={options.warehouses} onChange={(value) => setForm({ ...form, warehouseId: value })} />
           <SelectField label="Product" value={form.productId || outputProducts[0]?.id || ""} options={outputProducts} onChange={(value) => setForm({ ...form, productId: value })} />
-          <FormField label="Output type"><select className={inputClass} value={form.outputType} onChange={(event) => setForm({ ...form, outputType: event.target.value })}><option>CAKE</option><option>OIL</option></select></FormField>
+          <FormField label="Output type"><select className={inputClass} value={form.outputType} onChange={(event) => setForm({ ...form, outputType: event.target.value, productId: "" })}><option>CAKE</option><option>OIL</option></select></FormField>
           <FormField label="Customer"><input className={inputClass} value={form.customerName} onChange={(event) => setForm({ ...form, customerName: event.target.value })} required /></FormField>
           <FormField label="Quantity"><input className={inputClass} type="number" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required /></FormField>
           <FormField label="Unit price"><input className={inputClass} type="number" value={form.unitPrice} onChange={(event) => setForm({ ...form, unitPrice: event.target.value })} required /></FormField>

@@ -50,3 +50,26 @@ describe("soya beans are used as one pool, oldest first", () => {
     await expect(run(lots, 10, "HELD")).rejects.toThrow(/Delivery HELD is on hold/);
   });
 });
+
+describe("putting stock back after a delete", () => {
+  it("refills the most recently drawn lot first and never beyond what it received", async () => {
+    const lots = [
+      { id: "new", quantityReceived: 100, quantityRemaining: 70, status: "AVAILABLE" },
+      { id: "old", quantityReceived: 50, quantityRemaining: 0, status: "CONSUMED" }
+    ];
+    const tx = {
+      stockBatch: {
+        findMany: async () => lots,
+        updateMany: async ({ where, data }: { where: { id: string }; data: { quantityRemaining: { increment: number }; status?: string } }) => {
+          const l = lots.find((x) => x.id === where.id)!;
+          l.quantityRemaining += data.quantityRemaining.increment;
+          if (data.status) l.status = data.status;
+          return { count: 1 };
+        }
+      }
+    };
+    const service = new SoyaProcessingService(...([{}, {}] as unknown as ConstructorParameters<typeof SoyaProcessingService>));
+    await (service as unknown as { returnToLots: (...a: unknown[]) => Promise<void> }).returnToLots(tx, "c", "w", "p", 45);
+    expect(lots.map((l) => [l.quantityRemaining, l.status])).toEqual([[100, "AVAILABLE"], [15, "AVAILABLE"]]);
+  });
+});

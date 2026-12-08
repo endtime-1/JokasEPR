@@ -75,7 +75,7 @@ export class SoyaProcessingService {
 
   async dashboard(user: AuthenticatedUser) {
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers] = await Promise.all([
+    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers, processed] = await Promise.all([
       this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, {}), select: { quantityKg: true, totalCost: true } }),
       this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, {}), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
       this.prisma.soyaOilOutput.findMany({ where: this.outputWhere(user, {}), select: { quantityLitres: true, unitCost: true } }),
@@ -104,13 +104,15 @@ export class SoyaProcessingService {
         },
         orderBy: { transferDate: "desc" },
         take: 5
-      })
+      }),
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, {}), select: { beansUsedKg: true } })
     ]);
     const totalCost = costs.reduce((sum, cost) => sum + this.totalCost(cost), 0);
     const expectedSalesValue = costs.reduce((sum, cost) => sum + Number(cost.expectedOilSalesValue) + Number(cost.expectedCakeSalesValue), 0);
     const beansKg = this.sum(intakes, "quantityKg");
     const oilLitres = this.sum(oilOutputs, "quantityLitres");
     const cakeKg = this.sum(cakeOutputs, "quantityKg");
+    const processedKg = this.sum(processed ?? [], "beansUsedKg");
     return {
       data: {
         beansReceivedKg: beansKg,
@@ -124,8 +126,8 @@ export class SoyaProcessingService {
         pendingQualityChecks: pendingQc,
         externalSalesValue: this.sum(sales, "totalAmount"),
         profitabilityMargin: this.margin(expectedSalesValue, totalCost),
-        oilYieldPct: beansKg > 0 ? Math.round((oilLitres / beansKg) * 1000) / 10 : 0,
-        cakeYieldPct: beansKg > 0 ? Math.round((cakeKg / beansKg) * 1000) / 10 : 0,
+        oilYieldPct: processedKg > 0 ? Math.round((oilLitres / processedKg) * 1000) / 10 : 0,
+        cakeYieldPct: processedKg > 0 ? Math.round((cakeKg / processedKg) * 1000) / 10 : 0,
         recentBatches: batches.map((batch) => ({ ...batch, metrics: this.batchMetrics(batch) })),
         recentIntakes,
         trends: {
@@ -457,6 +459,10 @@ export class SoyaProcessingService {
     if (!intake) throw new NotFoundException("Soya bean intake was not found.");
     this.assertProductionSiteAccess(user, intake.productionSiteId);
     this.assertWarehouseAccess(user, intake.warehouseId);
+    const newReceipt = dto.receiptNumber?.toUpperCase();
+    if (newReceipt && newReceipt !== intake.receiptNumber.toUpperCase()) {
+      await this.prisma.stockBatch.updateMany({ where: { companyId: user.companyId, productId: intake.productId, batchNumber: intake.receiptNumber.toUpperCase(), deletedAt: null }, data: { batchNumber: newReceipt } });
+    }
     const data = await this.prisma.soyaBeanIntake.update({
       where: { id },
       data: {
@@ -485,6 +491,10 @@ export class SoyaProcessingService {
     // the previous (opposite) order. Retry still covers whatever risk
     // remains from other transient DB errors.
     await withDbRetry(() => this.prisma.$transaction(async (tx) => {
+      const lots = (await tx.stockBatch.findMany({ where: { companyId: user.companyId, productId: intake.productId, batchNumber: intake.receiptNumber.toUpperCase(), deletedAt: null } })) ?? [];
+      if (lots.some((l) => Number(l.quantityRemaining) + 0.0001 < Number(l.quantityReceived))) {
+        throw new BadRequestException("Cannot delete this intake: some of its beans have already been used (processed, moved or sold). Delete those records first.");
+      }
       const inventory = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: intake.warehouseId, productId: intake.productId, deletedAt: null } });
       if (inventory) {
         // Best-effort retirement of the StockBatch lot this intake created
@@ -887,6 +897,7 @@ export class SoyaProcessingService {
       if (source) {
         await tx.inventoryItem.update({ where: { id: source.id }, data: { quantityOnHand: { increment: quantity }, updatedById: user.id } });
       }
+      await this.returnToLots(tx, user.companyId, transfer.fromWarehouseId, transfer.productId, quantity);
 
       // Retire this record's own movements instead of posting reversals —
       // see deleteIntake.
@@ -974,6 +985,7 @@ export class SoyaProcessingService {
       if (inventory) {
         await tx.inventoryItem.update({ where: { id: inventory.id }, data: { quantityOnHand: { increment: quantity }, updatedById: user.id } });
       }
+      await this.returnToLots(tx, user.companyId, sale.warehouseId, sale.productId, quantity);
       // Retire this record's own movements instead of posting reversals —
       // see deleteIntake.
       await tx.stockMovement.updateMany({ where: { companyId: user.companyId, referenceType: "SoyaSalesLink", referenceId: id, deletedAt: null }, data: { deletedAt: new Date() } });
@@ -1145,6 +1157,20 @@ export class SoyaProcessingService {
       }
     }
     return { costTotal, costedQty, lots: used };
+  }
+
+  /** Puts stock back on the lots it was taken from: the most recently drawn-down first, never above what each received. */
+  private async returnToLots(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number) {
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    let left = exact(quantity);
+    const lots = (await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, deletedAt: null }, orderBy: { createdAt: "desc" } })) ?? [];
+    for (const lot of lots) {
+      if (left <= 0) break;
+      const back = exact(Math.min(left, Number(lot.quantityReceived) - Number(lot.quantityRemaining)));
+      if (!(back > 0)) continue;
+      await tx.stockBatch.updateMany({ where: { id: lot.id }, data: { quantityRemaining: { increment: back }, ...(lot.status === "CONSUMED" ? { status: "AVAILABLE" as const } : {}) } });
+      left = exact(left - back);
+    }
   }
 
   private async consumeStockBatchesFifo(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number) {
