@@ -157,6 +157,12 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Combined report (`Reports > Combined`)
+
+- Each company the reader may open, side by side, added up for the mother company: profit and loss lines, cash, assets, liabilities, equity.
+- Dealings between the companies are taken out (their sales and purchases, and what one owes the other). A contact counts as "the other company" when it shares a distinctive word of that company's name; the list is shown and each can be unticked. If the two sides do not agree, the difference is shown.
+- Management view, not statutory consolidation.
+
 ## Fixed assets (`Accounting > Fixed Assets`)
 
 - Register of buildings, machines, vehicles and equipment (codes FA-0001). An asset either posts its purchase now (`Dr asset, Cr money account`) or is marked already in the books (opening balance, bill or journal), with any depreciation already charged.

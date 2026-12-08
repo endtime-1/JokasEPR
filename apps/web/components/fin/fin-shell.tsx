@@ -125,6 +125,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/balance-sheet", label: "Balance Sheet" },
       { href: "/fin/reports/cash-flow", label: "Cash Flow" },
       { href: "/fin/reports/aged-receivables", label: "Aged Receivables" },
+      { href: "/fin/reports/combined", label: "Combined (Group)" },
       { href: "/fin/reports/product-profit", label: "Product Profit" },
       { href: "/fin/reports/flock-costs", label: "Flock Costs" },
       { href: "/fin/reports/tax", label: "VAT and Levies" },

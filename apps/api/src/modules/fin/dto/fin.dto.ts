@@ -274,3 +274,10 @@ export class UpdateBookDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) branchIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) userIds?: string[];
 }
+
+export class GroupReportDto {
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  /** Contact ids the reader says are outsiders, comma separated. */
+  @IsOptional() @IsString() @MaxLength(4000) keep?: string;
+}
