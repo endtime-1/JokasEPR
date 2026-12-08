@@ -60,6 +60,12 @@ const CHOICES: Record<Item["kind"], { value: string; label: string }[]> = {
 };
 const FILTERS = [["PENDING", "Waiting"], ["ACCEPTED", "Accepted"], ["REJECTED", "Rejected"], ["LINKED", "Already recorded"], ["CANCELLED", "Cancelled"], ["ATTENTION", "Needs attention"]] as const;
 
+type BulkKind = "sales" | "payments" | "cash";
+const BULK_LABEL: Record<BulkKind, string> = { sales: "sales", payments: "customer payments", cash: "egg and soya sales" };
+const bulkKind = (i: Item): BulkKind | null =>
+  i.status !== "PENDING" ? null : i.source === "SALES_INVOICE" ? "sales" : i.kind === "CUSTOMER_PAYMENT" ? "payments" : i.source === "EGG_SALE" || i.source === "SOYA_SALE" ? "cash" : null;
+const ORDER: BulkKind[] = ["sales", "payments", "cash"];
+
 export function FinInboxPage() {
   useFinHeader("Approval inbox", "Money recorded elsewhere in the system, waiting for the accountant");
   const canDecide = useFinPermission("fin.accounting.post");
@@ -107,21 +113,41 @@ export function FinInboxPage() {
     void check();
   }, [check]);
 
-  const waitingSales = filter === "PENDING" ? (items ?? []).filter((i) => i.source === "SALES_INVOICE") : [];
+  const [moneyId, setMoneyId] = useState("");
+  const [moneyAccounts, setMoneyAccounts] = useState<{ id: string; name: string; isActive: boolean }[]>([]);
+  const [incomeAccounts, setIncomeAccounts] = useState<FinAccount[]>([]);
+  useEffect(() => {
+    finGet<{ id: string; name: string; isActive: boolean }[]>("/banking/accounts").then((r) => setMoneyAccounts(r.data.filter((a) => a.isActive))).catch(() => undefined);
+    finGet<FinAccount[]>("/accounting/accounts").then((r) => setIncomeAccounts(r.data)).catch(() => undefined);
+  }, []);
 
-  /** Each sale is posted on its own: one that fails shows why on its own row, and the others still go through. */
-  async function postSales(list: Item[]) {
+  const waiting = filter === "PENDING" ? (items ?? []).filter((i) => bulkKind(i)) : [];
+  const chosen = waiting.filter((i) => picked.has(i.id));
+  const needsMoney = chosen.some((i) => bulkKind(i) !== "sales");
+
+  /** Each item is posted on its own: one that fails shows why on its own row, and the others still go through. */
+  async function postMany(list: Item[]) {
     setError("");
     const ok: { text: string; href: string; label: string }[] = [];
     const failed: Record<string, string> = {};
-    for (const [n, s] of list.entries()) {
-      setPosting(`Posting ${n + 1} of ${list.length}...`);
+    // Sales first, so their payments find them.
+    const ordered = [...list].sort((a, b) => ORDER.indexOf(bulkKind(a)!) - ORDER.indexOf(bulkKind(b)!));
+    for (const [n, i] of ordered.entries()) {
+      setPosting(`Posting ${n + 1} of ${ordered.length}...`);
+      const kind = bulkKind(i);
+      const code = i.source === "EGG_SALE" ? "4100" : "4200";
+      const body =
+        kind === "sales"
+          ? { action: "INVOICE" }
+          : kind === "payments"
+            ? { action: "RECEIPT", paymentAccountId: moneyId, requireInvoice: true }
+            : { action: "INCOME", paymentAccountId: moneyId, accountId: incomeAccounts.find((a) => a.code === code && a.isActive)?.id };
       try {
-        const r = await finSend<{ type: string; id: string }>("POST", `/inbox/${s.id}/accept`, { action: "INVOICE" });
+        const r = await finSend<{ type: string; id: string }>("POST", `/inbox/${i.id}/accept`, body);
         const link = recordLink(r.data.type, r.data.id);
-        if (link) ok.push({ text: `${s.partyName}, ${amount(s.amount)} posted.`, ...link });
+        if (link) ok.push({ text: `${i.partyName}, ${amount(i.amount)} posted.`, ...link });
       } catch (e) {
-        failed[s.id] = errMsg(e);
+        failed[i.id] = errMsg(e);
       }
     }
     setRowError(failed);
@@ -129,7 +155,7 @@ export function FinInboxPage() {
     setPicked(new Set());
     setPosting("");
     const bad = Object.keys(failed).length;
-    if (bad) setError(`${bad} could not be posted. The reason is shown on each one below.`);
+    if (bad) setError(`${ok.length} posted, ${bad} not posted. The reason is shown on each one below.`);
     load();
   }
 
@@ -140,7 +166,6 @@ export function FinInboxPage() {
     finSend("POST", `/inbox/${i.id}/dismiss`, { status: "REJECTED", note: reason }).then(load).catch((e) => setRowError((r) => ({ ...r, [i.id]: errMsg(e) })));
   }
 
-  const chosen = waitingSales.filter((s) => picked.has(s.id));
 
   return (
     <FinGuard permission="fin.accounting.view">
@@ -160,13 +185,26 @@ export function FinInboxPage() {
             </ul>
           </div>
         )}
-        {canDecide && waitingSales.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={chosen.length === waitingSales.length} onChange={(e) => setPicked(new Set(e.target.checked ? waitingSales.map((s) => s.id) : []))} />
-              Select all {waitingSales.length} sales
-            </label>
-            <button className="app-button-primary" disabled={!!posting || chosen.length === 0} onClick={() => window.confirm(`Post ${chosen.length} sale(s) to the books?`) && void postSales(chosen)}>Accept selected ({chosen.length})</button>
+        {canDecide && waiting.length > 0 && (
+          <div className="app-card flex flex-wrap items-center gap-3 p-4">
+            <span className="text-sm font-semibold">Tick several, or:</span>
+            {ORDER.map((k) => {
+              const list = waiting.filter((i) => bulkKind(i) === k);
+              return list.length ? <button key={k} className="app-button-secondary" onClick={() => setPicked(new Set(list.map((i) => i.id)))}>Select all {list.length} {BULK_LABEL[k]}</button> : null;
+            })}
+            {chosen.length > 0 && <button className="text-sm underline" onClick={() => setPicked(new Set())}>Clear</button>}
+            <div className="flex-1" />
+            {needsMoney && (
+              <label className="grid gap-1 text-xs text-ink/55">Money went into
+                <select className="app-control" value={moneyId} onChange={(e) => setMoneyId(e.target.value)}>
+                  <option value="">Choose an account</option>
+                  {moneyAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </label>
+            )}
+            <button className="app-button-primary" disabled={!!posting || chosen.length === 0 || (needsMoney && !moneyId)} onClick={() => window.confirm(`Post ${chosen.length} item(s), total ${amount(chosen.reduce((n, i) => n + Math.round(i.amount * 100), 0) / 100)}, to the books?`) && void postMany(chosen)}>
+              Accept selected ({chosen.length})
+            </button>
             {posting && <span className="text-sm text-ink/60">{posting}</span>}
           </div>
         )}
@@ -191,7 +229,7 @@ export function FinInboxPage() {
         )}
         {items?.map((i) => (
           <div key={i.id} className="app-card flex flex-wrap items-center gap-3 p-4">
-            {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && (
+            {canDecide && bulkKind(i) && (
               <input type="checkbox" aria-label={`Select ${i.sourceRef}`} checked={picked.has(i.id)} onChange={(e) => setPicked((p) => { const next = new Set(p); if (e.target.checked) next.add(i.id); else next.delete(i.id); return next; })} />
             )}
             <div className="min-w-0 flex-1">
@@ -207,7 +245,7 @@ export function FinInboxPage() {
               </div>
             </div>
             <p className="text-base font-bold tabular-nums">{amount(i.amount)}</p>
-            {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && <button className="app-button-primary" disabled={!!posting} onClick={() => void postSales([i])}>Accept</button>}
+            {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && <button className="app-button-primary" disabled={!!posting} onClick={() => void postMany([i])}>Accept</button>}
             {canDecide && i.status === "PENDING" && <button className={i.source === "SALES_INVOICE" ? "app-button-secondary" : "app-button-primary"} onClick={() => setOpen(i)}>Review</button>}
             {canDecide && i.status === "PENDING" && <button className="app-button-secondary" onClick={() => reject(i)}>Reject</button>}
             {canDecide && (i.status === "REJECTED" || i.status === "LINKED") && (

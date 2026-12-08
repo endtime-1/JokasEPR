@@ -150,6 +150,7 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - Each source record can only ever be in the inbox once (database rule). Same kind, amount and day is flagged as a possible duplicate. A record cancelled at its source is withdrawn, or flagged if already accepted (reverse it by hand). A sales payment for a sale that is already a finance invoice cannot be recorded again as income.
 - It checks for new items every 5 minutes, when opened, and on "Check for new".
 - **Feed and product sales** (main sales invoices) are taken with one click (or all at once): an issued finance invoice crediting egg, layer feed, other feed, soya or general sales. A later sales payment attaches to it automatically (and is refused until the sale is accepted).
+- **Accept selected** works for sales, customer payments and egg/soya cash sales together (sales posted first); one money account is chosen once. In bulk a payment must find its invoice, otherwise it is left for individual review.
 - Every pending item has its own **Reject**; sales are ticked and accepted individually or together, each reporting its own result with a link to the record made.
 - **Products and ingredients** are copied into finance Items (no stock tracking; purchases post to Purchases), and with customers and suppliers refreshed every 5 minutes for set-up companies, so bill and invoice lines are picked from a list.
 - **Before go-live** the page shows a read-only preview of the last 30 days. The older "From other modules" order link should stay off; the inbox replaces it.

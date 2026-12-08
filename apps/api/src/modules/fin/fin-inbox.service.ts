@@ -18,6 +18,8 @@ export type AcceptInput = {
   contactId?: string;
   invoiceId?: string;
   billId?: string;
+  /** Used when accepting many at once: a payment with no invoice here must be looked at on its own. */
+  requireInvoice?: boolean;
 };
 
 const ACTIONS: Record<InboxEvent["kind"], AcceptInput["action"][]> = {
@@ -136,6 +138,7 @@ export class FinInboxService {
       const pa = await money();
       const contactId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "customer", meta));
       const invoiceId = input.invoiceId ?? (await this.invoiceOfPayment(companyId, item));
+      if (!invoiceId && input.requireInvoice) throw new BadRequestException("No unpaid invoice was found here for this payment (for a sale before your start date, apply it to the opening invoice). Review it on its own.");
       const invoice = invoiceId ? await this.prisma.finInvoice.findFirst({ where: { id: invoiceId, companyId } }) : null;
       if (invoiceId && !invoice) throw new BadRequestException("That invoice does not exist.");
       const applied = invoice ? Math.min(decimalToPesewas(invoice.balanceDue), decimalToPesewas(item.amount)) : 0;

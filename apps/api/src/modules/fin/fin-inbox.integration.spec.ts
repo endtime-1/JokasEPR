@@ -200,7 +200,13 @@ maybe("finance v2 approval inbox (real database)", () => {
     await expect(inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id }, meta)).rejects.toThrow(/does not fit/);
 
     await inbox.accept(c.companyId, user, sale.id, { action: "INVOICE" }, meta);
-    expect(await balance(c.companyId, "4120")).toBe(-700); // layer feed sales credited
+    expect(await balance(c.companyId, "4120")).toBe(-700);
+    // In bulk, a payment that finds no invoice is refused instead of becoming customer credit.
+    other.payment.push({ id: "pay-old", companyId: c.companyId, deletedAt: null, createdById: null, branchId: null, status: "POSTED", paymentNumber: "PMT-OLD-SALE", paymentDate: at, amount: "55.00", method: "CASH", customer: { name: "Yaa" }, invoiceId: null, invoice: null });
+    await inbox.sync(c.companyId);
+    const old = await find(c.companyId, "PMT-OLD-SALE");
+    await expect(inbox.accept(c.companyId, user, old.id, { action: "RECEIPT", paymentAccountId: c.bank.id, requireInvoice: true }, meta)).rejects.toThrow(/No unpaid invoice/);
+    expect((await find(c.companyId, "PMT-OLD-SALE")).status).toBe("PENDING"); // layer feed sales credited
     expect(await balance(c.companyId, "1210")).toBe(700);
     await inbox.accept(c.companyId, user, money.id, { action: "RECEIPT", paymentAccountId: c.bank.id }, meta);
     expect(await balance(c.companyId, "1210")).toBe(0);

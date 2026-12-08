@@ -1,4 +1,4 @@
-import { IsDefined, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsDefined, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 
 export class InboxQueryDto {
   @IsOptional() @IsIn(["PENDING", "ACCEPTED", "REJECTED", "LINKED", "CANCELLED", "ATTENTION", "ALL"]) status?: string;
@@ -11,6 +11,7 @@ export class InboxAcceptDto {
   @IsOptional() @IsUUID() contactId?: string;
   @IsOptional() @IsUUID() invoiceId?: string;
   @IsOptional() @IsUUID() billId?: string;
+  @IsOptional() @IsBoolean() requireInvoice?: boolean;
 }
 
 export class InboxDismissDto {
