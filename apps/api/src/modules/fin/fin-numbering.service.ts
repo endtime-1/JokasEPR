@@ -22,6 +22,7 @@ export const FIN_DOC_TYPES: Record<string, { label: string; prefix: string; incl
   SUPPLIER: { label: "Supplier code", prefix: "SUP", includeYear: false, resetYearly: false },
   DEPOSIT: { label: "Customer deposit", prefix: "DEP" },
   TRANSFER: { label: "Transfer between accounts", prefix: "TRF" },
+  PURCHASE_ORDER: { label: "Purchase order", prefix: "PO" },
   ASSET: { label: "Fixed asset code", prefix: "FA", includeYear: false, resetYearly: false }
 };
 
@@ -41,7 +42,8 @@ export const FIN_NUMBER_STORES: Record<string, { table: string; column: string }
   DEBIT_NOTE: [{ table: "fin_debit_notes", column: "number" }],
   JOURNAL: [{ table: "fin_journal_entries", column: "reference" }],
   DEPOSIT: [{ table: "fin_customer_deposits", column: "number" }],
-  TRANSFER: [{ table: "fin_transfers", column: "number" }]
+  TRANSFER: [{ table: "fin_transfers", column: "number" }],
+  PURCHASE_ORDER: [{ table: "fin_purchase_orders", column: "number" }]
 };
 
 export type SequenceShape = { prefix: string; padding: number; includeYear: boolean };

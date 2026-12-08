@@ -9451,3 +9451,39 @@ model FinAssetDepreciation {
   @@index([companyId, period])
   @@map("fin_asset_depreciations")
 }
+
+// Budgets and purchase orders. Neither posts to the ledger.
+model FinBudget {
+  id          String   @id @default(uuid())
+  companyId   String
+  year        Int
+  accountId   String   @db.VarChar(36)
+  months      Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, year, accountId])
+  @@map("fin_budgets")
+}
+
+model FinPurchaseOrder {
+  id           String    @id @default(uuid())
+  companyId    String
+  number       String    @db.VarChar(40)
+  contactId    String    @db.VarChar(36)
+  orderDate    DateTime  @db.Date
+  expectedDate DateTime? @db.Date
+  lines        Json
+  total        Decimal   @db.Decimal(15, 2)
+  status       String    @default("DRAFT") @db.VarChar(10)
+  billId       String?   @db.VarChar(36)
+  notes        String?   @db.VarChar(500)
+  createdById  String?
+  approvedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@map("fin_purchase_orders")
+}

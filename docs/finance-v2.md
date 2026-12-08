@@ -157,6 +157,12 @@ All read-only, built straight from the ledger (no figure is stored, so they can 
 - **Maintenance and flock costs** come in as expenses: completed maintenance costs except spare parts, and approved flock costs except feed, medication and vaccination (those are stock already paid for). The accountant checks each was not already paid through a bill, petty cash or payroll.
 - **Not fed on purpose:** feed production costs (a calculation, for profitability, not money). Not yet fed: payroll from HR.
 
+## Budgets and purchase orders
+
+- **Budgets** (`Reports > Budgets`): a yearly figure per income or expense account, spread evenly by month; actual (from the ledger) against budget up to any month. Setting needs `fin.accounting.settings`.
+- **Purchase orders** (`Purchases > Purchase orders`): draft, approved by a different person, then "make the bill" (a draft bill, checked and posted as usual) or cancelled. An order posts nothing. The main app's Procurement has its own purchase orders: use one or the other for a purchase.
+- Database: `fin_budgets`, `fin_purchase_orders` (migration `20261213000000_fin_budgets_po`).
+
 ## Combined report (`Reports > Combined`)
 
 - Each company the reader may open, side by side, added up for the mother company: profit and loss lines, cash, assets, liabilities, equity.

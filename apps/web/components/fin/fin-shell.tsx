@@ -64,6 +64,7 @@ const NAV: NavItem[] = [
     permission: "fin.purchases.view",
     children: [
       { href: "/fin/purchases", label: "Bills" },
+      { href: "/fin/purchases/orders", label: "Purchase orders" },
       { href: "/fin/purchases/expenses", label: "Expenses" },
       { href: "/fin/purchases/payments", label: "Payments" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
@@ -125,6 +126,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/balance-sheet", label: "Balance Sheet" },
       { href: "/fin/reports/cash-flow", label: "Cash Flow" },
       { href: "/fin/reports/aged-receivables", label: "Aged Receivables" },
+      { href: "/fin/reports/budgets", label: "Budgets" },
       { href: "/fin/reports/combined", label: "Combined (Group)" },
       { href: "/fin/reports/product-profit", label: "Product Profit" },
       { href: "/fin/reports/flock-costs", label: "Flock Costs" },
