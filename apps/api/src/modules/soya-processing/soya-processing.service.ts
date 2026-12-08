@@ -1098,50 +1098,43 @@ export class SoyaProcessingService {
   // as accurate as the lot history it has, which improves automatically as
   // older un-batched stock sells through and is replaced by batched stock.
   // Like consumeStockBatchesFifo but returns WHICH lot (bean delivery) was used and how many kg.
-  // One run uses ONE delivery, so that delivery's oil and cake are measured, not estimated:
-  //  - a delivery chosen on the form is used on its own (an error says how much it has left if short);
-  //  - with none chosen, the oldest delivery that can cover the whole run is used;
-  //  - only when no single delivery can cover it (or old stock has no lot record) does it fall back
-  //    to oldest-first across lots.
+  // All usable beans in the store are one pool, so no delivery is left with a stranded remainder:
+  //  - oldest delivery first, carrying straight on into the next one until the run is covered;
+  //  - a delivery chosen on the form is used first, then the others oldest-first if it is not enough;
+  //  - nothing is ever written off: whatever is left stays in the store for the next run.
   // Lots on hold (moisture above the limit, or rejected) are never used.
   private async consumeBeanLots(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number, chosenReceipt?: string) {
-    let remaining = quantity;
+    // Stock is kept to 4 decimals: rounding each step stops floating point dust being left behind on a lot.
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    let remaining = exact(quantity);
     let costTotal = 0;
     let costedQty = 0;
     const used: { stockBatchId: string; batchNumber?: string; kg: number; unitCost: number }[] = [];
+    // A lot that still holds beans is usable even if an earlier reversal left it marked as used up.
     let batches = await tx.stockBatch.findMany({
-      where: { companyId, warehouseId, productId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
+      where: { companyId, warehouseId, productId, quantityRemaining: { gt: 0 }, status: { in: ["AVAILABLE", "CONSUMED"] }, deletedAt: null },
       orderBy: { createdAt: "asc" }
     });
-    const round = (n: number) => Math.round(n * 100) / 100;
 
     if (chosenReceipt) {
+      const mine = (l: { batchNumber: string | null }) => (l.batchNumber ?? "").toUpperCase() === chosenReceipt;
       const own = await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, batchNumber: chosenReceipt, deletedAt: null } });
-      if (own.length > 0) {
-        const availKg = own.filter((l) => l.status === "AVAILABLE").reduce((a, l) => a + Number(l.quantityRemaining), 0);
-        const heldKg = own.filter((l) => l.status === "QUARANTINED").reduce((a, l) => a + Number(l.quantityRemaining), 0);
-        if (availKg + 0.0001 < quantity) {
-          if (availKg === 0 && heldKg > 0) {
-            throw new BadRequestException(`Delivery ${chosenReceipt} is on hold (moisture above the limit, or rejected). Accept or reject it under Soya, Delivery analysis first.`);
-          }
-          throw new BadRequestException(`Delivery ${chosenReceipt} has only ${round(availKg)} kg left. Record ${round(availKg)} kg as this run, and the rest as a separate run from the next delivery, so each delivery's oil and cake stay separate.`);
-        }
-        batches = batches.filter((l) => (l.batchNumber ?? "").toUpperCase() === chosenReceipt);
+      const onHold = own.some((l) => l.status === "QUARANTINED" && Number(l.quantityRemaining) > 0);
+      if (onHold && !batches.some(mine)) {
+        throw new BadRequestException(`Delivery ${chosenReceipt} is on hold (moisture above the limit, or rejected). Accept or reject it under Soya, Delivery analysis first.`);
       }
-    } else {
-      // No delivery chosen: use the oldest single delivery that can cover the whole run.
-      const single = batches.find((l) => Number(l.quantityRemaining) + 0.0001 >= quantity);
-      if (single) batches = [single];
+      batches = [...batches.filter(mine), ...batches.filter((l) => !mine(l))];
     }
 
     for (const sb of batches) {
       if (remaining <= 0) break;
-      const consumed = Math.min(remaining, Number(sb.quantityRemaining));
+      const consumed = exact(Math.min(remaining, Number(sb.quantityRemaining)));
+      if (consumed <= 0) continue;
       const batchUpdate = await tx.stockBatch.updateMany({ where: { id: sb.id, quantityRemaining: { gte: consumed } }, data: { quantityRemaining: { decrement: consumed } } });
       if (batchUpdate.count === 0) continue;
       costTotal += consumed * Number(sb.unitCost);
       costedQty += consumed;
-      remaining -= consumed;
+      remaining = exact(remaining - consumed);
       used.push({ stockBatchId: sb.id, batchNumber: sb.batchNumber ?? undefined, kg: consumed, unitCost: Number(sb.unitCost ?? 0) });
     }
     if (remaining > 0.0001) {
