@@ -8,6 +8,7 @@ import {
 import { ApiEnvelope, apiFetch, downloadReport } from "../lib/api";
 import { PageHeader } from "./ui";
 import { BarChart, SOYA_COLORS, bucketize } from "./soya-charts";
+import { FlowDiagram, YieldGauge, plainSummary } from "./soya-visuals";
 
 // 1 bag = 50 kg. 1 litre of oil = 1 kg.
 const BAG_KG = 50;
@@ -237,6 +238,17 @@ export function SoyaReportsPage() {
             <Kpi label="Sold to market" value={ghs(s.salesAmount)} sub={`Oil ${fmt(data.sales.oil.qty, 1)} L · Cake ${fmt(data.sales.cake.qty)} kg`} icon={ShoppingCart} tone="green" delta={<Delta pct={c.salesChangePct} />} />
           </div>
 
+          {/* In plain words */}
+          <section className="mb-6 rounded-2xl border border-brand/20 bg-gradient-to-r from-brand/5 via-white to-white p-5 shadow-card">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand">In simple words · {longDate(data.period.startDate)} – {longDate(data.period.endDate)}</p>
+            <ul className="space-y-1.5 text-[17px] leading-relaxed text-ink/80">
+              {plainSummary({
+                periodLabel: "", deliveredKg: s.deliveredKg, processedKg: s.processedKg, oilL: s.oilL, expectedOilL: s.expectedOilL, cakeKg: s.cakeKg,
+                oilSoldL: data.flow.oil.soldL, oilToFeedL: data.flow.oil.toFeedRoomL, cakeSoldKg: data.flow.cake.soldKg, cakeToFeedKg: data.flow.cake.toFeedRoomKg, salesAmount: s.salesAmount
+              }).map((l, i) => <li key={i} className="flex gap-2.5"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />{l}</li>)}
+            </ul>
+          </section>
+
           {data.insights.length > 0 && (
             <div className="mb-6 grid gap-2.5 md:grid-cols-2">
               {data.insights.map((i, idx) => (
@@ -247,9 +259,26 @@ export function SoyaReportsPage() {
             </div>
           )}
 
+          <Section title="The journey of the beans" subtitle="From the plant to where the oil and cake ended up. The thicker the band, the more it is." icon={Factory}>
+            <FlowDiagram data={{ processedKg: s.processedKg, oilL: s.oilL, cakeKg: s.cakeKg, wasteKg: s.wasteKg,
+              oil: { soldL: data.flow.oil.soldL, soldAmount: data.flow.oil.soldAmount, toFeedRoomL: data.flow.oil.toFeedRoomL, toOtherStoresL: data.flow.oil.toOtherStoresL },
+              cake: { soldKg: data.flow.cake.soldKg, soldAmount: data.flow.cake.soldAmount, toFeedRoomKg: data.flow.cake.toFeedRoomKg, toOtherStoresKg: data.flow.cake.toOtherStoresKg } }} />
+          </Section>
+
+          <div className="mb-6 grid gap-6 lg:grid-cols-3">
+            <Section title="Is the plant giving enough oil?" subtitle="Oil from each 100 kg of beans, against the target" icon={Droplets}>
+              <div className="p-5">
+                <YieldGauge actualPct={s.oilYieldPct} expectedPct={data.expectedOilYieldPct} hasData={s.processedKg > 0} />
+                <p className="mt-3 text-center text-sm text-ink/60">{s.processedKg > 0 ? <>Expected <b className="text-ink">{fmt(s.expectedOilL, 1)} L</b>, got <b className="text-ink">{fmt(s.oilL, 1)} L</b>.</> : "No beans processed in this period."}</p>
+              </div>
+            </Section>
+            <div className="lg:col-span-2">
+              <BarChart title="Daily output" subtitle="Oil, cake and waste produced (kg; 1 litre of oil = 1 kg)" unit=" kg" decimals={0}
+                series={[{ name: "Oil", color: SOYA_COLORS.oil }, { name: "Cake", color: SOYA_COLORS.cake }, { name: "Waste", color: SOYA_COLORS.waste }]} buckets={outputBuckets} />
+            </div>
+          </div>
+
           <div className="mb-6 grid gap-6 lg:grid-cols-2">
-            <BarChart title="Daily output" subtitle="Oil, cake and waste produced (kg; 1 litre of oil = 1 kg)" unit=" kg" decimals={0}
-              series={[{ name: "Oil", color: SOYA_COLORS.oil }, { name: "Cake", color: SOYA_COLORS.cake }, { name: "Waste", color: SOYA_COLORS.waste }]} buckets={outputBuckets} />
             <BarChart title="Beans delivered vs processed" subtitle="Kg of beans received against kg put through the plant" unit=" kg" mode="grouped"
               series={[{ name: "Delivered", color: SOYA_COLORS.delivered }, { name: "Processed", color: SOYA_COLORS.processed }]} buckets={beansBuckets} />
           </div>

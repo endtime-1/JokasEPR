@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch } from "../lib/api";
 import { BarChart, SOYA_COLORS, bucketize } from "./soya-charts";
+import { FlowDiagram, Pictogram, Ring, YieldGauge, plainSummary } from "./soya-visuals";
 
 // 1 bag = 50 kg. 1 litre of oil = 1 kg.
 const BAG_KG = 50;
@@ -281,6 +282,17 @@ export function SoyaDashboardPage() {
   const feedRoomBuckets = bucketize((data?.trends.toFeedRoom ?? []).map((t) => ({ date: t.date, v: [t.oilKg, t.cakeKg] })), startDate, endDate, 2);
   const flow = data?.flow;
   const stock = data?.stockNow;
+  const periodDays = Math.max(1, Math.round((new Date(`${endDate}T00:00:00Z`).getTime() - new Date(`${startDate}T00:00:00Z`).getTime()) / 86400000) + 1);
+  const processedKg = data?.beansProcessedKg ?? 0;
+  const avgDailyKg = processedKg / periodDays;
+  const beansLeftKg = stock?.beans.total ?? 0;
+  const daysLeft = avgDailyKg > 0 ? beansLeftKg / avgDailyKg : null;
+  const daysColor = daysLeft === null ? "#8c8c8c" : daysLeft >= 7 ? "#0a8a20" : daysLeft >= 3 ? "#d28e05" : "#dc3c3d";
+  const daysWord = daysLeft === null ? "Not enough processing to tell" : daysLeft >= 7 ? "Enough beans for now" : daysLeft >= 3 ? "Beans are getting low" : "Beans are almost finished";
+  const summaryLines = data ? plainSummary({
+    periodLabel, deliveredKg: data.beansReceivedKg, processedKg, oilL: data.oilProducedLitres, expectedOilL: data.expectedOilLitres ?? 0, cakeKg: data.cakeProducedKg,
+    oilSoldL: flow?.oil.soldL ?? 0, oilToFeedL: flow?.oil.toFeedRoomL ?? 0, cakeSoldKg: flow?.cake.soldKg ?? 0, cakeToFeedKg: flow?.cake.toFeedRoomKg ?? 0, salesAmount: data.sales?.totalAmount ?? 0
+  }) : [];
   const pendingTransfers = data?.transfers.byStatus.find((r) => r.status === "PENDING")?.count ?? 0;
 
   return (
@@ -321,6 +333,16 @@ export function SoyaDashboardPage() {
       {data && <AlertBanner pendingQC={data.pendingQualityChecks} />}
 
       <div className={loading && data ? "opacity-60 transition-opacity" : "transition-opacity"}>
+        {/* In plain words */}
+        <section className="mb-6 rounded-2xl border border-brand/20 bg-gradient-to-r from-brand/5 via-white to-white p-5 shadow-card">
+          <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand"><FileText className="h-4 w-4" aria-hidden />In simple words · {periodLabel}</p>
+          {summaryLines.length === 0 ? <p className="text-base text-ink/50">Loading…</p> : (
+            <ul className="space-y-1.5 text-[17px] leading-relaxed text-ink/80">
+              {summaryLines.map((l, i) => <li key={i} className="flex gap-2.5"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />{l}</li>)}
+            </ul>
+          )}
+        </section>
+
         {/* Headline numbers: kg first, bags beside it; oil in litres (1 L = 1 kg) */}
         <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Kpi label="Beans delivered" value={fmt(data?.beansReceivedKg)} unit="kg" icon={Truck} tone="violet" href="/soya-processing/intakes"
@@ -333,9 +355,49 @@ export function SoyaDashboardPage() {
             sub={<><b className="text-ink/75">{bags(data?.cakeProducedKg ?? 0)} bags</b> · {data?.cakeYieldPct ?? 0}% of beans</>} />
         </section>
 
+        {/* The journey of the beans */}
+        <Card className="mb-6" title="The journey of the beans" subtitle="Follow the beans from the plant to where the oil and cake ended up. The thicker the band, the more it is." icon={Factory}>
+          {flow && <FlowDiagram data={{ processedKg, oilL: data?.oilProducedLitres ?? 0, cakeKg: data?.cakeProducedKg ?? 0, wasteKg: data?.wasteKg ?? 0,
+            oil: { soldL: flow.oil.soldL, soldAmount: flow.oil.soldAmount, toFeedRoomL: flow.oil.toFeedRoomL, toOtherStoresL: flow.oil.toOtherStoresL },
+            cake: { soldKg: flow.cake.soldKg, soldAmount: flow.cake.soldAmount, toFeedRoomKg: flow.cake.toFeedRoomKg, toOtherStoresKg: flow.cake.toOtherStoresKg } }} />}
+        </Card>
+
+        {/* Plant health: dial + beans left */}
+        <section className="mb-6 grid gap-4 lg:grid-cols-3">
+          <Card title="Is the plant giving enough oil?" subtitle="Oil we got from each 100 kg of beans, against the target" icon={Droplets}>
+            <div className="p-5">
+              <YieldGauge actualPct={data?.oilYieldPct ?? 0} expectedPct={data?.expectedOilYieldPct ?? 12.7} hasData={processedKg > 0} />
+              <p className="mt-3 text-center text-sm text-ink/60">{processedKg > 0 ? <>We expected <b className="text-ink">{fmt(data?.expectedOilLitres, 1)} L</b> and got <b className="text-ink">{fmt(data?.oilProducedLitres, 1)} L</b>.</> : "Process some beans to see this."}</p>
+            </div>
+          </Card>
+          <Card title="How long will the beans last?" subtitle="Beans in store, at the pace of this period" icon={Warehouse}>
+            <div className="flex flex-col items-center p-5">
+              <Ring pct={daysLeft === null ? 0 : (daysLeft / 14) * 100} color={daysColor} size={150}>
+                <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{daysLeft === null ? "–" : fmt(daysLeft, 0)}</p><p className="mt-1 text-xs font-semibold text-ink/50">{daysLeft === 1 ? "day" : "days"} left</p></div>
+              </Ring>
+              <span className="mt-3 rounded-full px-3 py-1 text-sm font-bold" style={{ background: `${daysColor}22`, color: daysColor === "#d28e05" ? "#8a5d00" : daysColor }}>{daysWord}</span>
+              <p className="mt-2 text-center text-sm text-ink/60"><b className="text-ink">{fmt(beansLeftKg)} kg</b> ({bags(beansLeftKg)} bags) in store.{avgDailyKg > 0 && <> The plant uses about <b className="text-ink">{fmt(avgDailyKg)} kg</b> a day.</>}</p>
+            </div>
+          </Card>
+          <Card title="Waste and cake" subtitle="What did not become oil" icon={Package}>
+            <div className="space-y-4 p-5">
+              <div>
+                <div className="mb-1 flex items-baseline justify-between text-sm"><span className="font-medium text-ink/75">Cake from the beans</span><b className="tabular-nums text-ink">{data?.cakeYieldPct ?? 0}%</b></div>
+                <div className="h-3 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.min(data?.cakeYieldPct ?? 0, 100)}%`, background: SOYA_COLORS.cake }} /></div>
+              </div>
+              <div>
+                <div className="mb-1 flex items-baseline justify-between text-sm"><span className="font-medium text-ink/75">Waste</span><b className="tabular-nums text-ink">{fmt(data?.wasteKg)} kg</b></div>
+                <div className="h-3 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${processedKg > 0 ? Math.min(((data?.wasteKg ?? 0) / processedKg) * 100, 100) : 0}%`, background: (processedKg > 0 && (data?.wasteKg ?? 0) / processedKg > 0.03) ? "#dc3c3d" : SOYA_COLORS.waste }} /></div>
+                <p className="mt-1 text-xs text-ink/50">{processedKg > 0 ? `${fmt(((data?.wasteKg ?? 0) / processedKg) * 100, 1)}% of the beans processed` : "Nothing processed yet"}</p>
+              </div>
+              <div className="rounded-xl bg-field p-3 text-sm text-ink/70">Sold this period: <b className="text-ink">{ghs(data?.externalSalesValue ?? 0)}</b>{(data?.profitabilityMargin ?? 0) !== 0 && <> · margin <b className="text-ink">{data?.profitabilityMargin}%</b></>}</div>
+            </div>
+          </Card>
+        </section>
+
         {/* Where the output went */}
         <section className="mb-6 grid gap-4 lg:grid-cols-2">
-          <Card title="Oil — where it went" subtitle={`Litres in ${periodLabel.toLowerCase()}; “in store” is on hand right now`} icon={Droplets}
+          <Card title="Oil in numbers" subtitle={`Litres in ${periodLabel.toLowerCase()}; “in store” is on hand right now`} icon={Droplets}
             right={<Link href="/soya-processing/internal-transfer" className="text-xs font-semibold text-brand hover:underline">Transfers →</Link>}>
             <div className="p-5">
               <MeterList color={SOYA_COLORS.oil} unit=" L" rows={[
@@ -347,7 +409,7 @@ export function SoyaDashboardPage() {
               ]} />
             </div>
           </Card>
-          <Card title="Cake — where it went" subtitle={`Kg in ${periodLabel.toLowerCase()}; “in store” is on hand right now`} icon={Package}
+          <Card title="Cake in numbers" subtitle={`Kg in ${periodLabel.toLowerCase()}; “in store” is on hand right now`} icon={Package}
             right={<Link href="/soya-processing/internal-transfer" className="text-xs font-semibold text-brand hover:underline">Transfers →</Link>}>
             <div className="p-5">
               <MeterList color={SOYA_COLORS.cake} unit=" kg" rows={[
@@ -369,6 +431,13 @@ export function SoyaDashboardPage() {
                 <p className="text-[11px] font-bold uppercase tracking-wider text-ink/45">{name}</p>
                 <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-ink">{fmt(b?.total, 1)}<span className="ml-1 text-sm font-bold text-ink/45">{unit}</span>{showBags && <span className="ml-2 text-sm font-semibold text-ink/45">{bags(b?.total ?? 0)} bags</span>}</p>
                 <div className="mt-3">
+                  {b && b.total > 0 && (
+                    <div className="mb-4 rounded-xl bg-field/70 p-3">
+                      {name === "Oil"
+                        ? <Pictogram units={b.total} unitName="litres" perIconOptions={[25, 50, 100, 200, 500, 1000]} color={color} kind="drum" />
+                        : <Pictogram units={b.total / BAG_KG} unitName="bags" perIconOptions={[1, 5, 10, 20, 50, 100]} color={color} kind="bag" />}
+                    </div>
+                  )}
                   {!b || b.byWarehouse.length === 0 ? <p className="text-xs text-ink/40">Nothing in store.</p> : <MeterList color={color} unit={unit} rows={b.byWarehouse.map((w) => ({ label: w.name, value: w.qty }))} />}
                 </div>
               </div>
@@ -420,16 +489,10 @@ export function SoyaDashboardPage() {
         </section>
 
         {/* Quality + status */}
-        <section className="mb-6 grid gap-4 lg:grid-cols-3">
+        <section className="mb-6 grid gap-4 lg:grid-cols-2">
           <StatusBreakdown title="Batch status" stats={data?.batchStats ?? []} href="/soya-processing/batches" />
           <StatusBreakdown title="Delivery quality" stats={data?.intakeStats ?? []} href="/soya-processing/delivery-analysis" />
-          <Card title="Profit and waste" icon={TrendingUp}>
-            <div className="grid grid-cols-3 gap-3 p-5 text-center">
-              <div className="rounded-xl bg-field p-3"><p className="text-[11px] font-bold uppercase text-ink/45">Sales</p><p className="mt-1 text-sm font-extrabold text-ink">{ghs(data?.externalSalesValue ?? 0)}</p></div>
-              <div className="rounded-xl bg-field p-3"><p className="text-[11px] font-bold uppercase text-ink/45">Margin</p><p className={`mt-1 text-sm font-extrabold ${(data?.profitabilityMargin ?? 0) > 0 ? "text-emerald-700" : "text-ink"}`}>{data?.profitabilityMargin ?? 0}%</p></div>
-              <div className="rounded-xl bg-field p-3"><p className="text-[11px] font-bold uppercase text-ink/45">Waste</p><p className={`mt-1 text-sm font-extrabold ${(data?.wasteKg ?? 0) > 500 ? "text-red-700" : "text-ink"}`}>{fmt(data?.wasteKg)} kg</p></div>
-            </div>
-          </Card>
+
         </section>
 
         {/* Recent deliveries */}
