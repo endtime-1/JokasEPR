@@ -1,3 +1,3 @@
-import { SoyaReportsPage } from "../../../../components/soya-processing-pages";
+import { SoyaReportsPage } from "../../../../components/soya-reports";
 
 export default SoyaReportsPage;

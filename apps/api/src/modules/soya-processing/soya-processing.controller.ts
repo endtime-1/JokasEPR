@@ -227,6 +227,21 @@ export class SoyaProcessingController {
     return this.soyaService.deleteSale(user, id, { ipAddress, userAgent });
   }
 
+  @Get("reports/weekly")
+  @RequirePermissions(PERMISSIONS.SOYA_READ)
+  weeklyReport(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto) {
+    return this.soyaService.weeklyReport(user, query);
+  }
+
+  @Get("reports/weekly.csv")
+  @RequirePermissions(PERMISSIONS.SOYA_READ)
+  async weeklyReportCsv(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto, @Res() response: Response, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    const csv = await this.soyaService.weeklyReportCsv(user, query, { ipAddress, userAgent });
+    response.setHeader("content-type", "text/csv");
+    response.setHeader("content-disposition", `attachment; filename=soya-report-${query.startDate ?? "week"}.csv`);
+    response.send(csv);
+  }
+
   @Get("reports/summary.csv")
   @RequirePermissions(PERMISSIONS.SOYA_READ)
   async report(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto, @Res() response: Response, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
