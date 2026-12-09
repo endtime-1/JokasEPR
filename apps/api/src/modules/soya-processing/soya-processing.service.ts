@@ -302,12 +302,13 @@ export class SoyaProcessingService {
     const [rows, limit] = await Promise.all([
       this.prisma.soyaBeanIntake.findMany({
         where: this.intakeWhere(user, query),
-        include: { product: { select: { name: true, sku: true } }, warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true, code: true } }, moistureReadings: { where: { deletedAt: null }, orderBy: { readAt: "asc" } } },
+        include: { product: { select: { name: true, sku: true, piecesPerUnit: true } }, warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true, code: true } }, moistureReadings: { where: { deletedAt: null }, orderBy: { readAt: "asc" } } },
         orderBy: { receivedAt: "desc" }
       }),
       this.maxMoisture(user.companyId),
     ]);
-    return { data: rows.map((r) => this.withMoisture(r, limit)) };
+    // One bag of soya beans is 50 kg unless the product says otherwise (piecesPerUnit of 1 is just the column default).
+    return { data: rows.map((r) => ({ ...this.withMoisture(r, limit), kgPerBag: Number(r.product?.piecesPerUnit) > 1 ? Number(r.product?.piecesPerUnit) : 50 })) };
   }
 
   // Quarantines (held = true) or releases the stock lot a delivery created. A held lot is

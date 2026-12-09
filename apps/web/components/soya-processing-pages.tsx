@@ -274,7 +274,7 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
       ) : <Link className="mb-4 inline-flex min-h-11 items-center gap-2 app-button-primary" href="/soya-processing/intakes/create"><Plus aria-hidden className="h-4 w-4" /> Create delivery</Link>}
       {loadError && <p className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>}
       {deleteError && <p className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{deleteError}</p>}
-      <SimpleRowsTable rows={rows} loading={loading} onEdit={openEdit} onDelete={(row) => { setDeleteError(""); setDeleteRow(row); }} />
+      <SimpleRowsTable deliveries rows={rows} loading={loading} onEdit={openEdit} onDelete={(row) => { setDeleteError(""); setDeleteRow(row); }} />
       <Modal open={!!editRow} onClose={() => setEditRow(null)} title="Edit delivery">
         <form onSubmit={saveEdit} className="grid gap-4">
           {editError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{editError}</p>}
@@ -1143,9 +1143,24 @@ function SelectField({ label, value, options, onChange }: { label: string; value
   );
 }
 
-function SimpleRowsTable({ rows, loading, onEdit, onDelete, onApprove }: { rows: Record<string, unknown>[]; loading?: boolean; onEdit?: (row: Record<string, unknown>) => void; onDelete?: (row: Record<string, unknown>) => void; onApprove?: (row: Record<string, unknown>, status: "APPROVED" | "REJECTED") => void }) {
+// Delivery list: date, supplier, warehouse, bags, kg, cost per bag, cost per kg, total cost. No production site.
+const DELIVERY_COLUMNS: { key: string; label: string; sortable?: boolean; render?: (row: Record<string, unknown>) => React.ReactNode }[] = [
+  { key: "receivedAt", label: "Date", render: (r) => String(r.receivedAt ?? "").slice(0, 10) },
+  { key: "supplierName", label: "Supplier" },
+  { key: "receiptNumber", label: "Receipt" },
+  { key: "warehouse", label: "Warehouse", render: (r) => String((r.warehouse as { name?: string } | null)?.name ?? "") },
+  { key: "quantityBags", label: "Qty (bags)", render: (r) => number(Number(r.quantityKg) / (Number(r.kgPerBag) || 50)) },
+  { key: "quantityKg", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
+  { key: "unitCostPerBag", label: "Cost per bag", render: (r) => money(Number(r.unitCost) * (Number(r.kgPerBag) || 50)) },
+  { key: "unitCost", label: "Cost per kg", render: (r) => money(r.unitCost) },
+  { key: "totalCost", label: "Total cost", render: (r) => money(r.totalCost) },
+  { key: "moisturePercent", label: "Moisture %", render: (r) => (r.moisturePercent == null ? "—" : number(r.moisturePercent)) },
+  { key: "qualityStatus", label: "Status" }
+];
+
+function SimpleRowsTable({ rows, loading, onEdit, onDelete, onApprove, deliveries }: { rows: Record<string, unknown>[]; loading?: boolean; onEdit?: (row: Record<string, unknown>) => void; onDelete?: (row: Record<string, unknown>) => void; onApprove?: (row: Record<string, unknown>, status: "APPROVED" | "REJECTED") => void; deliveries?: boolean }) {
   const auto = useMemo(() => buildAutoColumns(rows), [rows]);
-  const columns: { key: string; label: string; sortable?: boolean; render?: (row: Record<string, unknown>) => React.ReactNode }[] = [...auto.columns];
+  const columns: { key: string; label: string; sortable?: boolean; render?: (row: Record<string, unknown>) => React.ReactNode }[] = deliveries ? [...DELIVERY_COLUMNS] : [...auto.columns];
   if (onEdit || onDelete || onApprove) {
     columns.push({
       key: "actions",

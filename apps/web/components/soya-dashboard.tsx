@@ -507,6 +507,7 @@ function RecentIntakesTable({ intakes }: { intakes: IntakeRow[] }) {
             <tr className="border-b border-line bg-field/60 text-left">
               <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-ink/45">Receipt #</th>
               <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-ink/45">Supplier</th>
+              <th className="px-4 py-2.5 text-right text-[11px] font-bold uppercase tracking-wide text-ink/45">Qty (bags)</th>
               <th className="px-4 py-2.5 text-right text-[11px] font-bold uppercase tracking-wide text-ink/45">Qty (kg)</th>
               <th className="px-4 py-2.5 text-right text-[11px] font-bold uppercase tracking-wide text-ink/45">Unit Cost</th>
               <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-ink/45">Warehouse</th>
@@ -517,13 +518,14 @@ function RecentIntakesTable({ intakes }: { intakes: IntakeRow[] }) {
           <tbody className="divide-y divide-line">
             {intakes.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink/40">No deliveries in this period.</td>
+                <td colSpan={8} className="px-4 py-8 text-center text-sm text-ink/40">No deliveries in this period.</td>
               </tr>
             )}
             {intakes.map((row) => (
               <tr key={row.id} className="transition hover:bg-field/50">
                 <td className="px-4 py-3 font-mono text-xs font-semibold">{row.receiptNumber}</td>
                 <td className="px-4 py-3 font-medium">{row.supplierName}</td>
+                <td className="px-4 py-3 text-right font-semibold">{fmt(Number(row.quantityKg) / 50, 1)}</td>
                 <td className="px-4 py-3 text-right font-semibold">{fmt(Number(row.quantityKg))}</td>
                 <td className="px-4 py-3 text-right text-ink/60">{fmtGhs(Number(row.unitCost))}</td>
                 <td className="px-4 py-3 text-xs text-ink/60">{row.warehouse?.name ?? "—"}</td>
