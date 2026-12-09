@@ -24,6 +24,7 @@ type Option = {
   supplierName?: string;
   piecesPerUnit?: number;
   productId?: string;
+  warehouseId?: string;
   remainingKg?: number | null;
   onHold?: boolean;
   analysisState?: string;
@@ -35,6 +36,7 @@ type SoyaOptions = {
   products: Option[];
   intakes: Option[];
   batches: Option[];
+  beanLots?: { id: string; batchNumber: string; warehouseId: string; productId: string; remainingKg: number; receivedAt?: string }[];
 };
 
 const inputClass = "min-h-11 rounded-md border border-line px-3";
@@ -127,7 +129,7 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
   const [rows, setRows] = useState<Record<string, unknown>[]>(() => getCachedFirst<ApiEnvelope<Record<string, unknown>[]>>("/soya-processing/intakes")?.data ?? []);
   const [loading, setLoading] = useState(!hasCached("/soya-processing/intakes"));
   const [loadError, setLoadError] = useState("");
-  const [form, setForm] = useState({ productionSiteId: "", warehouseId: "", productId: "", receiptNumber: "", supplierName: "", quantity: "", unit: "KG" as "KG" | "BAGS", unitCost: "", moisture: "", receivedAt: today() });
+  const [form, setForm] = useState({ warehouseId: "", productId: "", receiptNumber: "", supplierName: "", bags: "", kg: "", costPerBag: "", costPerKg: "", moisture: "", receivedAt: today() });
   const beanProducts = soyaProducts(options, "BEANS");
   const selectedBeanProduct = beanProducts.find((p) => p.id === (form.productId || beanProducts[0]?.id));
   // Product.piecesPerUnit doubles as a generic bulk-unit conversion factor
@@ -137,9 +139,16 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
   // soya bean bag.
   const configuredKgPerBag = Number(selectedBeanProduct?.piecesPerUnit) || 0;
   const kgPerBag = configuredKgPerBag > 1 ? configuredKgPerBag : SOYA_BAG_KG;
-  const quantityNum = Number(form.quantity) || 0;
-  const quantityKg = form.unit === "BAGS" ? quantityNum * kgPerBag : quantityNum;
-  const unitCostPerKg = form.unit === "BAGS" ? (Number(form.unitCost) || 0) / kgPerBag : (Number(form.unitCost) || 0);
+  // Bags and kg (and cost per bag and per kg) are two views of the same figure:
+  // typing in one fills the other using the bag weight, so either can be entered.
+  const quantityKg = Number(form.kg) || 0;
+  const unitCostPerKg = Number(form.costPerKg) || 0;
+  const totalCost = quantityKg * unitCostPerKg;
+  const trim = (n: number, d: number) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : "");
+  const setBags = (v: string) => setForm((f) => ({ ...f, bags: v, kg: v === "" ? "" : trim(Number(v) * kgPerBag, 3) }));
+  const setKg = (v: string) => setForm((f) => ({ ...f, kg: v, bags: v === "" ? "" : trim(Number(v) / kgPerBag, 3) }));
+  const setCostPerBag = (v: string) => setForm((f) => ({ ...f, costPerBag: v, costPerKg: v === "" ? "" : trim(Number(v) / kgPerBag, 4) }));
+  const setCostPerKg = (v: string) => setForm((f) => ({ ...f, costPerKg: v, costPerBag: v === "" ? "" : trim(Number(v) * kgPerBag, 2) }));
   const [editRow, setEditRow] = useState<Record<string, unknown> | null>(null);
   const [editForm, setEditForm] = useState({ receiptNumber: "", supplierName: "", receivedAt: "", notes: "" });
   const [editError, setEditError] = useState("");
@@ -163,12 +172,19 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
   useEffect(() => { load().catch((err: any) => setLoadError(err?.message ?? "Failed to load.")); }, []);
   useApiRecovery(rows.length === 0, () => void load());
 
+  // The production site is no longer asked for: this module is the soya site. Use the
+  // chosen warehouse's own site when it has one, otherwise the first soya site.
+  const siteForWarehouse = () => {
+    const wid = form.warehouseId || options.warehouses[0]?.id;
+    return options.warehouses.find((w) => w.id === wid)?.productionSiteId || options.productionSites[0]?.id;
+  };
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setSubmitError("");
     try {
-      await apiFetch("/soya-processing/intakes", { method: "POST", body: JSON.stringify({ productionSiteId: form.productionSiteId || options.productionSites[0]?.id, warehouseId: form.warehouseId || options.warehouses[0]?.id, productId: form.productId || beanProducts[0]?.id, receiptNumber: form.receiptNumber, supplierName: form.supplierName, quantityKg, unitCost: unitCostPerKg, moistureReadings: form.moisture.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0), receivedAt: form.receivedAt }) });
+      await apiFetch("/soya-processing/intakes", { method: "POST", body: JSON.stringify({ productionSiteId: siteForWarehouse(), warehouseId: form.warehouseId || options.warehouses[0]?.id, productId: form.productId || beanProducts[0]?.id, receiptNumber: form.receiptNumber, supplierName: form.supplierName, quantityKg, unitCost: unitCostPerKg, moistureReadings: form.moisture.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0), receivedAt: form.receivedAt }) });
       await load();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Failed to save intake.");
@@ -223,45 +239,43 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
 
   return (
     <>
-      <PageHeader title={create ? "Create Soya Bean Intake" : "Soya Bean Intakes"} subtitle="Record supplier, received quantity, cost and moisture readings for each bean delivery." />
+      <PageHeader title={create ? "Create Delivery" : "Soya Bean Deliveries"} subtitle="Record the supplier, bags and kg received, cost and moisture readings each time beans are delivered." />
       {optionsError && <p className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{optionsError}</p>}
       {create ? (
         <form onSubmit={submit} className="mb-6 grid gap-4 rounded-md border border-line bg-white p-4 shadow-panel md:grid-cols-4">
-          <SelectField label="Production site" value={form.productionSiteId || options.productionSites[0]?.id || ""} options={options.productionSites} onChange={(value) => setForm({ ...form, productionSiteId: value })} />
+          <FormField label="Date"><input className={inputClass} type="date" value={form.receivedAt} onChange={(event) => setForm({ ...form, receivedAt: event.target.value })} required /></FormField>
+          <FormField label="Supplier"><input className={inputClass} value={form.supplierName} onChange={(event) => setForm({ ...form, supplierName: event.target.value })} required /></FormField>
           <SelectField label="Warehouse" value={form.warehouseId || options.warehouses[0]?.id || ""} options={options.warehouses} onChange={(value) => setForm({ ...form, warehouseId: value })} />
           <SelectField label="Bean product" value={form.productId || beanProducts[0]?.id || ""} options={beanProducts} onChange={(value) => setForm({ ...form, productId: value })} />
+          <FormField label="Quantity (bags)">
+            <input className={inputClass} type="number" min={0} step="any" value={form.bags} onChange={(event) => setBags(event.target.value)} required />
+            <span className="text-[11px] text-ink/45">{kgPerBag} kg per bag</span>
+          </FormField>
+          <FormField label="Quantity (kg)">
+            <input className={inputClass} type="number" min={0} step="any" value={form.kg} onChange={(event) => setKg(event.target.value)} required />
+          </FormField>
+          <FormField label="Unit cost per bag">
+            <input className={inputClass} type="number" min={0} step="any" value={form.costPerBag} onChange={(event) => setCostPerBag(event.target.value)} required />
+          </FormField>
+          <FormField label="Unit cost per kg">
+            <input className={inputClass} type="number" min={0} step="any" value={form.costPerKg} onChange={(event) => setCostPerKg(event.target.value)} required />
+          </FormField>
+          <FormField label="Total cost">
+            <input className={inputClass + " bg-field font-semibold"} value={totalCost > 0 ? money(totalCost) : ""} readOnly tabIndex={-1} placeholder="Bags × cost per bag" />
+          </FormField>
           <FormField label="Receipt number"><input className={inputClass} value={form.receiptNumber} onChange={(event) => setForm({ ...form, receiptNumber: event.target.value })} required /></FormField>
-          <FormField label="Supplier"><input className={inputClass} value={form.supplierName} onChange={(event) => setForm({ ...form, supplierName: event.target.value })} required /></FormField>
-          <FormField label="Quantity">
-            <div className="flex gap-2">
-              <input className={inputClass + " flex-1"} type="number" min={0} step="any" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required />
-              <select className={inputClass} value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value as "KG" | "BAGS" })}>
-                <option value="KG">kg</option>
-                <option value="BAGS">bags</option>
-              </select>
-            </div>
-            {form.unit === "BAGS" && quantityNum > 0 && (
-              <span className="text-[11px] text-ink/45">= {number(quantityKg)} kg (at {kgPerBag} kg/bag)</span>
-            )}
-          </FormField>
-          <FormField label={form.unit === "BAGS" ? "Unit cost (per bag)" : "Unit cost (per kg)"}>
-            <input className={inputClass} type="number" min={0} step="any" value={form.unitCost} onChange={(event) => setForm({ ...form, unitCost: event.target.value })} required />
-            {form.unit === "BAGS" && Number(form.unitCost) > 0 && (
-              <span className="text-[11px] text-ink/45">= {money(unitCostPerKg)}/kg</span>
-            )}
-          </FormField>
           <FormField label="Moisture readings %">
             <input className={inputClass} value={form.moisture} onChange={(event) => setForm({ ...form, moisture: event.target.value })} placeholder="e.g. 12.4, 12.8, 13.1" inputMode="decimal" />
             <span className="text-[11px] text-ink/45">One reading per sample from the truck, separated by commas. Leave blank if not tested yet; you can add readings later under Delivery analysis. Above the moisture limit the delivery is held until a manager accepts it.</span>
           </FormField>
-          <button disabled={submitting} className="inline-flex min-h-11 items-center justify-center gap-2 app-button-primary disabled:opacity-60 md:col-span-4"><Plus aria-hidden className="h-4 w-4" /> {submitting ? "Saving…" : "Save intake"}</button>
+          <button disabled={submitting} className="inline-flex min-h-11 items-center justify-center gap-2 app-button-primary disabled:opacity-60 md:col-span-4"><Plus aria-hidden className="h-4 w-4" /> {submitting ? "Saving…" : "Save delivery"}</button>
           {submitError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 md:col-span-4">{submitError}</p>}
         </form>
-      ) : <Link className="mb-4 inline-flex min-h-11 items-center gap-2 app-button-primary" href="/soya-processing/intakes/create"><Plus aria-hidden className="h-4 w-4" /> Create intake</Link>}
+      ) : <Link className="mb-4 inline-flex min-h-11 items-center gap-2 app-button-primary" href="/soya-processing/intakes/create"><Plus aria-hidden className="h-4 w-4" /> Create delivery</Link>}
       {loadError && <p className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>}
       {deleteError && <p className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{deleteError}</p>}
       <SimpleRowsTable rows={rows} loading={loading} onEdit={openEdit} onDelete={(row) => { setDeleteError(""); setDeleteRow(row); }} />
-      <Modal open={!!editRow} onClose={() => setEditRow(null)} title="Edit intake">
+      <Modal open={!!editRow} onClose={() => setEditRow(null)} title="Edit delivery">
         <form onSubmit={saveEdit} className="grid gap-4">
           {editError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{editError}</p>}
           <FormField label="Receipt number"><input className={inputClass} value={editForm.receiptNumber} onChange={(event) => setEditForm({ ...editForm, receiptNumber: event.target.value })} required /></FormField>
@@ -280,9 +294,9 @@ export function SoyaIntakesPage({ create = false }: { create?: boolean }) {
         onClose={() => setDeleteRow(null)}
         onConfirm={confirmDelete}
         loading={deleting}
-        title="Delete intake?"
+        title="Delete delivery?"
         message={`This will permanently remove receipt "${deleteRow?.receiptNumber}" and reverse its inventory effect. This can't be undone.`}
-        confirmLabel="Delete intake"
+        confirmLabel="Delete delivery"
       />
     </>
   );
@@ -310,14 +324,27 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
   const cakeCandidates = useMemo(() => soyaProducts(options, "CAKE"), [options]);
   // Deliveries a run can use: still has beans, not on hold, not rejected. Oldest first, because
   // that is the one to process next. A run uses ONE delivery so its oil and cake can be measured.
+  // Only deliveries sitting in the chosen Raw warehouse are offered.
   const deliveryChoices = useMemo(
     () => options.intakes
       .filter((i) => !i.onHold && i.analysisState !== "REJECTED" && (i.remainingKg == null || Number(i.remainingKg) > 0))
+      .filter((i) => !i.warehouseId || !rawWarehouseId || i.warehouseId === rawWarehouseId)
       .slice()
       .sort((a, b) => String((a as { receivedAt?: string }).receivedAt ?? "").localeCompare(String((b as { receivedAt?: string }).receivedAt ?? ""))),
-    [options]
+    [options, rawWarehouseId]
   );
-  const defaultIntake = deliveryChoices[0];
+  // Bean stock with no delivery record of its own (moved in by transfer etc.) in the chosen store.
+  const beanProductIds = useMemo(() => new Set(soyaProducts(options, "BEANS").map((p) => p.id)), [options]);
+  const lotChoices = useMemo(
+    () => (options.beanLots ?? []).filter((l) => l.warehouseId === rawWarehouseId && beanProductIds.has(l.productId) && l.remainingKg > 0),
+    [options, rawWarehouseId, beanProductIds]
+  );
+  // "" = any available beans, oldest delivery first (the next delivery follows automatically).
+  const sourceOptions: Option[] = [
+    { id: "", name: "Any available beans (oldest first)" } as Option,
+    ...deliveryChoices.map((item) => ({ id: item.id, name: `${item.receiptNumber} · ${item.supplierName}${item.remainingKg != null ? ` · ${number(item.remainingKg)} kg left` : ""}` }) as Option),
+    ...lotChoices.map((l) => ({ id: `lot:${l.batchNumber}`, name: `${l.batchNumber} · transferred stock · ${number(l.remainingKg)} kg left` }) as Option),
+  ];
   const [editRow, setEditRow] = useState<Record<string, unknown> | null>(null);
   const [editForm, setEditForm] = useState({ batchNumber: "", processingDate: "", notes: "" });
   const [editError, setEditError] = useState("");
@@ -389,9 +416,12 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
     setSubmitError("");
     // Beans come from the chosen intake's own product when there is one;
     // oil/cake are picked on the form (pre-filled with the best catalog match).
-    const chosenIntakeId = form.intakeId || defaultIntake?.id || "";
+    // "" = any available beans (oldest first); an intake id; or "lot:<number>" for transferred stock.
+    const picked = sourceOptions.some((o) => o.id === form.intakeId) ? form.intakeId : "";
+    const chosenLot = picked.startsWith("lot:") ? lotChoices.find((l) => `lot:${l.batchNumber}` === picked) : undefined;
+    const chosenIntakeId = chosenLot ? "" : picked;
     const chosen = options.intakes.find((item) => item.id === chosenIntakeId);
-    const intakeProductId = chosen?.productId;
+    const intakeProductId = chosen?.productId ?? chosenLot?.productId;
     const beanProductId = intakeProductId || soyaProducts(options, "BEANS")[0]?.id || "";
     const oilProductId = form.oilProductId || oilCandidates[0]?.id || "";
     const cakeProductId = form.cakeProductId || cakeCandidates[0]?.id || "";
@@ -415,6 +445,7 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           oilWarehouseId,
           cakeWarehouseId,
           intakeId: chosenIntakeId || undefined,
+          beanLotNumber: chosenLot?.batchNumber,
           beanProductId,
           oilProductId,
           cakeProductId,
@@ -444,7 +475,7 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           <SelectField label="Raw warehouse" value={rawWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, rawWarehouseId: value })} />
           <SelectField label="Oil warehouse" value={oilWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, oilWarehouseId: value })} />
           <SelectField label="Cake warehouse" value={cakeWarehouseId} options={options.warehouses} onChange={(value) => setForm({ ...form, cakeWarehouseId: value })} />
-          <SelectField label="Bean delivery (used first; others follow, oldest first)" value={form.intakeId || defaultIntake?.id || ""} options={deliveryChoices.map((item) => ({ ...item, name: `${item.receiptNumber} · ${item.supplierName}${item.remainingKg !== null && item.remainingKg !== undefined ? ` · ${number(item.remainingKg)} kg left` : ""}` }))} onChange={(value) => setForm({ ...form, intakeId: value })} />
+          <SelectField label="Bean source" value={sourceOptions.some((o) => o.id === form.intakeId) ? form.intakeId : ""} options={sourceOptions} onChange={(value) => setForm({ ...form, intakeId: value })} />
           <SelectField label="Oil product" value={form.oilProductId || oilCandidates[0]?.id || ""} options={oilCandidates} onChange={(value) => setForm({ ...form, oilProductId: value })} />
           <SelectField label="Cake product" value={form.cakeProductId || cakeCandidates[0]?.id || ""} options={cakeCandidates} onChange={(value) => setForm({ ...form, cakeProductId: value })} />
           {[

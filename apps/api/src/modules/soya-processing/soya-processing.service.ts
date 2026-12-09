@@ -32,6 +32,8 @@ type RequestContext = {
 
 // Deliveries above this average moisture are held until a manager decides (the owner can change it).
 export const DEFAULT_MAX_MOISTURE_PERCENT = 13;
+// Oil expected from every kg of beans processed (12.7%).
+export const DEFAULT_EXPECTED_OIL_YIELD_PCT = 12.7;
 
 export type MoistureState = "NOT_TESTED" | "WITHIN_LIMIT" | "HELD" | "APPROVED_OVER_LIMIT" | "REJECTED";
 
@@ -73,29 +75,35 @@ export class SoyaProcessingService {
     await this.warehousePurpose.assert(user, wh, op, { overrideReason, context });
   }
 
-  async dashboard(user: AuthenticatedUser) {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers, processed] = await Promise.all([
-      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, {}), select: { quantityKg: true, totalCost: true } }),
-      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, {}), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
-      this.prisma.soyaOilOutput.findMany({ where: this.outputWhere(user, {}), select: { quantityLitres: true, unitCost: true } }),
-      this.prisma.soyaCakeOutput.findMany({ where: this.outputWhere(user, {}), select: { quantityKg: true, unitCost: true } }),
-      this.prisma.soyaWasteRecord.findMany({ where: this.outputWhere(user, {}), select: { quantityKg: true } }),
-      this.prisma.soyaProductionCost.findMany({ where: this.outputWhere(user, {}), select: { rawBeanCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedOilSalesValue: true, expectedCakeSalesValue: true } }),
+  async dashboard(user: AuthenticatedUser, rawQuery: SoyaQueryDto = {}) {
+    // Period selector: every figure is scoped to startDate..endDate (whole end day included).
+    // With no period the dashboard shows all time, and the trend charts fall back to the last 7 days.
+    const query: SoyaQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
+    const hasPeriod = !!(query.startDate || query.endDate);
+    const batchRel = hasPeriod ? { productionBatch: this.dateRange(query, "processingDate") } : {};
+    const trendFrom = hasPeriod ? {} : { processingDate: { gte: new Date(Date.now() - 7 * 86400000) } };
+    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers, processed, batchCount] = await Promise.all([
+      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, query), select: { quantityKg: true, totalCost: true } }),
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, query), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
+      this.prisma.soyaOilOutput.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityLitres: true, unitCost: true } }),
+      this.prisma.soyaCakeOutput.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityKg: true, unitCost: true } }),
+      this.prisma.soyaWasteRecord.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityKg: true } }),
+      this.prisma.soyaProductionCost.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { rawBeanCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedOilSalesValue: true, expectedCakeSalesValue: true } }),
+      // Pending sign-offs are a to-do list, not a period figure, so they stay all-time.
       this.prisma.soyaQualityCheck.count({ where: { ...this.outputWhere(user, {}), status: "PENDING" } }),
-      this.prisma.soyaSalesLink.findMany({ where: this.salesWhere(user, {}), select: { totalAmount: true } }),
+      this.prisma.soyaSalesLink.findMany({ where: { ...this.salesWhere(user, query), ...this.dateRange(query, "saleDate") }, select: { totalAmount: true } }),
       this.prisma.soyaProcessingBatch.findMany({
-        where: { ...this.batchWhere(user, {}), processingDate: { gte: sevenDaysAgo } },
+        where: { ...this.batchWhere(user, query), ...trendFrom },
         include: { oilOutputs: { select: { quantityLitres: true } }, cakeOutputs: { select: { quantityKg: true } }, wasteRecords: { select: { quantityKg: true } } },
         orderBy: { processingDate: "asc" }
       }),
-      this.prisma.soyaProcessingBatch.groupBy({ by: ["status"], where: { companyId: user.companyId, deletedAt: null }, _count: { status: true } }),
-      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, {}), include: { warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true } } }, orderBy: { receivedAt: "desc" }, take: 5 }),
-      this.prisma.soyaBeanIntake.groupBy({ by: ["qualityStatus"], where: { companyId: user.companyId, deletedAt: null }, _count: { qualityStatus: true } }),
-      this.prisma.soyaInternalTransfer.groupBy({ by: ["status"], where: this.transferWhere(user, {}), _count: { status: true } }),
+      this.prisma.soyaProcessingBatch.groupBy({ by: ["status"], where: this.batchWhere(user, query), _count: { status: true } }),
+      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, query), include: { warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true } } }, orderBy: { receivedAt: "desc" }, take: 5 }),
+      this.prisma.soyaBeanIntake.groupBy({ by: ["qualityStatus"], where: this.intakeWhere(user, query), _count: { qualityStatus: true } }),
+      this.prisma.soyaInternalTransfer.groupBy({ by: ["status"], where: this.transferWhere(user, query), _count: { status: true } }),
       this.prisma.soyaInternalTransfer.groupBy({ by: ["outputType"], where: { ...this.transferWhere(user, {}), status: "PENDING" }, _sum: { quantity: true } }),
       this.prisma.soyaInternalTransfer.findMany({
-        where: this.transferWhere(user, {}),
+        where: this.transferWhere(user, query),
         include: {
           product: { select: { name: true } },
           fromWarehouse: { select: { name: true } },
@@ -105,7 +113,8 @@ export class SoyaProcessingService {
         orderBy: { transferDate: "desc" },
         take: 5
       }),
-      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, {}), select: { beansUsedKg: true } })
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, query), select: { beansUsedKg: true } }),
+      this.prisma.soyaProcessingBatch.count({ where: this.batchWhere(user, query) })
     ]);
     const totalCost = costs.reduce((sum, cost) => sum + this.totalCost(cost), 0);
     const expectedSalesValue = costs.reduce((sum, cost) => sum + Number(cost.expectedOilSalesValue) + Number(cost.expectedCakeSalesValue), 0);
@@ -113,11 +122,19 @@ export class SoyaProcessingService {
     const oilLitres = this.sum(oilOutputs, "quantityLitres");
     const cakeKg = this.sum(cakeOutputs, "quantityKg");
     const processedKg = this.sum(processed ?? [], "beansUsedKg");
+    // Expected oil is worked out from the beans processed so far, so it moves with every batch
+    // instead of waiting for a whole delivery to be used up.
+    const expectedOilPct = await this.expectedOilYieldPct(user.companyId);
+    const expectedOilLitres = Math.round(processedKg * expectedOilPct) / 100;
     return {
       data: {
+        beansProcessedKg: processedKg,
+        expectedOilYieldPct: expectedOilPct,
+        expectedOilLitres,
+        oilVarianceLitres: Math.round((oilLitres - expectedOilLitres) * 100) / 100,
         beansReceivedKg: beansKg,
         beansReceivedCost: this.sum(intakes, "totalCost"),
-        activeBatches: batches.length,
+        activeBatches: batchCount,
         oilProducedLitres: oilLitres,
         cakeProducedKg: cakeKg,
         wasteKg: this.sum(wastes, "quantityKg"),
@@ -128,7 +145,7 @@ export class SoyaProcessingService {
         profitabilityMargin: this.margin(expectedSalesValue, totalCost),
         oilYieldPct: processedKg > 0 ? Math.round((oilLitres / processedKg) * 1000) / 10 : 0,
         cakeYieldPct: processedKg > 0 ? Math.round((cakeKg / processedKg) * 1000) / 10 : 0,
-        recentBatches: batches.map((batch) => ({ ...batch, metrics: this.batchMetrics(batch) })),
+        recentBatches: batches.map((batch) => ({ ...batch, expectedOilLitres: Math.round(Number(batch.beansUsedKg) * expectedOilPct) / 100, metrics: this.batchMetrics(batch) })),
         recentIntakes,
         trends: {
           processing: weekBatches.map((b) => ({
@@ -164,7 +181,7 @@ export class SoyaProcessingService {
     const cacheKey = `soya:opts:${user.companyId}:${user.hasGlobalAccess ? "g" : user.id}`;
     const cached = this.lookupCache.get<{ data: Record<string, unknown> }>(cacheKey);
     // The delivery list changes with every intake and processing run (kg left), so it is never cached.
-    if (cached) return { data: { ...cached.data, intakes: await this.intakeOptions(user) } };
+    if (cached) return { data: { ...cached.data, intakes: await this.intakeOptions(user), beanLots: await this.beanLotOptions(user) } };
 
     const [productionSites, warehouses, products, batches] = await Promise.all([
       this.prisma.productionSite.findMany({
@@ -193,7 +210,28 @@ export class SoyaProcessingService {
     const scopedWarehouses = await this.warehousePurpose.filterForOperation(user.companyId, warehouses, "soya.bean-intake");
     const result = { data: { productionSites, warehouses: scopedWarehouses, products, batches } };
     this.lookupCache.set(cacheKey, result);
-    return { data: { ...result.data, intakes: await this.intakeOptions(user) } };
+    return { data: { ...result.data, intakes: await this.intakeOptions(user), beanLots: await this.beanLotOptions(user) } };
+  }
+
+  // Bean stock that has no delivery record of its own (moved in by a transfer, adjusted in, or
+  // received into another store and moved on). Offered so every kg in the store can be processed.
+  private async beanLotOptions(user: AuthenticatedUser) {
+    const soyaProducts = await this.prisma.product.findMany({ where: { companyId: user.companyId, deletedAt: null, OR: [{ name: { contains: "soy" } }, { sku: { contains: "soy" } }] }, select: { id: true } });
+    if (!soyaProducts.length) return [];
+    const lots = await this.prisma.stockBatch.findMany({
+      where: {
+        companyId: user.companyId, deletedAt: null, status: "AVAILABLE", quantityRemaining: { gt: 0 }, productId: { in: soyaProducts.map((p) => p.id) },
+        ...(user.hasGlobalAccess || user.warehouseIds.length === 0 ? {} : { warehouseId: { in: user.warehouseIds } }),
+      },
+      select: { id: true, batchNumber: true, warehouseId: true, productId: true, quantityRemaining: true, createdAt: true },
+      orderBy: { createdAt: "asc" }, take: 200,
+    });
+    const own = lots.filter((l) => !/-(OIL|CAKE)$/i.test(l.batchNumber ?? ""));
+    const receipts = [...new Set(own.map((l) => (l.batchNumber ?? "").toUpperCase()))];
+    const intakes = receipts.length ? await this.prisma.soyaBeanIntake.findMany({ where: { companyId: user.companyId, deletedAt: null, receiptNumber: { in: receipts } }, select: { receiptNumber: true, warehouseId: true, productId: true } }) : [];
+    return own
+      .filter((l) => !intakes.some((i) => i.receiptNumber.toUpperCase() === (l.batchNumber ?? "").toUpperCase() && i.warehouseId === l.warehouseId && i.productId === l.productId))
+      .map((l) => ({ id: l.id, batchNumber: l.batchNumber as string, warehouseId: l.warehouseId, productId: l.productId, remainingKg: Number(l.quantityRemaining), receivedAt: l.createdAt }));
   }
 
   // Bean deliveries for the pickers: how many kg are left in each, and whether it is on hold.
@@ -212,7 +250,7 @@ export class SoyaProcessingService {
       const lot = lots.find((l) => l.batchNumber === i.receiptNumber.toUpperCase() && l.warehouseId === i.warehouseId && l.productId === i.productId);
       const avg = Number(i.moisturePercent) > 0 ? Number(i.moisturePercent) : null;
       return {
-        id: i.id, receiptNumber: i.receiptNumber, supplierName: i.supplierName, quantityKg: i.quantityKg, productId: i.productId, receivedAt: i.receivedAt,
+        id: i.id, receiptNumber: i.receiptNumber, supplierName: i.supplierName, quantityKg: i.quantityKg, productId: i.productId, warehouseId: i.warehouseId, receivedAt: i.receivedAt,
         // null = no stock lot on record (older delivery): the form falls back to the oldest stock
         remainingKg: lot ? Number(lot.quantityRemaining) : null,
         onHold: lot ? lot.status === "QUARANTINED" : false,
@@ -227,13 +265,19 @@ export class SoyaProcessingService {
     return Number.isFinite(v) && v > 0 ? v : DEFAULT_MAX_MOISTURE_PERCENT;
   }
 
+  private async expectedOilYieldPct(companyId: string): Promise<number> {
+    const row = await this.prisma.systemSetting.findFirst({ where: { companyId, key: "soya.settings", deletedAt: null }, select: { value: true } });
+    const v = Number(((row?.value ?? {}) as { expectedOilYieldPct?: number }).expectedOilYieldPct);
+    return Number.isFinite(v) && v > 0 ? v : DEFAULT_EXPECTED_OIL_YIELD_PCT;
+  }
+
   async getSettings(user: AuthenticatedUser) {
-    return { data: { maxMoisturePercent: await this.maxMoisture(user.companyId) } };
+    return { data: { maxMoisturePercent: await this.maxMoisture(user.companyId), expectedOilYieldPct: await this.expectedOilYieldPct(user.companyId) } };
   }
 
   async updateSettings(user: AuthenticatedUser, dto: UpdateSoyaSettingsDto, context: RequestContext) {
     const existing = await this.prisma.systemSetting.findFirst({ where: { companyId: user.companyId, key: "soya.settings", deletedAt: null } });
-    const value = { maxMoisturePercent: dto.maxMoisturePercent };
+    const value = { ...((existing?.value ?? {}) as Record<string, unknown>), maxMoisturePercent: dto.maxMoisturePercent, ...(dto.expectedOilYieldPct !== undefined ? { expectedOilYieldPct: dto.expectedOilYieldPct } : {}) };
     if (existing) await this.prisma.systemSetting.update({ where: { id: existing.id }, data: { value: value as never, updatedById: user.id } });
     else await this.prisma.systemSetting.create({ data: { companyId: user.companyId, key: "soya.settings", value: value as never, description: "Soya processing settings", createdById: user.id } });
     await this.writeAudit(user, "UPDATE", "SystemSetting", existing?.id ?? "soya.settings", `Set the soya bean moisture limit to ${dto.maxMoisturePercent}%`, context, {});
@@ -586,6 +630,8 @@ export class SoyaProcessingService {
       if (!intake) throw new NotFoundException("Soya bean intake was not found.");
       if (intake.qualityStatus === "REJECTED") throw new BadRequestException(`Delivery ${intake.receiptNumber} was rejected and can't be processed.`);
       preferredReceipt = intake.receiptNumber?.toUpperCase();
+    } else if (dto.beanLotNumber) {
+      preferredReceipt = dto.beanLotNumber.toUpperCase();
     }
     const batchNumber = dto.batchNumber?.toUpperCase() ?? (await nextRef(this.prisma, user.companyId, "SPB"));
     // M10: previously always costed from the most-recently-received intake

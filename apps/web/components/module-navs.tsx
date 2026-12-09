@@ -58,7 +58,7 @@ export const FEED_GROUPS: ModuleNavGroup[] = [
 
 export const SOYA_GROUPS: ModuleNavGroup[] = [
   { label: "Overview", icon: LayoutDashboard, items: [
-    { href: "/soya-processing", label: "Dashboard", exact: true }, { href: "/soya-processing/intakes", label: "Intakes" },
+    { href: "/soya-processing", label: "Dashboard", exact: true }, { href: "/soya-processing/intakes", label: "Deliveries" },
     { href: "/soya-processing/delivery-analysis", label: "Delivery analysis" } ] },
   { label: "Production", icon: Sprout, items: [
     { href: "/soya-processing/batches", label: "Batches" }, { href: "/soya-processing/quality-control", label: "Quality control" } ] },

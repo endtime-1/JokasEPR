@@ -31,8 +31,8 @@ export class SoyaProcessingController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.SOYA_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.soyaService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto) {
+    return this.soyaService.dashboard(user, query);
   }
 
   @Get("options")

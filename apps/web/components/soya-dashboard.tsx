@@ -16,7 +16,7 @@ import {
   Truck,
   Zap
 } from "lucide-react";
-import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
+import { ApiEnvelope, apiFetch } from "../lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -35,6 +35,7 @@ type IntakeRow = {
 type BatchRow = {
   id: string;
   batchNumber: string;
+  expectedOilLitres?: number;
   status: string;
   processingDate: string;
   metrics?: { totalCost: number; expectedSalesValue: number; profitMargin: number };
@@ -79,6 +80,10 @@ type DashboardData = {
   profitabilityMargin: number;
   oilYieldPct: number;
   cakeYieldPct: number;
+  beansProcessedKg?: number;
+  expectedOilYieldPct?: number;
+  expectedOilLitres?: number;
+  oilVarianceLitres?: number;
   recentBatches: BatchRow[];
   recentIntakes: IntakeRow[];
   trends: { processing: TrendPoint[] };
@@ -97,13 +102,49 @@ function fmtGhs(n: number) {
   return `GHS ${fmt(n, 2)}`;
 }
 
-function buildTrend(raw: TrendPoint[], valueKey: "oilLitres" | "cakeKg" | "wasteKg", days = 7) {
+// ─── Period selector (same presets as the main dashboard) ─────────────────────
+
+type DatePreset = "today" | "7d" | "30d" | "mtd" | "qtd" | "ytd";
+
+const PRESETS: { id: DatePreset; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "7d", label: "7 days" },
+  { id: "30d", label: "30 days" },
+  { id: "mtd", label: "MTD" },
+  { id: "qtd", label: "QTD" },
+  { id: "ytd", label: "YTD" }
+];
+
+function isoDay(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+function applyPreset(preset: DatePreset): { startDate: string; endDate: string } {
+  const today = new Date();
+  const end = isoDay(today);
+  if (preset === "today") return { startDate: end, endDate: end };
+  if (preset === "7d") { const s = new Date(today); s.setDate(s.getDate() - 6); return { startDate: isoDay(s), endDate: end }; }
+  if (preset === "30d") { const s = new Date(today); s.setDate(s.getDate() - 29); return { startDate: isoDay(s), endDate: end }; }
+  if (preset === "mtd") return { startDate: isoDay(new Date(Date.UTC(today.getFullYear(), today.getMonth(), 1))), endDate: end };
+  if (preset === "qtd") return { startDate: isoDay(new Date(Date.UTC(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1))), endDate: end };
+  return { startDate: isoDay(new Date(Date.UTC(today.getFullYear(), 0, 1))), endDate: end };
+}
+
+// One point per day for periods up to 31 days, otherwise one point per 7-day block.
+function buildTrend(raw: TrendPoint[], valueKey: "oilLitres" | "cakeKg" | "wasteKg", startDate: string, endDate: string) {
+  const start = new Date(`${startDate}T00:00:00Z`).getTime();
+  const end = new Date(`${endDate}T00:00:00Z`).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
+  const totalDays = Math.round((end - start) / 86400000) + 1;
+  const step = totalDays > 31 ? 7 : 1;
   const result: Array<{ label: string; value: number }> = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000);
-    const dateStr = d.toISOString().slice(0, 10);
-    const dayBatches = raw.filter((r) => String(r.date).slice(0, 10) === dateStr);
-    result.push({ label: d.toLocaleDateString("en-US", { weekday: "short" }), value: dayBatches.reduce((s, r) => s + r[valueKey], 0) });
+  for (let offset = 0; offset < totalDays; offset += step) {
+    const from = start + offset * 86400000;
+    const to = Math.min(from + step * 86400000, end + 86400000);
+    const value = raw
+      .filter((r) => { const t = new Date(`${String(r.date).slice(0, 10)}T00:00:00Z`).getTime(); return t >= from && t < to; })
+      .reduce((s, r) => s + r[valueKey], 0);
+    result.push({ label: new Date(from).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }), value });
   }
   return result;
 }
@@ -201,6 +242,8 @@ function TrendChart({ points, color, label, unit = "" }: {
   label: string;
   unit?: string;
 }) {
+  // Long periods get crowded: show roughly 8 evenly spaced labels.
+  const labelEvery = Math.max(1, Math.ceil(points.length / 8));
   const max = Math.max(...points.map((p) => p.value), 1);
   const total = points.reduce((s, p) => s + p.value, 0);
   const W = 500, PL = 10, PB = 72, PT = 8;
@@ -217,7 +260,7 @@ function TrendChart({ points, color, label, unit = "" }: {
     <div className="app-card overflow-hidden">
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <h4 className="text-sm font-bold text-ink">{label}</h4>
-        <span className="text-xs font-semibold text-ink/40">7-day: {fmt(total)}{unit}</span>
+        <span className="text-xs font-semibold text-ink/40">Total: {fmt(total)}{unit}</span>
       </div>
       <div className="px-4 pb-3 pt-4">
         <svg viewBox={`0 0 ${W} ${PB + 18}`} className="h-28 w-full" aria-label={label}>
@@ -241,7 +284,7 @@ function TrendChart({ points, color, label, unit = "" }: {
           )}
         </svg>
         <div className="mt-1 flex justify-between">
-          {points.map((p, i) => <span key={i} className="text-[10px] text-ink/35">{p.label}</span>)}
+          {points.map((p, i) => <span key={i} className="text-[10px] text-ink/35">{i % labelEvery === 0 ? p.label : ""}</span>)}
         </div>
       </div>
     </div>
@@ -310,14 +353,23 @@ function TransferStatusPanel({ transfers }: { transfers: TransferSummary }) {
   );
 }
 
-function YieldPanel({ oilYieldPct, cakeYieldPct, beansKg }: {
+function YieldPanel({ oilYieldPct, cakeYieldPct, beansKg, expectedPct, expectedLitres, actualLitres, varianceLitres }: {
   oilYieldPct: number; cakeYieldPct: number; beansKg: number;
+  expectedPct: number; expectedLitres: number; actualLitres: number; varianceLitres: number;
 }) {
   const lossPercent = Math.max(0, Math.round((100 - oilYieldPct - cakeYieldPct) * 10) / 10);
   return (
     <div className="app-card p-4">
       <h4 className="mb-4 text-sm font-bold text-ink">Processing Efficiency</h4>
       <div className="space-y-4">
+        <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs">
+          <p className="font-bold text-teal-800">Expected oil · {expectedPct}% of beans processed</p>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            <div><p className="text-[10px] uppercase text-ink/40">Expected</p><p className="font-bold text-ink">{fmt(expectedLitres, 1)} L</p></div>
+            <div><p className="text-[10px] uppercase text-ink/40">Actual</p><p className="font-bold text-teal-700">{fmt(actualLitres, 1)} L</p></div>
+            <div><p className="text-[10px] uppercase text-ink/40">Variance</p><p className={`font-bold ${varianceLitres < 0 ? "text-red-600" : "text-emerald-700"}`}>{varianceLitres > 0 ? "+" : ""}{fmt(varianceLitres, 1)} L</p></div>
+          </div>
+        </div>
         <div>
           <div className="mb-1.5 flex justify-between text-xs">
             <span className="font-medium text-ink/60">Oil Yield</span>
@@ -381,6 +433,7 @@ function RecentBatchCard({ batch }: { batch: BatchRow }) {
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-ink/40">Oil</p>
           <p className="mt-0.5 font-bold text-teal-700">{fmt(oilLitres)} L</p>
+          {batch.expectedOilLitres !== undefined && <p className="text-[10px] text-ink/40">exp. {fmt(batch.expectedOilLitres, 1)} L</p>}
         </div>
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-ink/40">Cake</p>
@@ -405,7 +458,7 @@ function RecentBatchCard({ batch }: { batch: BatchRow }) {
 
 function QuickActions() {
   const actions = [
-    { href: "/soya-processing/intakes/create",   label: "Record Intake", icon: Package,      color: "text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100" },
+    { href: "/soya-processing/intakes/create",   label: "Create Delivery", icon: Package,      color: "text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100" },
     { href: "/soya-processing/batches/create",   label: "New Batch",     icon: Factory,      color: "text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100" },
     { href: "/soya-processing/quality-control",  label: "QC Check",      icon: CircleCheckBig, color: "text-amber-700 bg-amber-50 border-amber-200 hover:bg-amber-100" },
     { href: "/soya-processing/oil-stock",        label: "Oil Stock",     icon: Droplets,     color: "text-teal-700 bg-teal-50 border-teal-200 hover:bg-teal-100" },
@@ -441,8 +494,8 @@ function RecentIntakesTable({ intakes }: { intakes: IntakeRow[] }) {
     <section className="mb-8">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-bold text-ink">Recent Bean Intakes</h3>
-          <p className="text-xs text-ink/40">Latest soyabean receipts from suppliers</p>
+          <h3 className="text-sm font-bold text-ink">Recent Deliveries</h3>
+          <p className="text-xs text-ink/40">Latest soyabean deliveries from suppliers</p>
         </div>
         <Link href="/soya-processing/intakes" className="flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
           View all <ArrowRight className="h-3 w-3" />
@@ -464,7 +517,7 @@ function RecentIntakesTable({ intakes }: { intakes: IntakeRow[] }) {
           <tbody className="divide-y divide-line">
             {intakes.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink/40">No intakes recorded yet.</td>
+                <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink/40">No deliveries in this period.</td>
               </tr>
             )}
             {intakes.map((row) => (
@@ -494,30 +547,32 @@ function RecentIntakesTable({ intakes }: { intakes: IntakeRow[] }) {
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export function SoyaDashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(() => getCachedFirst<ApiEnvelope<DashboardData>>("/soya-processing/dashboard")?.data ?? null);
-  const [loading, setLoading] = useState(!hasCached("/soya-processing/dashboard"));
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [activePreset, setActivePreset] = useState<DatePreset | null>("30d");
+  const [range, setRange] = useState(() => applyPreset("30d"));
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  async function load() {
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError("");
-    try {
-      const response = await apiFetch<ApiEnvelope<DashboardData>>("/soya-processing/dashboard");
-      setData(response.data);
-      setLastRefresh(new Date());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load soya processing data.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    const qs = new URLSearchParams({ startDate: range.startDate, endDate: range.endDate }).toString();
+    apiFetch<ApiEnvelope<DashboardData>>(`/soya-processing/dashboard?${qs}`)
+      .then((response) => { if (!cancelled) { setData(response.data); setLastRefresh(new Date()); } })
+      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load soya processing data."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [range, refreshKey]);
 
-  useEffect(() => { void load(); }, []);
+  const load = () => setRefreshKey((k) => k + 1);
+  const periodLabel = activePreset ? PRESETS.find((p) => p.id === activePreset)?.label ?? "" : `${range.startDate} → ${range.endDate}`;
 
-  const oilTrend = buildTrend(data?.trends.processing ?? [], "oilLitres");
-  const cakeTrend = buildTrend(data?.trends.processing ?? [], "cakeKg");
-  const wasteTrend = buildTrend(data?.trends.processing ?? [], "wasteKg");
+  const oilTrend = buildTrend(data?.trends.processing ?? [], "oilLitres", range.startDate, range.endDate);
+  const cakeTrend = buildTrend(data?.trends.processing ?? [], "cakeKg", range.startDate, range.endDate);
+  const wasteTrend = buildTrend(data?.trends.processing ?? [], "wasteKg", range.startDate, range.endDate);
   const batchTotal = (data?.batchStats ?? []).reduce((s, r) => s + r.count, 0);
   const intakeTotal = (data?.intakeStats ?? []).reduce((s, r) => s + r.count, 0);
   const totalStockValue = (data?.oilStockValue ?? 0) + (data?.cakeStockValue ?? 0);
@@ -536,7 +591,7 @@ export function SoyaDashboardPage() {
               Soya Processing Operations
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
-              Bean intake, processing batches, oil and cake yields, quality, stock, and profitability
+              Bean deliveries, processing batches, oil and cake yields, quality, stock, and profitability
             </p>
           </div>
           <button onClick={() => void load()} disabled={loading} className="app-button-secondary">
@@ -546,16 +601,49 @@ export function SoyaDashboardPage() {
         </div>
       </div>
 
+      {/* Period selector — same presets and From/To dates as the main dashboard */}
+      <div className="app-card mb-6 flex flex-wrap items-end justify-between gap-4 px-5 py-4">
+        <div>
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-ink/45">Period</p>
+          <div className="flex flex-wrap gap-1.5">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => { setActivePreset(p.id); setRange(applyPreset(p.id)); }}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  activePreset === p.id ? "bg-brand text-white shadow-sm" : "bg-field text-ink/60 hover:bg-line hover:text-ink"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="grid gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink/45">From</span>
+            <input className="app-control text-sm" type="date" value={range.startDate} max={range.endDate}
+              onChange={(e) => { if (e.target.value) { setActivePreset(null); setRange((r) => ({ ...r, startDate: e.target.value })); } }} />
+          </label>
+          <label className="grid gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink/45">To</span>
+            <input className="app-control text-sm" type="date" value={range.endDate} min={range.startDate}
+              onChange={(e) => { if (e.target.value) { setActivePreset(null); setRange((r) => ({ ...r, endDate: e.target.value })); } }} />
+          </label>
+        </div>
+      </div>
+
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
       {data && <AlertBanner pendingQC={data.pendingQualityChecks} />}
 
       {/* KPI Row 1 */}
       <section className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Beans Received" value={`${fmt(data?.beansReceivedKg ?? 0)} kg`} sub={`Cost: ${fmtGhs(data?.beansReceivedCost ?? 0)}`} icon={Package} color="blue" href="/soya-processing/intakes" />
-        <KpiCard label="Oil Produced" value={`${fmt(data?.oilProducedLitres ?? 0)} L`} sub={`Yield: ${data?.oilYieldPct ?? 0}% of beans`} icon={Droplets} color="teal" href="/soya-processing/oil-stock" />
+        <KpiCard label="Beans Delivered" value={`${fmt(data?.beansReceivedKg ?? 0)} kg`} sub={`Cost: ${fmtGhs(data?.beansReceivedCost ?? 0)}`} icon={Package} color="blue" href="/soya-processing/intakes" />
+        <KpiCard label="Oil Produced" value={`${fmt(data?.oilProducedLitres ?? 0)} L`} sub={`Expected ${fmt(data?.expectedOilLitres ?? 0)} L (${data?.expectedOilYieldPct ?? 12.7}%) · Actual ${data?.oilYieldPct ?? 0}%`} icon={Droplets} color="teal" href="/soya-processing/oil-stock" />
         <KpiCard label="Cake Produced" value={`${fmt(data?.cakeProducedKg ?? 0)} kg`} sub={`Yield: ${data?.cakeYieldPct ?? 0}% of beans`} icon={Package} color="amber" href="/soya-processing/cake-stock" />
-        <KpiCard label="Active Batches" value={String(data?.activeBatches ?? 0)} sub="Recent processing runs" icon={Factory} color={(data?.activeBatches ?? 0) > 0 ? "green" : "default"} href="/soya-processing/batches" />
+        <KpiCard label="Batches" value={String(data?.activeBatches ?? 0)} sub="Processing runs in period" icon={Factory} color={(data?.activeBatches ?? 0) > 0 ? "green" : "default"} href="/soya-processing/batches" />
       </section>
 
       {/* KPI Row 2 */}
@@ -569,24 +657,25 @@ export function SoyaDashboardPage() {
           color={(data?.transfers.byStatus.find((r) => r.status === "PENDING")?.count ?? 0) > 0 ? "amber" : "default"}
           href="/soya-processing/internal-transfer"
         />
-        <KpiCard label="External Sales" value={fmtGhs(data?.externalSalesValue ?? 0)} sub="All-time sales revenue" icon={ShoppingCart} color="green" />
+        <KpiCard label="External Sales" value={fmtGhs(data?.externalSalesValue ?? 0)} sub="Sales revenue in period" icon={ShoppingCart} color="green" />
         <KpiCard label="Wastage" value={`${fmt(data?.wasteKg ?? 0)} kg`} sub="Total processing waste" icon={Zap} color={(data?.wasteKg ?? 0) > 500 ? "red" : "default"} />
         <KpiCard label="Profit Margin" value={`${data?.profitabilityMargin ?? 0}%`} sub="Expected vs. cost" icon={TrendingUp} color={(data?.profitabilityMargin ?? 0) > 10 ? "green" : (data?.profitabilityMargin ?? 0) > 0 ? "amber" : "red"} />
       </section>
 
       {/* SVG Trend Charts */}
       <section className="mb-8 grid gap-4 lg:grid-cols-3">
-        <TrendChart points={oilTrend} color="#14b8a6" label="7-Day Oil Output" unit=" L" />
-        <TrendChart points={cakeTrend} color="#f59e0b" label="7-Day Cake Output" unit=" kg" />
-        <TrendChart points={wasteTrend} color="#ef4444" label="7-Day Waste" unit=" kg" />
+        <TrendChart points={oilTrend} color="#14b8a6" label={`Oil Output · ${periodLabel}`} unit=" L" />
+        <TrendChart points={cakeTrend} color="#f59e0b" label={`Cake Output · ${periodLabel}`} unit=" kg" />
+        <TrendChart points={wasteTrend} color="#ef4444" label={`Waste · ${periodLabel}`} unit=" kg" />
       </section>
 
       {/* Analytics Row: Status Breakdowns + Yield Efficiency + Transfers */}
       <section className="mb-8 grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
         <StatusBreakdown title="Batch Status" stats={data?.batchStats ?? []} total={batchTotal} href="/soya-processing/batches" />
-        <StatusBreakdown title="Intake Quality" stats={data?.intakeStats ?? []} total={intakeTotal} href="/soya-processing/intakes" />
+        <StatusBreakdown title="Delivery Quality" stats={data?.intakeStats ?? []} total={intakeTotal} href="/soya-processing/intakes" />
         <TransferStatusPanel transfers={data?.transfers ?? { byStatus: [], pendingOilQty: 0, pendingCakeQty: 0, recent: [] }} />
-        <YieldPanel oilYieldPct={data?.oilYieldPct ?? 0} cakeYieldPct={data?.cakeYieldPct ?? 0} beansKg={data?.beansReceivedKg ?? 0} />
+        <YieldPanel oilYieldPct={data?.oilYieldPct ?? 0} cakeYieldPct={data?.cakeYieldPct ?? 0} beansKg={data?.beansProcessedKg ?? 0}
+          expectedPct={data?.expectedOilYieldPct ?? 12.7} expectedLitres={data?.expectedOilLitres ?? 0} actualLitres={data?.oilProducedLitres ?? 0} varianceLitres={data?.oilVarianceLitres ?? 0} />
       </section>
 
       <RecentIntakesTable intakes={data?.recentIntakes ?? []} />

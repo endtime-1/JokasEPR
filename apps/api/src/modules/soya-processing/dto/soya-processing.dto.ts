@@ -121,6 +121,13 @@ export class CreateSoyaProcessingBatchDto {
   @IsUUID()
   intakeId?: string;
 
+  // Stock lot to draw from when the beans have no intake record (e.g. beans moved in by a
+  // stock transfer). Ignored when intakeId is given.
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  beanLotNumber?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(80)
@@ -401,4 +408,11 @@ export class UpdateSoyaSettingsDto {
   @Min(1)
   @Max(40)
   maxMoisturePercent!: number;
+
+  // Expected oil as a % of the beans processed (default 12.7). Used to show expected vs actual oil as batches are processed.
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(50)
+  expectedOilYieldPct?: number;
 }
