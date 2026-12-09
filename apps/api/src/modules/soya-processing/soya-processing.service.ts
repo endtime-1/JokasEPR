@@ -160,8 +160,37 @@ export class SoyaProcessingService {
     // instead of waiting for a whole delivery to be used up.
     const expectedOilPct = await this.expectedOilYieldPct(user.companyId);
     const expectedOilLitres = Math.round(processedKg * expectedOilPct) / 100;
+    // Lifetime bean account: independent of the period picker. Beans not yet processed are stock, never waste.
+    const [ltIn, ltProc, ltOil, ltCake, ltWaste] = await Promise.all([
+      this.prisma.soyaBeanIntake.aggregate({ where: this.intakeWhere(user, {}), _sum: { quantityKg: true }, _count: { _all: true } }),
+      this.prisma.soyaProcessingBatch.aggregate({ where: this.batchWhere(user, {}), _sum: { beansUsedKg: true }, _count: { _all: true } }),
+      this.prisma.soyaOilOutput.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityLitres: true } }),
+      this.prisma.soyaCakeOutput.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityKg: true } }),
+      this.prisma.soyaWasteRecord.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityKg: true } })
+    ]);
+    const ltDelivered = Number(ltIn._sum.quantityKg ?? 0);
+    const ltProcessed = Number(ltProc._sum.beansUsedKg ?? 0);
+    const ltOilL = Number(ltOil._sum.quantityLitres ?? 0);
+    const ltCakeKg = Number(ltCake._sum.quantityKg ?? 0);
+    const ltWasteKg = Number(ltWaste._sum.quantityKg ?? 0);
+    const lifetime = {
+      deliveries: ltIn._count._all,
+      batches: ltProc._count._all,
+      deliveredKg: round1(ltDelivered),
+      processedKg: round1(ltProcessed),
+      // Delivered minus processed: beans still waiting to be processed (stock, not a loss).
+      toProcessKg: round1(ltDelivered - ltProcessed),
+      oilL: round1(ltOilL),
+      cakeKg: round1(ltCakeKg),
+      wasteKg: round1(ltWasteKg),
+      // Processed beans that came out as none of oil, cake or recorded waste (moisture, dust, shrinkage).
+      processLossKg: round1(Math.max(ltProcessed - ltOilL - ltCakeKg - ltWasteKg, 0)),
+      oilYieldPct: ltProcessed > 0 ? Math.round((ltOilL / ltProcessed) * 1000) / 10 : 0,
+      cakeYieldPct: ltProcessed > 0 ? Math.round((ltCakeKg / ltProcessed) * 1000) / 10 : 0
+    };
     return {
       data: {
+        lifetime,
         beansProcessedKg: processedKg,
         expectedOilYieldPct: expectedOilPct,
         expectedOilLitres,

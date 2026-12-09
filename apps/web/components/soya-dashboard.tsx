@@ -45,6 +45,7 @@ type DashboardData = {
   };
   transferDestinations?: Dest[];
   stockNow?: { beans: StockBucket; oil: StockBucket; cake: StockBucket };
+  lifetime?: { deliveries: number; batches: number; deliveredKg: number; processedKg: number; toProcessKg: number; oilL: number; cakeKg: number; wasteKg: number; processLossKg: number; oilYieldPct: number; cakeYieldPct: number };
   trends: {
     deliveries?: Array<{ date: string; kg: number }>;
     sales?: Array<{ date: string; oilKg: number; cakeKg: number; amountOil: number; amountCake: number }>;
@@ -343,15 +344,63 @@ export function SoyaDashboardPage() {
           )}
         </section>
 
+        {/* Bean account: lifetime, independent of the period picker */}
+        {data?.lifetime && (() => {
+          const lt = data.lifetime;
+          const pctOf = (n: number) => (lt.deliveredKg > 0 ? Math.min(Math.max((n / lt.deliveredKg) * 100, 0), 100) : 0);
+          const onHand = stock?.beans.total ?? 0;
+          const gap = Math.round((onHand - lt.toProcessKg) * 10) / 10;
+          const row = (label: string, kg: number, color: string, note: string, unit = "kg") => (
+            <div className="rounded-xl border border-line bg-white p-4">
+              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-ink/50"><span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} aria-hidden />{label}</p>
+              <p className="mt-1 text-2xl font-extrabold tabular-nums text-ink">{fmt(kg, unit === "L" ? 1 : 0)} <span className="text-sm font-semibold text-ink/45">{unit}</span></p>
+              {unit === "kg" && <p className="text-sm font-semibold text-ink/70">{bags(kg)} bags</p>}
+              <p className="mt-1 text-xs leading-snug text-ink/50">{note}</p>
+            </div>
+          );
+          return (
+            <Card className="mb-6" title="Bean account — all time" subtitle="Everything since the start. This does not change with the period picker above." icon={Warehouse}>
+              <div className="p-5">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {row("Beans received", lt.deliveredKg, "#6d4cc2", `${lt.deliveries} deliver${lt.deliveries === 1 ? "y" : "ies"} in total`)}
+                  {row("Beans processed", lt.processedKg, "#0a8a20", `${lt.batches} batch${lt.batches === 1 ? "" : "es"} · ${fmt(pctOf(lt.processedKg), 0)}% of what was received`)}
+                  {row("Still to be processed", lt.toProcessKg, "#2f6fd6", "Received minus processed. This is stock waiting, not waste.")}
+                  {row("Cake gained", lt.cakeKg, SOYA_COLORS.cake, `${lt.cakeYieldPct}% of the processed beans`)}
+                </div>
+                <div className="mt-4" role="img" aria-label="Received beans split into processed and still to be processed">
+                  <div className="flex h-5 overflow-hidden rounded-full bg-line">
+                    <div style={{ width: `${pctOf(lt.processedKg)}%`, background: "#0a8a20" }} title="Processed" />
+                    <div style={{ width: `${pctOf(Math.max(lt.toProcessKg, 0))}%`, background: "#2f6fd6" }} title="Still to be processed" />
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-5 text-xs text-ink/60">
+                    <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: "#0a8a20" }} />Processed {fmt(pctOf(lt.processedKg), 0)}%</span>
+                    <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: "#2f6fd6" }} />Not yet processed {fmt(pctOf(Math.max(lt.toProcessKg, 0)), 0)}%</span>
+                  </div>
+                </div>
+                <div className="mt-4 rounded-xl bg-surface-muted/60 p-4 text-sm leading-relaxed text-ink/75">
+                  <p className="mb-1 font-bold text-ink">What came out of the {fmt(lt.processedKg)} kg processed</p>
+                  <p>Oil <b className="text-ink">{fmt(lt.oilL, 1)} L</b> ({lt.oilYieldPct}%) · Cake <b className="text-ink">{fmt(lt.cakeKg)} kg</b> ({lt.cakeYieldPct}%) · Recorded waste <b className="text-ink">{fmt(lt.wasteKg)} kg</b> · Moisture, dust and other loss <b className="text-ink">{fmt(lt.processLossKg)} kg</b></p>
+                  <p className="mt-1 text-xs text-ink/50">Only beans that went through the plant are counted here. Beans waiting in store are never counted as waste.</p>
+                </div>
+                {Math.abs(gap) >= 50 && (
+                  <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
+                    Check the store: books say {fmt(lt.toProcessKg)} kg of beans are waiting, but the store shows {fmt(onHand)} kg ({gap > 0 ? "+" : ""}{fmt(gap)} kg difference).
+                  </p>
+                )}
+              </div>
+            </Card>
+          );
+        })()}
+
         {/* Headline numbers: kg first, bags beside it; oil in litres (1 L = 1 kg) */}
         <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Beans delivered" value={fmt(data?.beansReceivedKg)} unit="kg" icon={Truck} tone="violet" href="/soya-processing/intakes"
+          <Kpi label={`Beans delivered · ${periodLabel}`} value={fmt(data?.beansReceivedKg)} unit="kg" icon={Truck} tone="violet" href="/soya-processing/intakes"
             sub={<><b className="text-ink/75">{bags(data?.beansReceivedKg ?? 0)} bags</b> · cost {ghs(data?.beansReceivedCost ?? 0)}</>} />
-          <Kpi label="Beans processed" value={fmt(data?.beansProcessedKg)} unit="kg" icon={Factory} tone="green" href="/soya-processing/batches"
+          <Kpi label={`Beans processed · ${periodLabel}`} value={fmt(data?.beansProcessedKg)} unit="kg" icon={Factory} tone="green" href="/soya-processing/batches"
             sub={<><b className="text-ink/75">{bags(data?.beansProcessedKg ?? 0)} bags</b> · {data?.activeBatches ?? 0} batch{(data?.activeBatches ?? 0) === 1 ? "" : "es"}</>} />
-          <Kpi label="Oil produced" value={fmt(data?.oilProducedLitres, 1)} unit="L" icon={Droplets} tone="blue" href="/soya-processing/oil-stock"
+          <Kpi label={`Oil produced · ${periodLabel}`} value={fmt(data?.oilProducedLitres, 1)} unit="L" icon={Droplets} tone="blue" href="/soya-processing/oil-stock"
             sub={<>Expected <b className="text-ink/75">{fmt(data?.expectedOilLitres, 1)} L</b> at {data?.expectedOilYieldPct ?? 12.7}% · actual {data?.oilYieldPct ?? 0}%{(data?.beansProcessedKg ?? 0) > 0 && <span className={`ml-1.5 font-bold ${(data?.oilVarianceLitres ?? 0) < 0 ? "text-red-600" : "text-emerald-700"}`}>{(data?.oilVarianceLitres ?? 0) > 0 ? "+" : ""}{fmt(data?.oilVarianceLitres, 1)} L</span>}</>} />
-          <Kpi label="Cake produced" value={fmt(data?.cakeProducedKg)} unit="kg" icon={Package} tone="orange" href="/soya-processing/cake-stock"
+          <Kpi label={`Cake produced · ${periodLabel}`} value={fmt(data?.cakeProducedKg)} unit="kg" icon={Package} tone="orange" href="/soya-processing/cake-stock"
             sub={<><b className="text-ink/75">{bags(data?.cakeProducedKg ?? 0)} bags</b> · {data?.cakeYieldPct ?? 0}% of beans</>} />
         </section>
 
