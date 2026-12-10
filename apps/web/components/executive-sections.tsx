@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { ArrowRight, Bird, Boxes, Factory, ShoppingCart, Wheat, type LucideIcon } from "lucide-react";
 import { toBags, toCrates } from "../lib/units";
+import { OwnerPoultryCards } from "./owner-poultry-cards";
+
+// "owner" is this business's layout; "standard" is the general grid kept for SaaS.
+const OWNER_LAYOUT = process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT !== "standard";
 
 type SectionCard = {
   key: string;
@@ -19,7 +23,11 @@ export type DashboardSection = {
   icon: string;
   moduleHref: string;
   cards: SectionCard[];
+  // Poultry only: deaths in the current flocks, and any other change to their count.
+  flock?: { deaths: number; other: number };
 };
+export type SectionFilters = { startDate: string; endDate: string; farmId: string };
+export type CardSkin = { wrap: string; val: string; dot: string };
 
 const ICONS: Record<string, LucideIcon> = { bird: Bird, wheat: Wheat, factory: Factory, cart: ShoppingCart, boxes: Boxes };
 
@@ -39,8 +47,8 @@ function fmt(value: number, unit?: string): string {
   return n;
 }
 
-function MetricCard({ card }: { card: SectionCard }) {
-  const t = TONE[card.tone];
+export function MetricCard({ card, skin }: { card: SectionCard; skin?: CardSkin }) {
+  const t = skin ?? TONE[card.tone];
   // Eggs -> crates, kg -> bags (headline); the original pieces / kilos go underneath.
   const conv = card.unit === "eggs" ? toCrates(card.value) : card.unit === "kg" ? toBags(card.value) : null;
   // A "N bags" note on a kg card would just repeat the headline.
@@ -73,7 +81,7 @@ function MetricCard({ card }: { card: SectionCard }) {
   );
 }
 
-export function ExecutiveSections({ sections }: { sections: DashboardSection[] }) {
+export function ExecutiveSections({ sections, filters }: { sections: DashboardSection[]; filters: SectionFilters }) {
   return (
     <div className="space-y-6">
       {sections.map((section) => {
@@ -93,11 +101,15 @@ export function ExecutiveSections({ sections }: { sections: DashboardSection[] }
                 <ArrowRight aria-hidden className="h-3.5 w-3.5" />
               </Link>
             </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-              {section.cards.map((card) => (
-                <MetricCard key={card.key} card={card} />
-              ))}
-            </div>
+            {OWNER_LAYOUT && section.key === "poultry" && section.flock ? (
+              <OwnerPoultryCards section={section} filters={filters} />
+            ) : (
+              <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+                {section.cards.map((card) => (
+                  <MetricCard key={card.key} card={card} />
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

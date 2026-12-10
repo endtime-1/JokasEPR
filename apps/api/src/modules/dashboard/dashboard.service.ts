@@ -31,7 +31,8 @@ type SectionCard = {
   tone: Card["tone"];
   href: string;
 };
-type DashboardSection = {
+type DashboardSection = {
+  flock?: { deaths: number; other: number };
   key: string;
   label: string;
   icon: string;
@@ -234,6 +235,18 @@ export class DashboardService {
       this.logger.error(`executive dashboard failed to load for company ${user.companyId}: ${message}`);
       throw new InternalServerErrorException("Executive dashboard failed to load");
     }
+  }
+
+  // Deaths between two dates, for the calendar on the owner's mortality card.
+  async mortalityBetween(user: AuthenticatedUser, query: DashboardQueryDto) {
+    this.assertCompany(user, query.companyId);
+    this.assertScope(user, query.farmId, user.farmIds, "farm");
+    const range = this.resolveRange(query);
+    const total = await this.prisma.mortalityRecord.aggregate({
+      where: { companyId: user.companyId, deletedAt: null, ...this.liveFarmFilter(user, query), recordDate: { gte: range.start, lte: range.end } },
+      _sum: { birdCount: true }
+    });
+    return { data: { total: Number(total._sum.birdCount ?? 0) } };
   }
 
   // ── My Daily Duties ──────────────────────────────────────────────────────
@@ -1173,7 +1186,7 @@ export class DashboardService {
       openingBirds, mortToDate, mort7, eggsToDate, eggs7, feedToDate, feed7,
       finishedFeedKg, targetSum, mrpRequiredKg, mrpShortageKg, feedProducedToDate,
       beanStockKg, oilProducedToDate, cakeProducedToDate, oilStockValue, salesMade,
-      storeStats,
+      storeStats, currentFlockDeaths,
     ] = await Promise.all([
       run(() => this.prisma.flockBatch.aggregate({ where: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF }, _sum: { openingBirdCount: true } }).then((r) => num(r._sum.openingBirdCount))),
       run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
@@ -1206,6 +1219,8 @@ export class DashboardService {
           this.prisma.stockBatch.findMany({ where: { warehouseId: w.id, deletedAt: null, status: "AVAILABLE" as never, quantityRemaining: { gt: 0 }, unitCost: { not: null } }, select: { quantityRemaining: true, unitCost: true } }).then((rows) => rows.reduce((s, b) => s + num(b.quantityRemaining) * num(b.unitCost), 0)),
         ]).then(([qty, value]) => ({ id: w.id, name: w.name, code: w.code, type: w.type, farmName: w.farm?.name ?? "", branchName: w.branch?.name ?? "", qty, value })),
       ))),
+      // Deaths in the same flocks that opening stock and current stock count.
+      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, flockBatch: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF } }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
     ]);
 
     const ghs = (n: number) => `GHS ${Math.round(n).toLocaleString("en-GH")}`;
@@ -1213,6 +1228,7 @@ export class DashboardService {
 
     const poultry: DashboardSection = {
       key: "poultry", label: "Poultry", icon: "bird", moduleHref: "/poultry",
+      flock: { deaths: currentFlockDeaths, other: num(current.totalBirds) - (openingBirds - currentFlockDeaths) },
       cards: [
         { key: "openingBirds", label: "Opening stock", value: openingBirds, unit: "birds", tone: "neutral", href: "/poultry/batches" },
         { key: "currentBirds", label: "Current bird stock", value: num(current.totalBirds), unit: "birds", tone: "neutral", href: "/poultry/batches" },

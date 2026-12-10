@@ -577,7 +577,7 @@ export default function DashboardPage() {
       {dashboardLoading ? (
         <DashboardSkeleton />
       ) : (
-        <ExecutiveSections sections={dashboard?.sections ?? []} />
+        <ExecutiveSections sections={dashboard?.sections ?? []} filters={filters} />
       )}
 
       {/* Alerts */}

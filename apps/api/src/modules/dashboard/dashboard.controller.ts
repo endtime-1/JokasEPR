@@ -29,6 +29,12 @@ export class DashboardController {
     return this.dashboardService.executive(user, query);
   }
 
+  @Get("executive/mortality")
+  @RequirePermissions(PERMISSIONS.EXECUTIVE_READ)
+  mortality(@CurrentUser() user: AuthenticatedUser, @Query() query: DashboardQueryDto) {
+    return this.dashboardService.mortalityBetween(user, query);
+  }
+
   @Get("my-duties")
   myDuties(@CurrentUser() user: AuthenticatedUser) {
     return this.dashboardService.myDuties(user);
