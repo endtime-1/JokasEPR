@@ -64,7 +64,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/dashboard", label: "Executive", icon: LayoutDashboard, permission: "executive.read" },
       { href: "/ai-assistant", label: "AI Assistant", icon: Bot, permission: "executive.read" },
       { href: "/alerts", label: "AI Alerts", icon: AlertTriangle, permission: "executive.read" },
-      { href: "/reports", label: "Reports", icon: FileDown, permission: "executive.read" }
+      { href: process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT === "standard" ? "/reports" : "/reports/books", label: "Reports", icon: FileDown, permission: "executive.read" }
     ]
   },
   {

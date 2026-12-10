@@ -93,7 +93,7 @@ export function OwnerFilterBar({ filters, options, today, activePreset, loading,
           </div>
           <div className="flex flex-wrap gap-3 text-xs font-semibold text-brand">
             <Link href="/dashboard/poultry" className="hover:underline">Poultry Executive</Link>
-            <Link href="/reports" className="hover:underline">Reports</Link>
+            <Link href="/reports/books" className="hover:underline">Reports</Link>
           </div>
         </div>
       )}
