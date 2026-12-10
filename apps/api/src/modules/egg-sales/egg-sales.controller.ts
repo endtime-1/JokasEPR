@@ -19,7 +19,7 @@ export class EggSalesController {
   }
 
   @Get("dashboard")
-  @RequirePermissions(PERMISSIONS.EGG_SALES_READ)
+  @RequirePermissions(PERMISSIONS.EGG_SALES_ANALYTICS)
   dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: EggSalesQueryDto) {
     return this.eggSalesService.dashboard(user, query);
   }

@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, Banknote, CalendarDays, ChartBar, Egg, ListOrdered, Package, Plus, Receipt, RefreshCw, Store, Tag, Timer, Trash2, TrendingUp, Users, Warehouse as WarehouseIcon } from "lucide-react";
 import { DataTable } from "./data-table";
 import { ConfirmModal, Modal } from "./ui";
+import { useAuth } from "./auth-context";
+import { EggSalesRecordPage } from "./egg-sales-record";
 import { ALL_TIME, Callout, Card, Kpi, MeterList, Period, PeriodBar, PlainWords, ghs, nf, periodLabel, periodQuery } from "./dash-kit";
 import { BarChart, ChartBucket } from "./soya-charts";
 import { EGG_COLORS, EggTray, LineChart, Step, Waterfall } from "./egg-sales-charts";
@@ -72,7 +74,14 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof ChartBar }> = [
   { id: "register", label: "Sales register", icon: ListOrdered }
 ];
 
+// Accounts allowed to see the figures get the dashboard; the egg seller keeps the simple recording page.
 export function EggSalesPage() {
+  const { profile, ready } = useAuth();
+  if (!ready) return <p className="app-card p-10 text-center text-sm text-ink/45">Loading egg sales…</p>;
+  return profile?.permissions?.includes("egg-sales.analytics") ? <EggSalesDashboard /> : <EggSalesRecordPage />;
+}
+
+function EggSalesDashboard() {
   const [period, setPeriod] = useState<Period>(ALL_TIME);
   const [tab, setTab] = useState<Tab>("overview");
   const [opts, setOpts] = useState<Options>(() => getCachedFirst<ApiEnvelope<Options>>("/egg-sales/options")?.data ?? { warehouses: [], eggsProductConfigured: true, piecesPerCrate: 30 });

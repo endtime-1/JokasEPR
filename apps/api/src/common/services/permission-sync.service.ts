@@ -23,6 +23,7 @@ const PERMISSIONS = [
   ["sales.manage", "Sales", "Manage sales and customer records"],
   ["egg-sales.read", "Egg Sales", "View egg sale records"],
   ["egg-sales.manage", "Egg Sales", "Record and void egg sales"],
+  ["egg-sales.analytics", "Egg Sales", "View the egg sales dashboard: money, buyers, prices and stock movement"],
   ["procurement.read", "Procurement", "View procurement and supplier records"],
   ["procurement.manage", "Procurement", "Manage procurement and supplier records"],
   ["market-planning.read", "Market Planning", "View market-led production planning and MRP"],
