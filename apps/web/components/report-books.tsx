@@ -178,7 +178,6 @@ export function ReportBooksPage() {
         <h1 className="text-xl font-extrabold text-ink">Reports</h1>
         <div className="flex items-center gap-2">
           <Link href="/reports" className="text-xs font-semibold text-ink/50 hover:text-brand">Older reports</Link>
-          <Link href="/reports/egg-analysis" className="text-xs font-semibold text-ink/50 hover:text-brand">Egg analysis</Link>
           <button type="button" onClick={() => setAgain((n) => n + 1)} className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink/70">
             <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Refresh
           </button>
