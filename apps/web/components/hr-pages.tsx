@@ -10,7 +10,7 @@ import { StatusBadge, EmptyState, ConfirmModal } from "./ui";
 import { EmployeeIdCardTab } from "./employee-id-card";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
-import { Card as DCard, Kpi as DKpi, MeterList, PlainWords } from "./dash-kit";
+import { ALL_TIME, Card as DCard, Kpi as DKpi, MeterList, Period, PeriodBar, PlainWords, periodLabel, periodQuery } from "./dash-kit";
 import { Ring } from "./soya-visuals";
 
 // â"€â"€â"€ Helpers â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
@@ -190,15 +190,16 @@ export function HRDashboardPage() {
   const [data, setData] = useState<DashData | null>(() => getCachedFirst<ApiEnvelope<DashData>>("/hr/dashboard")?.data ?? null);
   const [loadError, setLoadError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
   useEffect(() => {
     setLoadError("");
-    apiFetch<ApiEnvelope<DashData>>("/hr/dashboard")
+    apiFetch<ApiEnvelope<DashData>>(`/hr/dashboard${periodQuery(period)}`)
       .then((r) => setData(r.data))
       .catch((err: any) => {
         setLoadError(err?.message || "Failed to load HR dashboard data. Please retry.");
         setData({ totalEmployees: 0, activeEmployees: 0, onLeave: 0, presentToday: 0, absentToday: 0, attendanceRate: 0, openLeaveRequests: 0, openTasks: 0, urgentTasks: 0, pendingPayroll: 0, recentEmployees: [], recentTasks: [] });
       });
-  }, [refresh]);
+  }, [refresh, period]);
   // loadError, not !data, is the right signal here: a failed load still sets
   // data to an all-zero fallback object so the KPI strip has something to
   // render, which would make a `!data` check permanently false after the
@@ -243,17 +244,19 @@ export function HRDashboardPage() {
         </div>
       </div>
 
+      <PeriodBar value={period} onChange={setPeriod} />
+
       <PlainWords lines={summaryLines} />
 
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Key figures">
         <DKpi label="Employees" value={String(data?.totalEmployees ?? 0)} sub={<><b className="text-ink/75">{data?.activeEmployees ?? 0}</b> active</>} icon={Users} tone="blue" href="/hr/employees" />
-        <DKpi label="At work today" value={String(data?.presentToday ?? 0)} sub={<><b className="text-ink/75">{data?.absentToday ?? 0}</b> absent</>} icon={UserCheck} tone="green" href="/hr/attendance" />
+        <DKpi label={period.id === "all" ? "At work today" : `At work · ${periodLabel(period)}`} value={String(data?.presentToday ?? 0)} sub={<><b className="text-ink/75">{data?.absentToday ?? 0}</b> absent</>} icon={UserCheck} tone="green" href="/hr/attendance" />
         <DKpi label="On leave" value={String(data?.onLeave ?? 0)} sub={`${data?.openLeaveRequests ?? 0} request(s) waiting`} icon={CalendarDays} tone="violet" href="/hr/leave-requests" />
         <DKpi label="Open tasks" value={String(data?.openTasks ?? 0)} sub={(data?.urgentTasks ?? 0) > 0 ? `${data?.urgentTasks} urgent` : "None urgent"} icon={ClipboardList} tone={(data?.urgentTasks ?? 0) > 0 ? "red" : "slate"} href="/hr/tasks" />
       </section>
 
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <DCard title="Who came to work today?" subtitle="Share of the active workforce that checked in" icon={UserCheck}>
+        <DCard title={period.id === "all" ? "Who came to work today?" : "Who came to work?"} subtitle={period.id === "all" ? "Share of the active workforce that checked in today" : `Attendance records · ${periodLabel(period).toLowerCase()}`} icon={UserCheck}>
           <div className="flex flex-col items-center p-5">
             <Ring pct={attendancePct} color={attColor} size={150}>
               <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{attendancePct}%</p><p className="mt-1 text-xs font-semibold text-ink/50">present</p></div>
@@ -261,7 +264,7 @@ export function HRDashboardPage() {
             <p className="mt-3 text-center text-sm font-semibold" style={{ color: attColor }}>{attendancePct >= 85 ? "Good attendance" : attendancePct >= 60 ? "Some people are missing" : "Many people are absent"}</p>
           </div>
         </DCard>
-        <DCard title="Where is everybody?" subtitle="Today's workforce split" icon={Users}>
+        <DCard title="Where is everybody?" subtitle={period.id === "all" ? "Today's workforce split" : `Attendance records · ${periodLabel(period).toLowerCase()}`} icon={Users}>
           <div className="p-5">
             <MeterList color="#2f9e44" rows={[
               { label: "Present", value: Number(data?.presentToday ?? 0), color: "#2f9e44" },

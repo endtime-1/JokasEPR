@@ -46,24 +46,31 @@ export class InventoryService {
     private readonly lookupCache: LookupCacheService
   ) {}
 
-  async dashboard(user: AuthenticatedUser) {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
+  // Optional period (startDate/endDate) narrows the movement figures. Stock levels, value, low-stock and expiry are always "right now".
+  async dashboard(user: AuthenticatedUser, query: { startDate?: string; endDate?: string } = {}) {
+    const win = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : undefined;
+    // With no period the chart covers the last 180 days (all-time totals still count every movement).
+    const chartWin = win ?? { gte: new Date(Date.now() - 180 * 86400000) };
     const todayStart = startOfTodayAccra(); // (M20) was server-local midnight
-    const [skuGroups, itemCount, totalQty, movements, lowStock, expiryAlerts, valuation, pendingApprovals, weekMovements, adjustmentStats, movementsToday, transfersPendingApproval, transfersInTransit, transferDiscrepancies] = await Promise.all([
+    const [skuGroups, itemCount, totalQty, movements, lowStock, expiryAlerts, valuation, pendingApprovals, weekMovements, adjustmentStats, movementsToday, transfersPendingApproval, transfersInTransit, transferDiscrepancies, movementsInPeriod, movementsByType] = await Promise.all([
       this.prisma.inventoryItem.groupBy({ by: ["productId"], where: this.itemWhere(user, {}) }),
       this.prisma.inventoryItem.count({ where: this.itemWhere(user, {}) }),
       this.prisma.inventoryItem.aggregate({ where: this.itemWhere(user, {}), _sum: { quantityOnHand: true } }),
-      this.prisma.stockMovement.findMany({ where: this.movementWhere(user, {}), orderBy: { movementDate: "desc" }, take: 10, include: { product: { select: { sku: true, name: true } }, warehouse: { select: { name: true } } } }),
+      this.prisma.stockMovement.findMany({ where: { ...this.movementWhere(user, {}), ...(win ? { movementDate: win } : {}) }, orderBy: { movementDate: "desc" }, take: 10, include: { product: { select: { sku: true, name: true } }, warehouse: { select: { name: true } } } }),
       this.lowStockRows(user),
       this.prisma.stockExpiryAlert.findMany({ where: this.expiryWhere(user, {}), include: { product: { select: { sku: true, name: true } }, warehouse: { select: { name: true } }, stockBatch: { select: { batchNumber: true, quantityRemaining: true } } }, orderBy: { expiryDate: "asc" }, take: 10 }),
       this.valuationRows(user, {}),
       this.prisma.stockApproval.count({ where: { companyId: user.companyId, status: "PENDING_APPROVAL", deletedAt: null } }),
-      this.prisma.stockMovement.findMany({ where: { ...this.movementWhere(user, {}), movementDate: { gte: sevenDaysAgo } }, select: { movementDate: true, movementType: true }, orderBy: { movementDate: "asc" } }),
+      this.prisma.stockMovement.findMany({ where: { ...this.movementWhere(user, {}), movementDate: chartWin }, select: { movementDate: true, movementType: true }, orderBy: { movementDate: "asc" } }),
       this.prisma.stockAdjustment.groupBy({ by: ["status"], where: { companyId: user.companyId, deletedAt: null }, _count: { status: true } }),
       this.prisma.stockMovement.count({ where: { ...this.movementWhere(user, {}), movementDate: { gte: todayStart } } }),
       this.prisma.stockTransfer.count({ where: { companyId: user.companyId, deletedAt: null, status: "PENDING_APPROVAL" } }),
       this.prisma.stockTransfer.count({ where: { companyId: user.companyId, deletedAt: null, status: "IN_TRANSIT" } }),
-      this.prisma.transferDiscrepancy.count({ where: { companyId: user.companyId, deletedAt: null, status: "PENDING_REVIEW" } })
+      this.prisma.transferDiscrepancy.count({ where: { companyId: user.companyId, deletedAt: null, status: "PENDING_REVIEW" } }),
+      this.prisma.stockMovement.count({ where: { ...this.movementWhere(user, {}), ...(win ? { movementDate: win } : {}) } }),
+      this.prisma.stockMovement.groupBy({ by: ["movementType"], where: { ...this.movementWhere(user, {}), ...(win ? { movementDate: win } : {}) }, _count: { movementType: true } })
     ]);
     return {
       data: {
@@ -78,6 +85,9 @@ export class InventoryService {
         transfersInTransit,
         transferDiscrepancies,
         movementsToday,
+        movementsInPeriod: movementsInPeriod,
+        movementsByType: movementsByType.map((r) => ({ type: r.movementType, count: r._count.movementType })),
+        chartIsLimited: !win,
         recentMovements: movements,
         lowStock: lowStock.slice(0, 8),
         expiryAlerts,

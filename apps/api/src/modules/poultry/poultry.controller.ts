@@ -43,8 +43,8 @@ export class PoultryController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.POULTRY_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.poultryService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: PoultryQueryDto) {
+    return this.poultryService.dashboard(user, query);
   }
 
   @Get("options")

@@ -151,3 +151,52 @@ export function StatusBars({ title, stats, href, colors }: { title: string; stat
     </Card>
   );
 }
+
+// ─── Period filter: "All time" is the default; a chosen range narrows the figures ───────────────
+
+export type Period = { id: string; startDate: string | null; endDate: string | null };
+export const ALL_TIME: Period = { id: "all", startDate: null, endDate: null };
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+export const PERIOD_PRESETS: Array<{ id: string; label: string }> = [
+  { id: "all", label: "All time" }, { id: "today", label: "Today" }, { id: "7d", label: "7 days" }, { id: "30d", label: "30 days" },
+  { id: "mtd", label: "This month" }, { id: "qtd", label: "This quarter" }, { id: "ytd", label: "This year" }
+];
+
+export function periodFor(id: string): Period {
+  const t = new Date();
+  const end = isoDay(t);
+  if (id === "today") return { id, startDate: end, endDate: end };
+  if (id === "7d") { const s = new Date(t); s.setDate(s.getDate() - 6); return { id, startDate: isoDay(s), endDate: end }; }
+  if (id === "30d") { const s = new Date(t); s.setDate(s.getDate() - 29); return { id, startDate: isoDay(s), endDate: end }; }
+  if (id === "mtd") return { id, startDate: isoDay(new Date(Date.UTC(t.getFullYear(), t.getMonth(), 1))), endDate: end };
+  if (id === "qtd") return { id, startDate: isoDay(new Date(Date.UTC(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3, 1))), endDate: end };
+  if (id === "ytd") return { id, startDate: isoDay(new Date(Date.UTC(t.getFullYear(), 0, 1))), endDate: end };
+  return ALL_TIME;
+}
+
+export const periodQuery = (p: Period) => (p.startDate && p.endDate ? `?startDate=${p.startDate}&endDate=${p.endDate}` : "");
+export const periodLabel = (p: Period) => (p.id === "all" ? "All time" : p.id === "custom" ? `${p.startDate} → ${p.endDate}` : PERIOD_PRESETS.find((x) => x.id === p.id)?.label ?? "");
+
+export function PeriodBar({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const today = isoDay(new Date());
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-line bg-white px-4 py-3 shadow-card">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Choose a period">
+        {PERIOD_PRESETS.map((p) => (
+          <button key={p.id} type="button" onClick={() => onChange(periodFor(p.id))}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${value.id === p.id ? "bg-brand text-white shadow-sm" : "bg-field text-ink/60 hover:bg-line hover:text-ink"}`}>{p.label}</button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 text-xs text-ink/55">
+        <label className="flex items-center gap-1.5">From
+          <input className="app-control text-sm" type="date" value={value.startDate ?? ""} max={value.endDate ?? today}
+            onChange={(e) => { if (e.target.value) onChange({ id: "custom", startDate: e.target.value, endDate: value.endDate ?? today }); }} /></label>
+        <label className="flex items-center gap-1.5">To
+          <input className="app-control text-sm" type="date" value={value.endDate ?? ""} min={value.startDate ?? undefined}
+            onChange={(e) => { if (e.target.value) onChange({ id: "custom", startDate: value.startDate ?? e.target.value, endDate: e.target.value }); }} /></label>
+      </div>
+      <p className="ml-auto text-xs text-ink/50">{value.id === "all" ? "Showing everything since the start" : <>Showing <b className="text-ink/75">{periodLabel(value)}</b></>}</p>
+    </div>
+  );
+}

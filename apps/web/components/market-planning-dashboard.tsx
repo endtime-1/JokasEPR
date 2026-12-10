@@ -18,7 +18,7 @@ import {
   Zap
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
-import { Hero, Kpi, PlainWords } from "./dash-kit";
+import { ALL_TIME, Hero, Kpi, Period, PeriodBar, PlainWords, periodQuery } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -311,12 +311,13 @@ export function MarketPlanningDashboardPage() {
   const [loading, setLoading] = useState(!hasCached("/market-planning/dashboard"));
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const response = await apiFetch<ApiEnvelope<DashboardData>>("/market-planning/dashboard");
+      const response = await apiFetch<ApiEnvelope<DashboardData>>(`/market-planning/dashboard${periodQuery(period)}`);
       setData(response.data);
       setLastRefresh(new Date());
     } catch (err) {
@@ -326,7 +327,7 @@ export function MarketPlanningDashboardPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [period]);
 
   const targetTotal = (data?.targetStats ?? []).reduce((s, r) => s + r.count, 0);
   const planTotal = (data?.planStats ?? []).reduce((s, r) => s + r.count, 0);
@@ -352,6 +353,8 @@ export function MarketPlanningDashboardPage() {
   return (
     <>
       <Hero kicker="Operations · Market Planning" title="Market-Led Production Planning" subtitle="From what the market wants, to raw materials, to production, to sales — in one view" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
+
+      <PeriodBar value={period} onChange={setPeriod} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 

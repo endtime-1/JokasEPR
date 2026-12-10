@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch } from "../lib/api";
 import { BarChart, SOYA_COLORS, bucketize } from "./soya-charts";
+import { ALL_TIME, Period, PeriodBar, periodLabel as labelOf, periodQuery } from "./dash-kit";
 import { FlowDiagram, Pictogram, Ring, YieldGauge, plainSummary } from "./soya-visuals";
 
 // 1 bag = 50 kg. 1 litre of oil = 1 kg.
@@ -61,23 +62,6 @@ type DashboardData = {
 const fmt = (n: number | undefined | null, d = 0) => (n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: d, maximumFractionDigits: d });
 const ghs = (n: number) => `GHS ${fmt(n, 2)}`;
 const bags = (kg: number) => fmt(kg / BAG_KG, 1);
-
-type DatePreset = "today" | "7d" | "30d" | "mtd" | "qtd" | "ytd";
-const PRESETS: { id: DatePreset; label: string }[] = [
-  { id: "today", label: "Today" }, { id: "7d", label: "7 days" }, { id: "30d", label: "30 days" },
-  { id: "mtd", label: "This month" }, { id: "qtd", label: "This quarter" }, { id: "ytd", label: "This year" }
-];
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-function applyPreset(preset: DatePreset): { startDate: string; endDate: string } {
-  const t = new Date();
-  const end = isoDay(t);
-  if (preset === "today") return { startDate: end, endDate: end };
-  if (preset === "7d") { const s = new Date(t); s.setDate(s.getDate() - 6); return { startDate: isoDay(s), endDate: end }; }
-  if (preset === "30d") { const s = new Date(t); s.setDate(s.getDate() - 29); return { startDate: isoDay(s), endDate: end }; }
-  if (preset === "mtd") return { startDate: isoDay(new Date(Date.UTC(t.getFullYear(), t.getMonth(), 1))), endDate: end };
-  if (preset === "qtd") return { startDate: isoDay(new Date(Date.UTC(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3, 1))), endDate: end };
-  return { startDate: isoDay(new Date(Date.UTC(t.getFullYear(), 0, 1))), endDate: end };
-}
 
 function statusColor(status: string) {
   const map: Record<string, string> = {
@@ -256,24 +240,26 @@ export function SoyaDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
-  const [activePreset, setActivePreset] = useState<DatePreset | null>("30d");
-  const [range, setRange] = useState(() => applyPreset("30d"));
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError("");
-    const qs = new URLSearchParams({ startDate: range.startDate, endDate: range.endDate }).toString();
-    apiFetch<ApiEnvelope<DashboardData>>(`/soya-processing/dashboard?${qs}`)
+    apiFetch<ApiEnvelope<DashboardData>>(`/soya-processing/dashboard${periodQuery(period)}`)
       .then((response) => { if (!cancelled) { setData(response.data); setLastRefresh(new Date()); } })
       .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load soya processing data."); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [range, refreshKey]);
+  }, [period, refreshKey]);
 
-  const periodLabel = activePreset ? PRESETS.find((p) => p.id === activePreset)?.label ?? "" : `${range.startDate} → ${range.endDate}`;
-  const { startDate, endDate } = range;
+  const periodLabel = labelOf(period);
+  // With no period chosen the charts span every date that has data.
+  const allDates = [...(data?.trends.deliveries ?? []).map((d) => d.date), ...(data?.trends.processing ?? []).map((p) => String(p.date)), ...(data?.trends.sales ?? []).map((x) => x.date), ...(data?.trends.toFeedRoom ?? []).map((t) => t.date)].map((d) => String(d).slice(0, 10)).sort();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const startDate = period.startDate ?? allDates[0] ?? todayIso;
+  const endDate = period.endDate ?? allDates[allDates.length - 1] ?? todayIso;
   const outputBuckets = bucketize((data?.trends.processing ?? []).map((p) => ({ date: String(p.date), v: [p.oilLitres, p.cakeKg, p.wasteKg] })), startDate, endDate, 3);
   const beansBuckets = bucketize([
     ...(data?.trends.deliveries ?? []).map((d) => ({ date: d.date, v: [d.kg, 0] })),
@@ -304,7 +290,7 @@ export function SoyaDashboardPage() {
           <div className="max-w-xl">
             <p className="app-kicker flex items-center gap-1.5"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />Operations · Soya Processing</p>
             <h1 className="mt-2 font-display text-[28px] font-extrabold leading-tight tracking-tight text-ink">Soya Processing</h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">Beans in, oil and cake out, and where they go — market, feed room or store. Showing <b className="text-ink/75">{periodLabel}</b>.</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">Beans in, oil and cake out, and where they go — market, feed room or store. Showing <b className="text-ink/75">{periodLabel.toLowerCase()}</b>.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/soya-processing/reports" className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-xs font-semibold text-brand hover:bg-brand/10"><FileText className="h-3.5 w-3.5" aria-hidden />Weekly report</Link>
@@ -314,21 +300,9 @@ export function SoyaDashboardPage() {
             </button>
           </div>
         </div>
-        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line bg-white/70 px-6 py-3.5">
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Period">
-            {PRESETS.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setActivePreset(p.id); setRange(applyPreset(p.id)); }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${activePreset === p.id ? "bg-brand text-white shadow-sm" : "bg-field text-ink/60 hover:bg-line hover:text-ink"}`}>{p.label}</button>
-            ))}
-          </div>
-          <div className="flex items-end gap-2">
-            <label className="grid gap-1"><span className="text-[10px] font-bold uppercase tracking-wider text-ink/45">From</span>
-              <input className="app-control text-sm" type="date" value={range.startDate} max={range.endDate} onChange={(e) => { if (e.target.value) { setActivePreset(null); setRange((r) => ({ ...r, startDate: e.target.value })); } }} /></label>
-            <label className="grid gap-1"><span className="text-[10px] font-bold uppercase tracking-wider text-ink/45">To</span>
-              <input className="app-control text-sm" type="date" value={range.endDate} min={range.startDate} onChange={(e) => { if (e.target.value) { setActivePreset(null); setRange((r) => ({ ...r, endDate: e.target.value })); } }} /></label>
-          </div>
-        </div>
       </div>
+
+      <PeriodBar value={period} onChange={setPeriod} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
       {data && <AlertBanner pendingQC={data.pendingQualityChecks} />}

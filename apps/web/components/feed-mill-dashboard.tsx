@@ -21,9 +21,9 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
-import { BarChart, ChartBucket } from "./soya-charts";
+import { BarChart, ChartBucket, bucketize } from "./soya-charts";
 import { Pictogram, Ring } from "./soya-visuals";
-import { Card, Hero, Kpi, MeterList, PlainWords, QuickLinks, StatusBars } from "./dash-kit";
+import { ALL_TIME, Card, Hero, Kpi, MeterList, Period, PeriodBar, PlainWords, QuickLinks, StatusBars, periodLabel, periodQuery } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -244,12 +244,13 @@ export function FeedMillDashboardPage() {
   const [loading, setLoading] = useState(!hasCached("/feed-production/dashboard"));
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const response = await apiFetch<ApiEnvelope<DashboardData>>("/feed-production/dashboard");
+      const response = await apiFetch<ApiEnvelope<DashboardData>>(`/feed-production/dashboard${periodQuery(period)}`);
       setData(response.data);
       setLastRefresh(new Date());
     } catch (err) {
@@ -259,21 +260,19 @@ export function FeedMillDashboardPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [period]);
   // The highest-traffic page in the module had no self-heal at all.
   useApiRecovery(!data, () => void load());
 
   const totalAlertCount = (data?.alerts.stalledOrders.length ?? 0) + ((data?.alerts.pendingQC ?? 0) > 0 ? 1 : 0) + (data?.alerts.systemAlerts.length ?? 0);
   const wastePct = (data?.totalProducedKg ?? 0) + (data?.wastageKg ?? 0) > 0 ? ((data?.wastageKg ?? 0) / ((data?.totalProducedKg ?? 0) + (data?.wastageKg ?? 0))) * 100 : 0;
   const wasteColor = wastePct <= 1.5 ? "#0a8a20" : wastePct <= 3 ? "#d28e05" : "#dc3c3d";
-  const trendBuckets: ChartBucket[] = Array.from({ length: 14 }, (_, k) => {
-    const d = new Date(Date.now() - (13 - k) * 86400000);
-    const key = d.toISOString().slice(0, 10);
-    const rows = (data?.trends.production ?? []).filter((r) => String(r.date).slice(0, 10) === key);
-    return { label: d.toLocaleDateString("en-US", { day: "numeric" }), fullLabel: d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), values: [rows.reduce((t, r) => t + r.producedKg, 0), rows.reduce((t, r) => t + r.wastageKg, 0)] };
-  });
+  const plabel = periodLabel(period);
+  const dates = (data?.trends.production ?? []).map((r) => String(r.date).slice(0, 10)).sort();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const trendBuckets: ChartBucket[] = bucketize((data?.trends.production ?? []).map((r) => ({ date: String(r.date), v: [r.producedKg, r.wastageKg] })), period.startDate ?? dates[0] ?? todayIso, period.endDate ?? dates[dates.length - 1] ?? todayIso, 2);
   const summaryLines: ReactNode[] = data ? [
-    <>So far the mill has made <b>{fmt(data.totalProducedKg)} kg</b> of feed (<b>{fmt(data.producedBags ?? 0)} bags</b>).</>,
+    <>{period.id === "all" ? "Since the start" : plabel}, the mill has made <b>{fmt(data.totalProducedKg)} kg</b> of feed (<b>{fmt(data.producedBags ?? 0)} bags</b>).</>,
     <>There is <b>{fmt(data.totalFinishedKg)} kg</b> of finished feed in store, worth <b>{fmtGhs(data.finishedValue)}</b>.</>,
     data.openOrders > 0 ? <><b>{data.openOrders}</b> production order{data.openOrders === 1 ? " is" : "s are"} still open.</> : <>No production orders are waiting.</>,
     wastePct > 3 ? <>Wastage is <b>{wastePct.toFixed(1)}%</b> — higher than it should be.</> : <>Wastage is only <b>{wastePct.toFixed(1)}%</b> — that is healthy.</>
@@ -283,6 +282,8 @@ export function FeedMillDashboardPage() {
     <>
       <Hero kicker="Operations · Feed Mill" title="Feed Mill Operations" subtitle="Formulas, production, quality and finished feed — at a glance" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
 
+      <PeriodBar value={period} onChange={setPeriod} />
+
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
       {data && <AlertBanner alerts={data.alerts} />}
@@ -290,7 +291,7 @@ export function FeedMillDashboardPage() {
       <PlainWords lines={summaryLines} />
 
       <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Total produced (all time)" value={fmt(data?.totalProducedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.producedBags ?? 0)} bags</b> of 50 kg</>} icon={Factory} tone="blue" href="/feed-production/reports" />
+        <Kpi label={`Produced · ${plabel}`} value={fmt(data?.totalProducedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.producedBags ?? 0)} bags</b> of 50 kg</>} icon={Factory} tone="blue" href="/feed-production/reports" />
         <Kpi label="Finished feed in store" value={fmt(data?.totalFinishedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.bag50KgCount ?? 0)} bags</b> · worth {fmtGhs(data?.finishedValue ?? 0)}</>} icon={Warehouse} tone="green" href="/feed-production/finished-feed-inventory" />
         <Kpi label="Open orders" value={String(data?.openOrders ?? 0)} sub="Draft, approved or in progress" icon={ClipboardList} tone={(data?.openOrders ?? 0) > 0 ? "amber" : "slate"} href="/feed-production/orders" />
         <Kpi label="Needs attention" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Please look at the items above" : "All clear"} icon={AlertTriangle} tone={totalAlertCount > 0 ? "red" : "green"} />
@@ -298,7 +299,7 @@ export function FeedMillDashboardPage() {
 
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label="Feed formulas" value={String(data?.formulaCount ?? 0)} sub="Recipes registered" icon={FlaskConical} tone="violet" href="/feed-production/formulas" />
-        <Kpi label="Raw material spend" value={fmtGhs(data?.rawMaterialCost ?? 0)} sub="All-time ingredient cost" icon={Package} tone="orange" />
+        <Kpi label="Raw material spend" value={fmtGhs(data?.rawMaterialCost ?? 0)} sub={`Ingredient cost · ${plabel.toLowerCase()}`} icon={Package} tone="orange" />
         <Kpi label="Wastage" value={fmt(data?.wastageKg ?? 0)} unit="kg" sub={`${wastePct.toFixed(1)}% of everything made`} icon={PackageCheck} tone={wastePct > 3 ? "red" : "slate"} />
         <Kpi label="Profit margin" value={`${data?.productionProfitMargin ?? 0}%`} sub="Expected sales vs. actual cost" icon={TrendingUp} tone={(data?.productionProfitMargin ?? 0) > 10 ? "green" : (data?.productionProfitMargin ?? 0) > 0 ? "amber" : "red"} />
       </section>
@@ -328,8 +329,8 @@ export function FeedMillDashboardPage() {
       </section>
 
       <section className="mb-6">
-        <BarChart title="Production and wastage — last 14 days" subtitle="Kilograms of feed made and lost each day" unit=" kg" mode="grouped"
-          series={[{ name: "Produced", color: "#2f6fd6" }, { name: "Wastage", color: "#dc3c3d" }]} buckets={trendBuckets} emptyText="No production in the last 14 days." />
+        <BarChart title="Production and wastage" subtitle={`Kilograms of feed made and lost — ${plabel.toLowerCase()}`} unit=" kg" mode="grouped"
+          series={[{ name: "Produced", color: "#2f6fd6" }, { name: "Wastage", color: "#dc3c3d" }]} buckets={trendBuckets} emptyText="No production in this period." />
       </section>
 
       <QuickLinks title="Quick entry" links={[

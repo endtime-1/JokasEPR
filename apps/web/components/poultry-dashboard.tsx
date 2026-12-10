@@ -22,9 +22,9 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { StatusBadge } from "./ui";
-import { BarChart, ChartBucket } from "./soya-charts";
+import { BarChart, bucketize } from "./soya-charts";
 import { Ring } from "./soya-visuals";
-import { Card, Hero, Kpi, MeterList, PlainWords } from "./dash-kit";
+import { ALL_TIME, Card, Hero, Kpi, MeterList, Period, PeriodBar, PlainWords, periodLabel, periodQuery } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -85,6 +85,7 @@ type DashboardData = {
   batches: BatchRow[];
   alerts: AlertData;
   trends: { eggs: TrendPoint[]; mortality: TrendPoint[]; feed: TrendPoint[] };
+  periodTotals?: { eggs: number; deaths: number; feedKg: number };
   houses: HouseData[];
 };
 
@@ -433,12 +434,13 @@ export function PoultryDashboardPage() {
   const [loading, setLoading] = useState(!hasCached("/poultry/dashboard"));
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const response = await apiFetch<ApiEnvelope<DashboardData>>("/poultry/dashboard");
+      const response = await apiFetch<ApiEnvelope<DashboardData>>(`/poultry/dashboard${periodQuery(period)}`);
       setData(response.data);
       setLastRefresh(new Date());
     } catch (err) {
@@ -448,7 +450,7 @@ export function PoultryDashboardPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [period]);
 
   // (2026-08-18) This is the "disappearing content" bug described in
   // app-shell.tsx's onApiUnavailable comment — every other data page in
@@ -481,16 +483,21 @@ export function PoultryDashboardPage() {
       )
     : 0;
 
-  const eggTrend = buildTrend(data?.trends.eggs ?? [], "total");
-  const mortalityTrend = buildTrend(data?.trends.mortality ?? [], "count");
-  const feedTrend = buildTrend(data?.trends.feed ?? [], "kg");
+  const plabel = periodLabel(period);
+  const allDates = [...(data?.trends.eggs ?? []), ...(data?.trends.mortality ?? []), ...(data?.trends.feed ?? [])].map((p) => String(p.date).slice(0, 10)).sort();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const cStart = period.startDate ?? allDates[0] ?? todayIso;
+  const cEnd = period.endDate ?? allDates[allDates.length - 1] ?? todayIso;
+  const eggBuckets = bucketize((data?.trends.eggs ?? []).map((p) => ({ date: String(p.date), v: [p.total ?? 0] })), cStart, cEnd, 1);
+  const deathBuckets = bucketize((data?.trends.mortality ?? []).map((p) => ({ date: String(p.date), v: [p.count ?? 0] })), cStart, cEnd, 1);
+  const feedBuckets = bucketize((data?.trends.feed ?? []).map((p) => ({ date: String(p.date), v: [p.kg ?? 0] })), cStart, cEnd, 1);
+  const eggsShown = period.id === "all" ? (s?.totalEggs ?? 0) : (data?.periodTotals?.eggs ?? 0);
+  const feedShown = period.id === "all" ? (s?.totalFeedKg ?? 0) : (data?.periodTotals?.feedKg ?? 0);
 
   const survivalPct = s && s.totalOpeningBirds > 0 ? (s.currentLiveBirds / s.totalOpeningBirds) * 100 : 100;
   const survivalColor = survivalPct >= 95 ? "#0a8a20" : survivalPct >= 90 ? "#d28e05" : "#dc3c3d";
   const pensTotal = data?.houses.reduce((a2, h) => a2 + h.totalPens, 0) ?? 0;
   const pensUsed = data?.houses.reduce((a2, h) => a2 + h.occupiedPens, 0) ?? 0;
-  const toBuckets = (pts: Array<{ label: string; date: string; value: number }>): ChartBucket[] =>
-    pts.map((p) => ({ label: p.label, fullLabel: new Date(p.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), values: [p.value] }));
   const summaryLines: ReactNode[] = data && s ? [
     <>You have <b>{fmt(s.currentLiveBirds)}</b> live birds in <b>{activeCount}</b> active batch{activeCount === 1 ? "" : "es"}.</>,
     <>Out of <b>{fmt(s.totalOpeningBirds)}</b> birds started, <b>{survivalPct.toFixed(1)}%</b> are still alive.</>,
@@ -504,6 +511,8 @@ export function PoultryDashboardPage() {
     <>
       <Hero kicker="Operations · Poultry" title="Poultry Operations" subtitle="Your birds, eggs, feed and houses — at a glance" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
 
+      <PeriodBar value={period} onChange={setPeriod} />
+
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
       {data && <AlertBanner alerts={data.alerts} />}
@@ -513,12 +522,12 @@ export function PoultryDashboardPage() {
       <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label="Birds alive now" value={fmt(s?.currentLiveBirds ?? 0)} sub={<>of <b className="text-ink/75">{fmt(s?.totalOpeningBirds ?? 0)}</b> at the start</>} icon={Bird} tone={survivalPct >= 90 ? "green" : "amber"} href="/poultry/batches" />
         <Kpi label="Active batches" value={String(activeCount)} sub={`${s?.totalBatches ?? 0} batches in total`} icon={Zap} tone="blue" href="/poultry/batches" />
-        <Kpi label="Eggs (all time)" value={fmt(s?.totalEggs ?? 0)} sub={<><b className="text-ink/75">{fmt((s?.totalEggs ?? 0) / 30, 0)} trays</b> of 30</>} icon={Egg} tone="amber" href="/poultry/egg-production" />
+        <Kpi label={`Eggs · ${plabel}`} value={fmt(eggsShown)} sub={<><b className="text-ink/75">{fmt(eggsShown / 30, 0)} trays</b> of 30</>} icon={Egg} tone="amber" href="/poultry/egg-production" />
         <Kpi label="Needs attention" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Please look at the items above" : "All clear"} icon={AlertTriangle} tone={totalAlertCount > 0 ? "red" : "green"} />
       </section>
 
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Feed eaten" value={fmt(s?.totalFeedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt((s?.totalFeedKg ?? 0) / 50, 1)} bags</b> of 50 kg</>} icon={Wheat} tone="orange" href="/poultry/feed-consumption" />
+        <Kpi label={`Feed eaten · ${plabel}`} value={fmt(feedShown)} unit="kg" sub={<><b className="text-ink/75">{fmt(feedShown / 50, 1)} bags</b> of 50 kg</>} icon={Wheat} tone="orange" href="/poultry/feed-consumption" />
         <Kpi label="Birds lost" value={`${flockMortalityPct}%`} sub="Start of flock against today" icon={Skull} tone={Number(flockMortalityPct) > 10 ? "red" : Number(flockMortalityPct) > 5 ? "amber" : "green"} />
         <Kpi label="Total cost" value={fmtGhs(s?.totalCosts ?? 0)} sub="Money spent on the flocks" icon={ShoppingBag} tone="slate" />
         <Kpi label="Estimated profit" value={fmtGhs(s?.totalProfitability ?? 0)} sub={(s?.totalProfitability ?? 0) >= 0 ? "Earning more than spending" : "Spending more than earning"} icon={(s?.totalProfitability ?? 0) >= 0 ? TrendingUp : TrendingDown} tone={(s?.totalProfitability ?? 0) >= 0 ? "green" : "red"} />
@@ -555,9 +564,9 @@ export function PoultryDashboardPage() {
       </section>
 
       <section className="mb-8 grid gap-4 lg:grid-cols-3">
-        <BarChart title="Eggs laid" subtitle="Last 7 days" unit=" eggs" series={[{ name: "Eggs", color: "#f59e0b" }]} buckets={toBuckets(eggTrend)} emptyText="No eggs recorded this week." />
-        <BarChart title="Birds that died" subtitle="Last 7 days" unit=" birds" series={[{ name: "Mortality", color: "#dc3c3d" }]} buckets={toBuckets(mortalityTrend)} emptyText="No deaths recorded this week." />
-        <BarChart title="Feed eaten" subtitle="Last 7 days" unit=" kg" series={[{ name: "Feed", color: "#2f6fd6" }]} buckets={toBuckets(feedTrend)} emptyText="No feed recorded this week." />
+        <BarChart title="Eggs laid" subtitle={plabel} unit=" eggs" series={[{ name: "Eggs", color: "#f59e0b" }]} buckets={eggBuckets} emptyText="No eggs recorded in this period." />
+        <BarChart title="Birds that died" subtitle={plabel} unit=" birds" series={[{ name: "Mortality", color: "#dc3c3d" }]} buckets={deathBuckets} emptyText="No deaths recorded in this period." />
+        <BarChart title="Feed eaten" subtitle={plabel} unit=" kg" series={[{ name: "Feed", color: "#2f6fd6" }]} buckets={feedBuckets} emptyText="No feed recorded in this period." />
       </section>
 
       {/* Active Batches */}

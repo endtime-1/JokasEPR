@@ -182,10 +182,14 @@ export class HRService {
 
   // â"€â"€â"€ Dashboard â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
-  async dashboard(user: AuthenticatedUser) {
+  async dashboard(user: AuthenticatedUser, query: { startDate?: string; endDate?: string } = {}) {
     const cid = user.companyId;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    // With no period, attendance means today. With a period, it covers every day in that range.
+    const attendanceDay = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : { gte: today };
 
     try {
     // Split 14 original queries into 3 sequential batches of ≤5 to stay within
@@ -201,12 +205,12 @@ export class HRService {
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null } }),
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null, status: "ACTIVE" } }),
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null, status: "ON_LEAVE" } }),
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today }, status: "PRESENT" } }),
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today }, status: "ABSENT" } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay, status: "PRESENT" } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay, status: "ABSENT" } }),
     ]);
 
     const [todayTotalAttendance, openTasks, urgentTasks, pendingPayroll, openLeaveRequests] = await Promise.all([
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today } } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay } }),
       this.prisma.task.count({ where: { companyId: cid, deletedAt: null, status: { in: ["OPEN", "IN_PROGRESS"] } } }),
       this.prisma.task.count({ where: { companyId: cid, deletedAt: null, status: "OPEN", priority: "URGENT" } }),
       this.prisma.payrollRecord.count({ where: { companyId: cid, deletedAt: null, status: "DRAFT" } }),

@@ -59,14 +59,19 @@ export class MarketPlanningService {
   ) {}
 
   async dashboard(user: AuthenticatedUser, query: MarketPlanningQueryDto) {
-    const targetWhere = this.targetWhere(user, query);
+    // Optional period: narrows targets, plans, material checks, buying advice, production and sales to that window.
+    const win = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : undefined;
+    const created = win ? { createdAt: win } : {};
+    const targetWhere = { ...this.targetWhere(user, query), ...(win ? { periodStart: { lte: win.lte }, periodEnd: { gte: win.gte } } : {}) };
     const [targets, plans, mrps, recommendations, batches, finishedInventory, sales, openShortages, targetStats, planStats] = await Promise.all([
       this.prisma.marketTarget.findMany({ where: targetWhere, orderBy: { periodStart: "desc" }, take: 8 }),
-      this.prisma.productionPlan.findMany({ where: this.productionPlanWhere(user, query), orderBy: { createdAt: "desc" }, take: 20 }),
-      this.prisma.materialRequirementPlan.findMany({ where: this.mrpWhere(user, query), orderBy: { createdAt: "desc" }, take: 20 }),
-      this.prisma.procurementRecommendation.findMany({ where: this.recommendationWhere(user, query), orderBy: { createdAt: "desc" }, take: 20 }),
+      this.prisma.productionPlan.findMany({ where: { ...this.productionPlanWhere(user, query), ...created }, orderBy: { createdAt: "desc" }, take: 20 }),
+      this.prisma.materialRequirementPlan.findMany({ where: { ...this.mrpWhere(user, query), ...created }, orderBy: { createdAt: "desc" }, take: 20 }),
+      this.prisma.procurementRecommendation.findMany({ where: { ...this.recommendationWhere(user, query), ...created }, orderBy: { createdAt: "desc" }, take: 20 }),
       this.prisma.feedProductionBatch.findMany({
-        where: { companyId: user.companyId, deletedAt: null, marketTargetId: { not: null }, ...(query.productionSiteId ? { productionSiteId: query.productionSiteId } : {}) },
+        where: { companyId: user.companyId, deletedAt: null, marketTargetId: { not: null }, ...(win ? { productionDate: win } : {}), ...(query.productionSiteId ? { productionSiteId: query.productionSiteId } : {}) },
         select: { producedQuantityKg: true, status: true, marketTargetId: true }
       }),
       this.prisma.inventoryItem.findMany({
@@ -96,11 +101,11 @@ export class MarketPlanningService {
       // aggregating on the line-item table directly is both the fix and a
       // smaller query than the thing it replaces.
       this.prisma.salesOrderItem.aggregate({
-        where: { salesOrder: { companyId: user.companyId, deletedAt: null, marketTargetId: { not: null } } },
+        where: { salesOrder: { companyId: user.companyId, deletedAt: null, marketTargetId: { not: null }, ...(win ? { orderDate: win } : {}) } },
         _sum: { quantity: true }
       }),
       this.prisma.materialRequirementPlan.findMany({
-        where: { ...this.mrpWhere(user, query), totalShortageKg: { gt: 0 } },
+        where: { ...this.mrpWhere(user, query), ...created, totalShortageKg: { gt: 0 } },
         select: { id: true, mrpNumber: true, totalShortageKg: true, status: true, createdAt: true },
         orderBy: { totalShortageKg: "desc" },
         take: 5

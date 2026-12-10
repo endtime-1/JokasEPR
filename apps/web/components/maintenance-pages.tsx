@@ -10,7 +10,7 @@ import { useAuth } from "./auth-context";
 import { ApiEnvelope, apiFetch, downloadReport, getCached, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { buildAutoColumns } from "../lib/auto-columns";
 import { useApiRecovery } from "../lib/use-api-recovery";
-import { Card as DCard, Kpi as DKpi, MeterList, PlainWords } from "./dash-kit";
+import { ALL_TIME, Card as DCard, Kpi as DKpi, MeterList, Period, PeriodBar, PlainWords, periodQuery } from "./dash-kit";
 import { Ring } from "./soya-visuals";
 
 type Option = {
@@ -211,12 +211,13 @@ export function MaintenanceDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(() => getCachedFirst<ApiEnvelope<DashboardData>>("/maintenance/dashboard")?.data ?? null);
   const [loading, setLoading] = useState(!hasCached("/maintenance/dashboard"));
   const [error, setError] = useState("");
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const r = await apiFetch<ApiEnvelope<DashboardData>>("/maintenance/dashboard");
+      const r = await apiFetch<ApiEnvelope<DashboardData>>(`/maintenance/dashboard${periodQuery(period)}`);
       setData(r.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load maintenance dashboard.");
@@ -225,7 +226,7 @@ export function MaintenanceDashboardPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [period]);
   useApiRecovery(!data, () => void load());
 
   const today = new Date();
@@ -304,6 +305,8 @@ export function MaintenanceDashboardPage() {
           </div>
         )}
       </div>
+
+      <PeriodBar value={period} onChange={setPeriod} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 

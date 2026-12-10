@@ -95,9 +95,13 @@ export class PoultryService {
     await this.warehousePurpose.assert(user, wh, op, { overrideReason, context });
   }
 
-  async dashboard(user: AuthenticatedUser) {
+  // Optional period: narrows the egg / feed / mortality trends and totals. Flock, house and alert figures stay "right now".
+  async dashboard(user: AuthenticatedUser, query: PoultryQueryDto = {}) {
     const todayStart = startOfTodayAccra(); // (M20) was server-local midnight
     const since7 = new Date(todayStart.getTime() - 6 * 86400000);
+    const win = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : undefined;
 
     const [batches, weekEggs, weekMortality, weekFeed, recentHealth, houses, prices] = await Promise.all([
       this.prisma.flockBatch.findMany({
@@ -120,19 +124,19 @@ export class PoultryService {
       }),
       this.prisma.eggProductionRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true },
         orderBy: { recordDate: "asc" }
       }),
       this.prisma.mortalityRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, isCulling: false, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, isCulling: false, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { birdCount: true },
         orderBy: { recordDate: "asc" }
       }),
       this.prisma.feedConsumptionRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { quantityKg: true },
         orderBy: { recordDate: "asc" }
       }),
@@ -188,6 +192,11 @@ export class PoultryService {
           noTodayRecord: activeRows.filter((r) => !r.hasTodayRecord).map((r) => ({ id: r.id, code: r.code, name: r.name })),
           highMortality: activeRows.filter((r) => r.mortalityRate > 5).map((r) => ({ id: r.id, code: r.code, name: r.name, mortalityRate: r.mortalityRate })),
           criticalHealth: recentHealth
+        },
+        periodTotals: {
+          eggs: weekEggs.reduce((t, r) => t + (r._sum.goodEggs ?? 0) + (r._sum.crackedEggs ?? 0) + (r._sum.dirtyEggs ?? 0) + (r._sum.brokenEggs ?? 0) + (r._sum.rejectedEggs ?? 0), 0),
+          deaths: weekMortality.reduce((t, r) => t + (r._sum.birdCount ?? 0), 0),
+          feedKg: Number(weekFeed.reduce((t, r) => t + Number(r._sum.quantityKg ?? 0), 0).toFixed(2))
         },
         trends: {
           eggs: weekEggs.map((r) => ({ date: r.recordDate, total: (r._sum.goodEggs ?? 0) + (r._sum.crackedEggs ?? 0) + (r._sum.dirtyEggs ?? 0) + (r._sum.brokenEggs ?? 0) + (r._sum.rejectedEggs ?? 0), good: r._sum.goodEggs ?? 0 })),

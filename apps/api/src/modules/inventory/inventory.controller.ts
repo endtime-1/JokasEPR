@@ -38,8 +38,8 @@ export class InventoryController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.INVENTORY_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.inventoryService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: InventoryQueryDto) {
+    return this.inventoryService.dashboard(user, query);
   }
 
   @Get("options")

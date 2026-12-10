@@ -60,8 +60,11 @@ export class FeedProductionService {
     private readonly sales: SalesService
   ) {}
 
-  async dashboard(user: AuthenticatedUser) {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
+  // Optional period (startDate/endDate): narrows production, wastage and cost figures. With none, everything is all-time.
+  async dashboard(user: AuthenticatedUser, rawQuery: FeedProductionQueryDto = {}) {
+    const query: FeedProductionQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
+    const hasPeriod = !!(query.startDate || query.endDate);
+    const batchRel = hasPeriod ? { productionBatch: this.dateRange(query, "productionDate") } : {};
     const [formulas, orders, batches, qualityChecks, finishedStockAgg, usageAgg, costs, stalledOrders, weekBatches, formulaStats, orderStats, systemAlerts, producedAgg, usageRows, stockRows] = await Promise.all([
       this.prisma.feedFormula.count({ where: this.formulaWhere(user, {}) }),
       this.prisma.feedProductionOrder.findMany({ where: this.orderWhere(user, {}), orderBy: { createdAt: "desc" }, take: 8 }),
@@ -73,8 +76,8 @@ export class FeedProductionService {
       }),
       this.prisma.feedQualityCheck.count({ where: { ...this.qualityWhere(user, {}), status: "PENDING" } }),
       this.prisma.finishedFeedStock.aggregate({ where: this.finishedStockWhere(user, {}), _sum: { quantityKg: true, bag50KgCount: true } }),
-      this.prisma.feedRawMaterialUsage.aggregate({ where: this.usageWhere(user, {}), _sum: { quantityKg: true, wastageKg: true } }),
-      this.prisma.feedProductionCost.aggregate({ where: this.costWhere(user, {}), _sum: { rawMaterialCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedSalesValue: true } }),
+      this.prisma.feedRawMaterialUsage.aggregate({ where: { ...this.usageWhere(user, {}), ...batchRel }, _sum: { quantityKg: true, wastageKg: true } }),
+      this.prisma.feedProductionCost.aggregate({ where: { ...this.costWhere(user, {}), ...batchRel }, _sum: { rawMaterialCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedSalesValue: true } }),
       this.prisma.feedProductionOrder.findMany({
         where: { ...this.orderWhere(user, {}), status: { in: ["DRAFT", "APPROVED"] }, scheduledDate: { lt: new Date() } },
         select: { id: true, orderNumber: true, status: true, scheduledDate: true, plannedQuantityKg: true, formula: { select: { name: true, code: true } } },
@@ -82,7 +85,7 @@ export class FeedProductionService {
         take: 5
       }),
       this.prisma.feedProductionBatch.findMany({
-        where: { ...this.batchWhere(user, {}), productionDate: { gte: sevenDaysAgo } },
+        where: { ...this.batchWhere(user, {}), ...this.dateRange(query, "productionDate") },
         select: { productionDate: true, producedQuantityKg: true, wastageKg: true },
         orderBy: { productionDate: "asc" }
       }),
@@ -94,8 +97,8 @@ export class FeedProductionService {
         orderBy: { occurredAt: "desc" },
         take: 10
       }),
-      this.prisma.feedProductionBatch.aggregate({ where: this.batchWhere(user, {}), _sum: { producedQuantityKg: true } }),
-      this.prisma.feedRawMaterialUsage.findMany({ where: this.usageWhere(user, {}), select: { quantityKg: true, unitCost: true } }),
+      this.prisma.feedProductionBatch.aggregate({ where: { ...this.batchWhere(user, {}), ...this.dateRange(query, "productionDate") }, _sum: { producedQuantityKg: true } }),
+      this.prisma.feedRawMaterialUsage.findMany({ where: { ...this.usageWhere(user, {}), ...batchRel }, select: { quantityKg: true, unitCost: true } }),
       this.prisma.finishedFeedStock.findMany({ where: this.finishedStockWhere(user, {}), select: { quantityKg: true, unitCost: true } })
     ]);
 

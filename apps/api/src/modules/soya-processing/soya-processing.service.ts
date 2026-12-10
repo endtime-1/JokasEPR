@@ -77,11 +77,11 @@ export class SoyaProcessingService {
 
   async dashboard(user: AuthenticatedUser, rawQuery: SoyaQueryDto = {}) {
     // Period selector: every figure is scoped to startDate..endDate (whole end day included).
-    // With no period the dashboard shows all time, and the trend charts fall back to the last 7 days.
+    // With no period the dashboard shows all time (trend charts cover every batch).
     const query: SoyaQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
     const hasPeriod = !!(query.startDate || query.endDate);
     const batchRel = hasPeriod ? { productionBatch: this.dateRange(query, "processingDate") } : {};
-    const trendFrom = hasPeriod ? {} : { processingDate: { gte: new Date(Date.now() - 7 * 86400000) } };
+    const trendFrom = {};
     const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers, processed, batchCount, periodTransfers, stockNow] = await Promise.all([
       this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, query), select: { quantityKg: true, totalCost: true, receivedAt: true } }),
       this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, query), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
