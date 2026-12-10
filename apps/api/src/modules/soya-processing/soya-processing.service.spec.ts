@@ -542,6 +542,7 @@ describe("SoyaProcessingService.updateBatch / deleteBatch", () => {
     });
     mockTx.inventoryItem.updateMany.mockResolvedValue({ count: 1 });
     mockTx.stockBatch.updateMany.mockResolvedValue({ count: 1 });
+    mockTx.stockBatch.findMany.mockResolvedValue([]);
   });
 
   it("updateBatch patches metadata fields only and writes an UPDATE audit entry", async () => {
@@ -597,6 +598,24 @@ describe("SoyaProcessingService.updateBatch / deleteBatch", () => {
       data: { deletedAt: expect.any(Date) }
     });
     expect(mockTx.stockMovement.create).not.toHaveBeenCalled();
+  });
+
+  it("deleteBatch takes cake that has already moved off the oldest other lots, so lots keep matching on-hand", async () => {
+    mockTx.stockBatch.findMany.mockImplementation(({ where }: any) => Promise.resolve(where.productId === "prod-cake"
+      ? [
+          { id: "lot-other", batchNumber: "SPB-002-CAKE", status: "AVAILABLE", quantityRemaining: 500 },
+          { id: "lot-own", batchNumber: "SPB-001-CAKE", status: "AVAILABLE", quantityRemaining: 20 }
+        ]
+      : []));
+
+    const service = makeService();
+    await service.deleteBatch(makeUser(), "batch-1", {});
+
+    const drawn = mockTx.stockBatch.updateMany.mock.calls
+      .filter(([arg]: any[]) => arg.data.quantityRemaining)
+      .map(([arg]: any[]) => [arg.where.id, arg.data.quantityRemaining.decrement]);
+    expect(drawn).toEqual([["lot-own", 20], ["lot-other", 55]]);
+    expect(mockTx.stockBatch.updateMany).toHaveBeenCalledWith({ where: { id: "lot-own" }, data: { deletedAt: expect.any(Date) } });
   });
 
   it("deleteBatch blocks when an output has already moved on downstream, instead of driving inventory negative", async () => {

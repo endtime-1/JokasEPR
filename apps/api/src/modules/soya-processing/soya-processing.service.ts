@@ -891,7 +891,7 @@ export class SoyaProcessingService {
         const inv = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, deletedAt: null } });
         // Lock order: StockBatch lot first, then the guarded InventoryItem
         // decrement — see createBatch above for why.
-        await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, batchNumber: `${batch.batchNumber}-OIL`, quantityRemaining: { gte: qty } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: qty } } });
+        await this.withdrawFromLotsTx(tx, user.companyId, output.warehouseId, output.productId, `${batch.batchNumber}-OIL`, qty);
         const guarded = inv ? await tx.inventoryItem.updateMany({ where: { id: inv.id, quantityOnHand: { gte: qty } }, data: { quantityOnHand: { decrement: qty }, updatedById: user.id } }) : { count: 0 };
         if (guarded.count === 0) throw new BadRequestException("Cannot delete this batch — its oil output has already moved on (transferred or sold), so reversing it would drive inventory negative.");
         await tx.soyaOilOutput.update({ where: { id: output.id }, data: { deletedAt: new Date() } });
@@ -902,7 +902,7 @@ export class SoyaProcessingService {
         const inv = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, deletedAt: null } });
         // Lock order: StockBatch lot first, then the guarded InventoryItem
         // decrement — see createBatch above for why.
-        await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, batchNumber: `${batch.batchNumber}-CAKE`, quantityRemaining: { gte: qty } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: qty } } });
+        await this.withdrawFromLotsTx(tx, user.companyId, output.warehouseId, output.productId, `${batch.batchNumber}-CAKE`, qty);
         const guarded = inv ? await tx.inventoryItem.updateMany({ where: { id: inv.id, quantityOnHand: { gte: qty } }, data: { quantityOnHand: { decrement: qty }, updatedById: user.id } }) : { count: 0 };
         if (guarded.count === 0) throw new BadRequestException("Cannot delete this batch — its cake output has already moved on (transferred or sold), so reversing it would drive inventory negative.");
         await tx.soyaCakeOutput.update({ where: { id: output.id }, data: { deletedAt: new Date() } });
@@ -1054,9 +1054,9 @@ export class SoyaProcessingService {
     // then InventoryItem — see deleteIntake above for why.
     await withDbRetry(() => this.prisma.$transaction(async (tx) => {
       const destination = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: transfer.toWarehouseId, productId: transfer.productId, deletedAt: null } });
-      // Best-effort retirement of the destination StockBatch lot this
-      // transfer created (H3) — see the equivalent note in deleteIntake.
-      await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: transfer.toWarehouseId, productId: transfer.productId, batchNumber: `${transfer.id}-TRF`, quantityRemaining: { gte: quantity } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: quantity } } });
+      // Take the stock back off the destination's lots, retiring the lot this
+      // transfer created (H3).
+      await this.withdrawFromLotsTx(tx, user.companyId, transfer.toWarehouseId, transfer.productId, `${transfer.id}-TRF`, quantity);
       const guarded = destination ? await tx.inventoryItem.updateMany({ where: { id: destination.id, quantityOnHand: { gte: quantity } }, data: { quantityOnHand: { decrement: quantity }, updatedById: user.id } }) : { count: 0 };
       if (guarded.count === 0) {
         throw new BadRequestException("Cannot delete this transfer — the destination stock has already moved on, so reversing it would drive inventory negative.");
@@ -1527,6 +1527,27 @@ export class SoyaProcessingService {
       await tx.stockBatch.updateMany({ where: { id: lot.id }, data: { quantityRemaining: { increment: back }, ...(lot.status === "CONSUMED" ? { status: "AVAILABLE" as const } : {}) } });
       left = exact(left - back);
     }
+  }
+
+  // Undoing an entry takes its quantity off the stock lots: its own lot first,
+  // then the oldest others for any part already moved on. Without that last step
+  // the on-hand figure dropped while the lots did not. Takes what there is; the
+  // caller's on-hand guard decides whether the delete is allowed at all.
+  private async withdrawFromLotsTx(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, ownLotNumber: string, quantity: number) {
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    const lots = await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, deletedAt: null }, orderBy: { createdAt: "asc" } });
+    const own = lots.find((l) => l.batchNumber === ownLotNumber);
+    const others = lots.filter((l) => l !== own && (l.status === "AVAILABLE" || l.status === "CONSUMED"));
+    let left = exact(quantity);
+    for (const lot of own ? [own, ...others] : others) {
+      const take = exact(Math.min(left, Number(lot.quantityRemaining)));
+      if (take > 0) {
+        const updated = await tx.stockBatch.updateMany({ where: { id: lot.id, quantityRemaining: { gte: take } }, data: { quantityRemaining: { decrement: take } } });
+        if (updated.count === 0) throw new BadRequestException("Soya stock was modified concurrently — please retry.");
+        left = exact(left - take);
+      }
+    }
+    if (own) await tx.stockBatch.updateMany({ where: { id: own.id }, data: { deletedAt: new Date() } });
   }
 
   private async consumeStockBatchesFifo(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number) {
