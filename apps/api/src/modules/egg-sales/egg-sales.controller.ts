@@ -18,6 +18,12 @@ export class EggSalesController {
     return this.eggSalesService.options(user);
   }
 
+  @Get("dashboard")
+  @RequirePermissions(PERMISSIONS.EGG_SALES_READ)
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: EggSalesQueryDto) {
+    return this.eggSalesService.dashboard(user, query);
+  }
+
   @Get()
   @RequirePermissions(PERMISSIONS.EGG_SALES_READ)
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: EggSalesQueryDto) {

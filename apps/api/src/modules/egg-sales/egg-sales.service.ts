@@ -5,6 +5,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { nextRef } from "../../common/next-ref";
 import { CreateEggSaleDto, EggSalesQueryDto } from "./dto/egg-sales.dto";
+import { buildEggDashboard } from "./egg-sales.dashboard";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -77,6 +78,34 @@ export class EggSalesService {
     const warehouses = await this.prisma.warehouse.findMany({ where: { id: { in: rows.map((r) => r.warehouseId) } }, select: { id: true, name: true } });
     const whMap = new Map(warehouses.map((w) => [w.id, w.name]));
     return { data: rows.map((r) => ({ ...r, warehouseName: whMap.get(r.warehouseId) ?? r.warehouseId })) };
+  }
+
+  // Read-only: stock movements and sales of eggs for the stores this user may see.
+  async dashboard(user: AuthenticatedUser, query: EggSalesQueryDto) {
+    const product = await this.eggsProduct(user.companyId);
+    const limited = !user.hasGlobalAccess && user.warehouseIds.length > 0;
+    const scope = limited ? { warehouseId: { in: user.warehouseIds } } : {};
+    const [items, movements, sales] = await Promise.all([
+      product ? this.prisma.inventoryItem.findMany({ where: { companyId: user.companyId, productId: product.id, deletedAt: null, ...scope }, select: { warehouseId: true, quantityOnHand: true } }) : [],
+      product ? this.prisma.stockMovement.findMany({ where: { companyId: user.companyId, productId: product.id, deletedAt: null, ...scope }, select: { warehouseId: true, toWarehouseId: true, movementType: true, quantity: true, referenceType: true, referenceId: true, movementDate: true } }) : [],
+      this.prisma.eggSale.findMany({ where: { companyId: user.companyId, deletedAt: null, ...scope } })
+    ]);
+    const ids = [...new Set([...items.map((i) => i.warehouseId), ...movements.map((m) => m.warehouseId), ...sales.map((s) => s.warehouseId)].filter((x): x is string => !!x))];
+    const warehouses = await this.prisma.warehouse.findMany({ where: { companyId: user.companyId, id: { in: ids } }, select: { id: true, name: true } });
+    const onHand = new Map<string, number>();
+    for (const i of items) onHand.set(i.warehouseId, (onHand.get(i.warehouseId) ?? 0) + num(i.quantityOnHand));
+    const date = (v?: string) => (v ? new Date(v.slice(0, 10)) : null);
+    const data = buildEggDashboard(
+      {
+        perCrate: product?.piecesPerUnit || 30,
+        today: new Date(),
+        stores: warehouses.map((w) => ({ id: w.id, name: w.name, onHand: onHand.get(w.id) ?? 0 })),
+        movements: movements.filter((m) => m.warehouseId).map((m) => ({ warehouseId: m.warehouseId as string, toWarehouseId: m.toWarehouseId, type: m.movementType, qty: num(m.quantity), referenceType: m.referenceType, referenceId: m.referenceId, date: m.movementDate })),
+        sales: sales.map((s) => ({ id: s.id, number: s.saleNumber, date: s.saleDate, warehouseId: s.warehouseId, buyer: s.buyerName, crates: num(s.quantityCrates), pieces: s.quantityPieces, unitPrice: num(s.unitPriceCrate), amount: num(s.totalAmount), notes: s.notes }))
+      },
+      { from: date(query.startDate), to: date(query.endDate) }
+    );
+    return { data };
   }
 
   async createSale(user: AuthenticatedUser, dto: CreateEggSaleDto, context: RequestContext) {

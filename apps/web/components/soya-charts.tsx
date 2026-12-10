@@ -67,7 +67,7 @@ export function BarChart({
           {subtitle && <p className="mt-0.5 text-xs text-ink/50">{subtitle}</p>}
         </div>
         <div className="flex items-center gap-3">
-          <div className="text-right">
+          <div className={mode === "grouped" && series.length > 1 ? "hidden" : "text-right"}>
             <p className="text-[10px] font-bold uppercase tracking-wider text-ink/40">{mode === "stacked" && series.length > 1 ? "Total" : "Period total"}</p>
             <p className="text-lg font-extrabold leading-tight tabular-nums text-ink">{series.length > 1 && mode === "grouped" ? "" : `${nf(grand, decimals)}${unit}`}</p>
           </div>
