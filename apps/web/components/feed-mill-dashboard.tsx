@@ -120,61 +120,54 @@ function statusColor(status: string) {
 
 
 function AlertBanner({ alerts }: { alerts: DashboardData["alerts"] }) {
+  const [open, setOpen] = useState(false);
   const systemAlerts = alerts.systemAlerts ?? [];
   const total = alerts.stalledOrders.length + (alerts.pendingQC > 0 ? 1 : 0) + systemAlerts.length;
   if (total === 0) return null;
+  const needProduction = systemAlerts.filter((x) => /production required/i.test(x.title));
+  const otherAlerts = systemAlerts.filter((x) => !/production required/i.test(x.title));
+  const chips = [
+    needProduction.length > 0 && `${needProduction.length} sales order${needProduction.length === 1 ? "" : "s"} need production`,
+    alerts.stalledOrders.length > 0 && `${alerts.stalledOrders.length} overdue production order${alerts.stalledOrders.length === 1 ? "" : "s"}`,
+    alerts.pendingQC > 0 && `${alerts.pendingQC} quality check${alerts.pendingQC === 1 ? "" : "s"} to review`,
+    otherAlerts.length > 0 && `${otherAlerts.length} other alert${otherAlerts.length === 1 ? "" : "s"}`
+  ].filter(Boolean) as string[];
   return (
     <section className="mb-6 overflow-hidden rounded-2xl border border-amber-200 border-l-[3px] border-l-amber-500 bg-white shadow-card">
-      <div className="flex items-center gap-3 border-b border-amber-100 bg-amber-50/60 px-4 py-3">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-100">
-          <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden />
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 bg-amber-50/60 px-4 py-3 text-left transition hover:bg-amber-50">
+        <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-100"><AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden /></span>
+        <span className="text-sm font-bold text-amber-800">{total} thing{total === 1 ? "" : "s"} need{total === 1 ? "s" : ""} your attention</span>
+        <span className="flex flex-1 flex-wrap gap-1.5">
+          {chips.map((c) => <span key={c} className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">{c}</span>)}
         </span>
-        <span className="text-sm font-bold text-amber-800">
-          {total} attention item{total > 1 ? "s" : ""} require action
-        </span>
-      </div>
-      <div className="divide-y divide-amber-50/80">
-        {systemAlerts.map((a) => (
-          <div key={a.id} className="px-4 py-3">
-            <div className="flex items-start gap-2.5">
+        <span className="text-xs font-semibold text-amber-700">{open ? "Hide ▲" : "Show details ▼"}</span>
+      </button>
+      {open && (
+        <div className="max-h-80 divide-y divide-line overflow-y-auto">
+          {systemAlerts.map((a) => (
+            <div key={a.id} className="flex items-start gap-2.5 px-4 py-2.5" title={a.message}>
               <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${a.severity === "CRITICAL" ? "bg-red-500" : "bg-amber-500"}`} />
-              <div>
-                <p className="text-sm font-bold text-ink">{a.title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-ink/65">{a.message}</p>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-ink">{a.title}</p>
+                <p className="line-clamp-1 text-xs text-ink/60">{a.message}</p>
               </div>
             </div>
-          </div>
-        ))}
-        {alerts.pendingQC > 0 && (
-          <div className="flex items-center justify-between px-4 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              <span className="text-sm text-ink/70">
-                <span className="font-bold text-ink">{alerts.pendingQC}</span> quality check{alerts.pendingQC > 1 ? "s" : ""} pending review
-              </span>
+          ))}
+          {alerts.pendingQC > 0 && (
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-sm text-ink/70"><b className="text-ink">{alerts.pendingQC}</b> quality check{alerts.pendingQC > 1 ? "s" : ""} pending review</span>
+              <Link href="/feed-production/quality-control" className="flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100">Review <ArrowRight className="h-3 w-3" /></Link>
             </div>
-            <Link href="/feed-production/quality-control"
-              className="flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-100">
-              Review <ArrowRight className="h-3 w-3" />
-            </Link>
-          </div>
-        )}
-        {alerts.stalledOrders.map((o) => (
-          <div key={o.id} className="flex items-center justify-between px-4 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-              <span className="text-sm text-ink/70">
-                <span className="font-bold text-ink">{o.orderNumber}</span> — overdue {o.status.toLowerCase()} order
-                {o.formula ? ` (${o.formula.name}, ${fmt(o.plannedQuantityKg)} kg)` : ""}
-              </span>
+          )}
+          {alerts.stalledOrders.map((o) => (
+            <div key={o.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <span className="min-w-0 truncate text-sm text-ink/70"><b className="text-ink">{o.orderNumber}</b> — overdue {o.status.toLowerCase()} order{o.formula ? ` (${o.formula.name}, ${fmt(o.plannedQuantityKg)} kg)` : ""}</span>
+              <Link href="/feed-production/orders" className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100">View <ArrowRight className="h-3 w-3" /></Link>
             </div>
-            <Link href="/feed-production/orders"
-              className="flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-100">
-              View order <ArrowRight className="h-3 w-3" />
-            </Link>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
