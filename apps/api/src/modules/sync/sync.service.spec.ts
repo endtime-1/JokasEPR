@@ -309,3 +309,15 @@ describe("SyncService.routeToService — threads the offline-queue localId throu
     expect(forwarded.idempotencyKey).toBe("local-order-1");
   });
 });
+
+describe("SyncService — only exact endpoints are accepted", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("refuses a path that passes one permission check but would run another action", async () => {
+    mockPrisma.mobileSyncRecord.findUnique.mockResolvedValue(null);
+    mockPrisma.mobileSyncRecord.create.mockResolvedValue({ id: "rec-9" });
+    const endpoint = "/hr/tasks/3fa85f64-5717-4562-b3fc-2c963f66afa6/status/finance/customer-payments";
+    const result = await makeService().batchSync(makeUser({ hasGlobalAccess: false, permissions: ["hr.manage"] }), { records: [stockMovementItem({ endpoint })] } as never, {});
+    expect(result.data.results[0]).toMatchObject({ status: "failed", error: expect.stringContaining("Unsupported sync endpoint") });
+  });
+});

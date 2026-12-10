@@ -2203,20 +2203,25 @@ export class PoultryService {
         const egg = existing as { goodEggs: number };
         const delta = Number(updateData.goodEggs) - Number(egg.goodEggs);
         if (delta !== 0) {
-          const mv = await tx.stockMovement.findFirst({ where: { companyId: user.companyId, referenceType: "EggProductionRecord", referenceId: id, movementType: "PRODUCTION_OUTPUT", deletedAt: null } });
+          const mv = await tx.stockMovement.findFirst({ where: { companyId: user.companyId, referenceType: "EggProductionRecord", referenceId: id, movementType: "PRODUCTION_OUTPUT", deletedAt: null }, orderBy: { createdAt: "asc" } });
           if (mv && mv.warehouseId) {
             const invItem = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: mv.warehouseId, productId: mv.productId, deletedAt: null } });
-            if (invItem) {
-              if (delta > 0) {
+            // The record counts eggs but stock is held in the product's own unit
+            // (a crate of 30), so convert exactly as the original credit did.
+            const product = await tx.product.findFirst({ where: { companyId: user.companyId, id: mv.productId }, select: { piecesPerUnit: true } });
+            const toStock = (eggs: number) => Math.round((eggs / (product?.piecesPerUnit || 1)) * 10000) / 10000;
+            const stockDelta = Math.round((toStock(Number(updateData.goodEggs)) - toStock(Number(egg.goodEggs))) * 10000) / 10000;
+            if (invItem && stockDelta !== 0) {
+              if (stockDelta > 0) {
                 // More eggs than first recorded — credit the difference as
                 // its own traceable lot, same convention as a positive
                 // stock adjustment.
-                await tx.inventoryItem.update({ where: { id: invItem.id }, data: { quantityOnHand: { increment: delta }, updatedById: user.id } });
+                await tx.inventoryItem.update({ where: { id: invItem.id }, data: { quantityOnHand: { increment: stockDelta }, updatedById: user.id } });
                 await tx.stockBatch.create({
                   data: {
                     companyId: user.companyId, branchId: invItem.branchId, farmId: invItem.farmId,
                     warehouseId: mv.warehouseId, productId: mv.productId, inventoryItemId: invItem.id, uomId: invItem.uomId,
-                    batchNumber: `ADJ-${id.slice(0, 8).toUpperCase()}`, quantityReceived: delta, quantityRemaining: delta,
+                    batchNumber: `ADJ-${id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`, quantityReceived: stockDelta, quantityRemaining: stockDelta,
                     manufactureDate: new Date(), createdById: user.id
                   }
                 });
@@ -2227,7 +2232,7 @@ export class PoultryService {
                 // partly or fully consumed elsewhere. Lock order (DB
                 // stability audit, 2026-08-16): StockBatch lots first, then
                 // InventoryItem — see consumeInventoryTx above for why.
-                let remaining = -delta;
+                let remaining = -stockDelta;
                 const lots = await tx.stockBatch.findMany({
                   where: { companyId: user.companyId, warehouseId: mv.warehouseId, productId: mv.productId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
                   orderBy: { createdAt: "asc" }
@@ -2245,8 +2250,8 @@ export class PoultryService {
                   throw new BadRequestException("Cannot apply this correction — the previously credited egg stock has already been partly or fully consumed elsewhere.");
                 }
                 const guarded = await tx.inventoryItem.updateMany({
-                  where: { id: invItem.id, quantityOnHand: { gte: -delta } },
-                  data: { quantityOnHand: { decrement: -delta }, updatedById: user.id }
+                  where: { id: invItem.id, quantityOnHand: { gte: -stockDelta } },
+                  data: { quantityOnHand: { decrement: -stockDelta }, updatedById: user.id }
                 });
                 if (guarded.count === 0) {
                   throw new BadRequestException("Cannot apply this correction — the previously credited egg stock has already been consumed elsewhere.");
@@ -2255,9 +2260,9 @@ export class PoultryService {
               await tx.stockMovement.create({
                 data: {
                   companyId: user.companyId, branchId: invItem.branchId, productId: mv.productId, inventoryItemId: invItem.id,
-                  toWarehouseId: delta > 0 ? mv.warehouseId : undefined, fromWarehouseId: delta < 0 ? mv.warehouseId : undefined,
-                  warehouseId: mv.warehouseId, uomId: invItem.uomId, movementType: delta > 0 ? "PRODUCTION_OUTPUT" : "ADJUSTMENT_OUT",
-                  quantity: Math.abs(delta), referenceType: "EggProductionRecord", referenceId: id, notes: "Egg quantity correction", createdById: user.id
+                  toWarehouseId: stockDelta > 0 ? mv.warehouseId : undefined, fromWarehouseId: stockDelta < 0 ? mv.warehouseId : undefined,
+                  warehouseId: mv.warehouseId, uomId: invItem.uomId, movementType: stockDelta > 0 ? "PRODUCTION_OUTPUT" : "ADJUSTMENT_OUT",
+                  quantity: Math.abs(stockDelta), referenceType: "EggProductionRecord", referenceId: id, notes: "Egg quantity correction", createdById: user.id
                 }
               });
             }

@@ -1481,6 +1481,11 @@ export class SalesService {
     const total = Number((input.quantity * input.unitPrice).toFixed(4));
     const when = input.saleDate ?? new Date();
     const method = input.paymentMethod ?? "CASH";
+    // input.quantity and unitPrice are per stock unit (kg for feed). Order lines are in
+    // selling units (50 kg bags for feed), so that returns and reports read them correctly.
+    const kgPer = await this.kgPerUnit(tx, input.productId);
+    const lineQuantity = Number((input.quantity / kgPer).toFixed(4));
+    const linePrice = Number((input.unitPrice * kgPer).toFixed(4));
     const customer = await this.ensureCashCustomerTx(tx, user.companyId, input.branchId, user.id);
     const note = `Cash sale — ${input.sourceLabel}${input.customerName ? ` (${input.customerName})` : ""}`.slice(0, 240);
 
@@ -1503,7 +1508,7 @@ export class SalesService {
         notes: note,
         createdById: user.id,
         items: {
-          create: [{ companyId: user.companyId, productId: input.productId, quantity: input.quantity, unitPrice: input.unitPrice, discountAmount: 0, lineTotal: total }]
+          create: [{ companyId: user.companyId, productId: input.productId, quantity: lineQuantity, unitPrice: linePrice, discountAmount: 0, lineTotal: total }]
         }
       }
     });

@@ -1561,3 +1561,24 @@ describe("SalesService — proforma quotes", () => {
     await expect(service.convertQuoteToOrder(makeUser(), "qt-1", { warehouseId: "wh-1" } as never, {})).rejects.toThrow(/declined quote cannot be converted/);
   });
 });
+
+describe("SalesService.recordCashSaleForExternalDispatch — feed goes on the order in bags", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("writes 500 kg at GHS 6 a kg as 10 bags at GHS 300 a bag, same total", async () => {
+    mockTx.product.findFirst.mockResolvedValueOnce({ feedForm: "MASH", _count: { feedFormulaFinishedProducts: 1 } });
+    mockTx.customer.findFirst.mockResolvedValue({ id: "cash-cust-1", branchId: "branch-1" });
+    mockTx.salesOrder.create.mockResolvedValue({ id: "so-1" });
+    mockTx.invoice.create.mockResolvedValue({ id: "inv-1", invoiceNumber: "INV-1" });
+    mockTx.payment.create.mockResolvedValue({ id: "pay-1" });
+    mockTx.receipt.create.mockResolvedValue({ id: "rct-1" });
+    mockTx.revenue.create.mockResolvedValue({ id: "rev-1" });
+
+    await (makeService() as unknown as { recordCashSaleForExternalDispatch: (tx: typeof mockTx, user: AuthenticatedUser, i: object) => Promise<unknown> })
+      .recordCashSaleForExternalDispatch(mockTx, makeUser(), { branchId: "branch-1", warehouseId: "wh-1", productId: "prod-1", productName: "Layer", quantity: 500, unitPrice: 6, sourceLabel: "feed batch FB-1" });
+
+    expect(mockTx.salesOrder.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ totalAmount: 3000, items: { create: [expect.objectContaining({ quantity: 10, unitPrice: 300, lineTotal: 3000 })] } })
+    });
+  });
+});

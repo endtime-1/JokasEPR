@@ -373,3 +373,31 @@ describe("IdentityService — privilege escalation guards", () => {
     });
   });
 });
+
+describe("IdentityService — an account with more access cannot be taken over", () => {
+  const held = (level: string, ...keys: string[]) => [{ role: { level, permissions: keys.map((key) => ({ key })) } }];
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.user.findFirst.mockResolvedValue({ id: "target-1", status: "ACTIVE" });
+  });
+
+  it("refuses to reset the password of a higher-level user", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("SUPER_ADMIN"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).rejects.toThrow(ForbiddenException);
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a same-level user who holds a permission the actor lacks", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("OFFICER", "finance.manage"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).rejects.toThrow(ForbiddenException);
+  });
+
+  it("allows resetting a lower-level worker", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("WORKER", "poultry.record"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).resolves.toEqual({ data: { success: true } });
+  });
+
+  it("refuses changing your own roles", async () => {
+    await expect(makeService().assignUserRoles(makeUser(), "actor-1", { roleIds: ["r"] }, {})).rejects.toThrow("your own roles");
+  });
+});

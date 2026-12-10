@@ -149,6 +149,7 @@ export class IdentityService {
 
   async updateUser(actor: AuthenticatedUser, userId: string, dto: UpdateUserDto, context: RequestContext) {
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     if (dto.email) {
       const conflict = await this.prisma.user.findFirst({
@@ -202,6 +203,7 @@ export class IdentityService {
   async deleteUser(actor: AuthenticatedUser, userId: string, context: RequestContext) {
     if (actor.id === userId) throw new BadRequestException("You cannot delete your own account.");
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     // @@unique([companyId, email]) isn't deletedAt-aware — without rewriting
     // the email here, deleting a user and recreating one with the same email
@@ -230,6 +232,7 @@ export class IdentityService {
 
   async updateUserStatus(actor: AuthenticatedUser, userId: string, dto: UpdateUserStatusDto, context: RequestContext) {
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
     const user = await this.prisma.user.update({
       where: { id: existing.id },
       data: { status: dto.status, updatedById: actor.id },
@@ -254,6 +257,8 @@ export class IdentityService {
 
   async assignUserRoles(actor: AuthenticatedUser, userId: string, dto: AssignUserRolesDto, context: RequestContext) {
     await this.getCompanyUser(actor.companyId, userId);
+    this.assertNotOwnAccess(actor, userId);
+    await this.assertActorCanManageUser(actor, userId);
     await this.assertActorCanAssignRoles(actor, dto.roleIds);
     const scoped = await this.prisma.user.findFirstOrThrow({
       where: { id: userId, companyId: actor.companyId },
@@ -298,6 +303,7 @@ export class IdentityService {
   async resetUserPassword(actor: AuthenticatedUser, userId: string, dto: ResetUserPasswordDto, context: RequestContext) {
     if (actor.id === userId) throw new ForbiddenException("Use /auth/change-password to update your own password.");
     await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     const newHash = await bcrypt.hash(dto.newPassword, 12);
     await this.prisma.user.update({
@@ -329,6 +335,8 @@ export class IdentityService {
 
   async assignUserAccess(actor: AuthenticatedUser, userId: string, dto: AssignUserAccessDto, context: RequestContext) {
     await this.getCompanyUser(actor.companyId, userId);
+    this.assertNotOwnAccess(actor, userId);
+    await this.assertActorCanManageUser(actor, userId);
     const access = {
       branchIds: dto.branchIds ?? [],
       farmIds: dto.farmIds ?? [],
@@ -544,6 +552,29 @@ export class IdentityService {
     throw new BadRequestException(
       "This company enforces branch/warehouse scope, so a user with a role must be assigned at least one branch, farm, warehouse or production site. Assign a scope, give them a company-wide role (Super Admin / CEO), or turn off scope enforcement in Settings → User Access."
     );
+  }
+
+  // identity.manage alone must not let someone take over a more powerful account by
+  // changing its password, email, roles or status. Without company-wide access you may
+  // only manage users below your level, or at your level with no permission you lack.
+  private async assertActorCanManageUser(actor: AuthenticatedUser, userId: string) {
+    if (actor.hasGlobalAccess || actor.id === userId) return;
+    const held = await this.prisma.userRole.findMany({
+      where: { userId, companyId: actor.companyId },
+      select: { role: { select: { level: true, permissions: { select: { key: true } } } } }
+    });
+    const targetRank = Math.min(LEAST_PRIVILEGED_RANK, ...held.map((h) => ROLE_LEVEL_RANK[h.role.level] ?? LEAST_PRIVILEGED_RANK));
+    const actorRank = actorHighestRank(actor);
+    if (targetRank > actorRank) return;
+    const mine = new Set(actor.permissions);
+    if (targetRank === actorRank && held.every((h) => h.role.permissions.every((p) => mine.has(p.key)))) return;
+    throw new ForbiddenException("You cannot change an account with more access than your own. Ask an administrator.");
+  }
+
+  private assertNotOwnAccess(actor: AuthenticatedUser, userId: string) {
+    if (!actor.hasGlobalAccess && actor.id === userId) {
+      throw new ForbiddenException("You cannot change your own roles or access. Ask an administrator.");
+    }
   }
 
   private async assertActorCanAssignRoles(actor: AuthenticatedUser, roleIds: string[]) {
