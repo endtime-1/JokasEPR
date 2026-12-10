@@ -30,6 +30,7 @@ const PERMISSIONS = [
   ["market-planning.manage", "Market Planning", "Manage market targets, MRP, and production planning"],
   ["hr.read", "HR", "View HR, worker, and task records"],
   ["hr.manage", "HR", "Manage HR, worker, and task records"],
+  ["hr.attendance.scan", "HR", "Use the attendance scanner to mark employees present from their ID card QR code"],
   ["maintenance.read", "Maintenance", "View machine and maintenance records"],
   ["maintenance.manage", "Maintenance", "Manage machine and maintenance records"],
   ["quality.read", "Quality Control", "View quality control records"],
@@ -76,6 +77,8 @@ const FIN_READ_KEYS = FIN_KEYS.filter((k) => k.endsWith(".view") || k === "fin.r
 // every MANAGER-level role added since).
 const ENSURE_SYSTEM_ROLES: ReadonlyArray<readonly [string, string, "MANAGER" | "OFFICER"]> = [
   ["Poultry Supervisor", "Records farm feed-store receipts and pen-level poultry operations", "OFFICER"],
+  ["POS Cashier", "Rings up walk-in sales on a till in the finance module, and nothing else", "OFFICER"],
+  ["Attendance Scanner", "Scans employee ID cards to mark daily attendance, and nothing else", "OFFICER"],
   ["Marketer", "Submits a weekly market target for their own assigned market", "OFFICER"],
   ["Egg Sales Officer", "Records direct egg sales from an egg store", "OFFICER"],
   ["Marketing Manager", "Marketing and planning management", "MANAGER"],
@@ -85,7 +88,6 @@ const ENSURE_SYSTEM_ROLES: ReadonlyArray<readonly [string, string, "MANAGER" | "
   ["Maintenance Officer", "Machine and maintenance operations", "OFFICER"],
   ["Quality Officer", "Quality control operations", "OFFICER"],
   ["Vet/Health Officer", "Veterinary and flock health operations", "OFFICER"],
-  ["POS Cashier", "Rings up walk-in sales on a till in the finance module, and nothing else", "OFFICER"],
 ];
 
 const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
@@ -118,8 +120,9 @@ const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
   "Finance Officer": ["platform.read", "finance.read", "finance.manage", "sales.read", "procurement.read", "reports.export", "ai.read", "alerts.read", ...FIN_KEYS],
   "Sales Officer": ["platform.read", "sales.read", "sales.manage", "inventory.read", "market-planning.read", "reports.export", "ai.read", "alerts.read"],
   "Procurement Officer": ["platform.read", "procurement.read", "procurement.manage", "inventory.read", "reports.export", "ai.read", "alerts.read"],
-  "HR/Admin": ["platform.read", "hr.read", "hr.manage", "identity.read", "identity.manage"],
-  "HR Officer": ["platform.read", "hr.read", "hr.manage"],
+  "HR/Admin": ["platform.read", "hr.read", "hr.manage", "hr.attendance.scan", "identity.read", "identity.manage"],
+  "HR Officer": ["platform.read", "hr.read", "hr.manage", "hr.attendance.scan"],
+  "Attendance Scanner": ["platform.read", "hr.attendance.scan"],
   "Maintenance Officer": ["platform.read", "maintenance.read", "maintenance.manage", "reports.export", "ai.read", "alerts.read"],
   "Quality Officer": ["platform.read", "quality.read", "quality.manage", "feed.read", "soya.read", "inventory.read", "reports.export", "ai.read", "alerts.read"],
   "Quality Control Officer": ["platform.read", "quality.read", "quality.manage", "feed.read", "soya.read", "inventory.read", "reports.export", "ai.read", "alerts.read"],

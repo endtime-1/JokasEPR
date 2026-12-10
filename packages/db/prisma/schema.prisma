@@ -359,6 +359,16 @@ enum MarketTargetItemStatus {
   REJECTED
 }
 
+// Marketing Ledger weekly plan: DRAFT -> SUBMITTED -> APPROVED -> CLOSED.
+// A manager can send a SUBMITTED or APPROVED plan back to DRAFT (with a
+// reason); CLOSED is final.
+enum MarketingPlanStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  CLOSED
+}
+
 enum ProductionPlanStatus {
   DRAFT
   READY_FOR_APPROVAL
@@ -826,8 +836,8 @@ model Company {
   publicHolidays             PublicHoliday[]
   employeeDocuments          EmployeeDocument[]
   disciplinaryRecords        DisciplinaryRecord[]
-  hrLetters                 HrLetter[]
-  storefrontLeads           StorefrontLead[]
+  hrLetters                  HrLetter[]
+  storefrontLeads            StorefrontLead[]
   grievanceRecords           GrievanceRecord[]
   trainingCourses            TrainingCourse[]
   salaryBands                SalaryBand[]
@@ -1508,7 +1518,7 @@ model UserProductionSiteAccess {
 }
 
 model Product {
-  id            String        @id @default(uuid())
+  id            String           @id @default(uuid())
   companyId     String
   branchId      String?
   categoryId    String?
@@ -1516,8 +1526,8 @@ model Product {
   name          String
   sku           String
   description   String?
-  type          ProductType   @default(FINISHED_GOOD)
-  status        ProductStatus @default(ACTIVE)
+  type          ProductType      @default(FINISHED_GOOD)
+  status        ProductStatus    @default(ACTIVE)
   // For finished feed products only: Mash or Concentrate. Left null for
   // everything else. Pickers group feed products by this.
   feedForm      ProductFeedForm?
@@ -1526,7 +1536,7 @@ model Product {
   // conversion) so every existing product is unaffected. Used when a
   // per-piece count (egg collection, etc.) is credited to inventory: the
   // stock quantity is the piece count divided by this, not the raw count.
-  piecesPerUnit Int           @default(1)
+  piecesPerUnit Int              @default(1)
 
   // Storefront / public listing
   isPublic           Boolean   @default(false)
@@ -1763,7 +1773,7 @@ model StockMovement {
   unitCost             Decimal?          @db.Decimal(18, 4)
   referenceType        String?
   referenceId          String?
-  notes                String? @db.VarChar(500)
+  notes                String?           @db.VarChar(500)
   // Mobile parity audit (2026-08-17): only stamped on the "in" (single-row)
   // path of MobileStockMovementDto — the "out" path's FIFO consumption can
   // legitimately create several StockMovement rows for one submission (one
@@ -1863,7 +1873,7 @@ model StockAdjustment {
   adjustmentType   StockAdjustmentType
   quantity         Decimal             @db.Decimal(18, 4)
   unitCost         Decimal?            @db.Decimal(18, 4)
-  reason           String @db.VarChar(500)
+  reason           String              @db.VarChar(500)
   status           StockWorkflowStatus @default(PENDING_APPROVAL)
   movementId       String?
   requestedById    String?
@@ -2152,7 +2162,7 @@ model StockApproval {
   requestedById  String?
   approvedById   String?
   approvedAt     DateTime?
-  notes          String? @db.VarChar(500)
+  notes          String?             @db.VarChar(500)
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   deletedAt      DateTime?
@@ -2325,7 +2335,7 @@ model SalesOrder {
   salespersonId     String?
   stockApprovedById String?
   stockApprovedAt   DateTime?
-  notes             String? @db.VarChar(500)
+  notes             String?          @db.VarChar(500)
 
   // Storefront / online orders
   isStorefrontOrder         Boolean @default(false)
@@ -2406,7 +2416,7 @@ model SalesQuote {
   discountAmount Decimal          @default(0) @db.Decimal(18, 4)
   taxAmount      Decimal          @default(0) @db.Decimal(18, 4)
   totalAmount    Decimal          @default(0) @db.Decimal(18, 4)
-  notes          String? @db.VarChar(500)
+  notes          String?          @db.VarChar(500)
   salesOrderId   String?
   sentAt         DateTime?
   decidedAt      DateTime?
@@ -2585,7 +2595,7 @@ model SalesReturn {
   quantity     Decimal           @db.Decimal(18, 4)
   unitPrice    Decimal           @db.Decimal(18, 4)
   totalAmount  Decimal           @db.Decimal(18, 4)
-  reason       String @db.VarChar(500)
+  reason       String            @db.VarChar(500)
   status       SalesReturnStatus @default(REQUESTED)
   approvedById String?
   approvedAt   DateTime?
@@ -2688,7 +2698,7 @@ model ProspectVisit {
   longitude      Decimal?             @db.Decimal(10, 7)
   visitType      ProspectVisitType    @default(COLD_CALL)
   outcome        ProspectVisitOutcome @default(INTERESTED)
-  notes          String? @db.VarChar(500)
+  notes          String?              @db.VarChar(500)
   visitedAt      DateTime             @default(now())
   idempotencyKey String?              @db.VarChar(100)
   createdAt      DateTime             @default(now())
@@ -2708,30 +2718,30 @@ model ProspectVisit {
 // A planned (or ad-hoc) field visit by a rep, and the proof they were there: the
 // location captured when they check in, compared with the planned pin.
 model FieldVisit {
-  id             String    @id @default(uuid())
-  companyId      String
-  branchId       String?
-  repId          String
-  customerId     String?
-  placeName      String    @db.VarChar(200)
-  address        String?   @db.VarChar(300)
-  purpose        String?   @db.VarChar(300)
-  plannedFor     DateTime
-  plannedLat     Decimal?  @db.Decimal(10, 7)
-  plannedLon     Decimal?  @db.Decimal(10, 7)
-  status         String    @default("PLANNED") @db.VarChar(20)
-  checkedInAt    DateTime?
-  checkInLat     Decimal?  @db.Decimal(10, 7)
-  checkInLon     Decimal?  @db.Decimal(10, 7)
-  accuracyM      Int?
-  distanceM      Int?
-  verification   String?   @db.VarChar(20)
-  checkInSource  String?   @db.VarChar(10)
-  checkInNote    String?   @db.VarChar(500)
-  createdById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  deletedAt      DateTime?
+  id            String    @id @default(uuid())
+  companyId     String
+  branchId      String?
+  repId         String
+  customerId    String?
+  placeName     String    @db.VarChar(200)
+  address       String?   @db.VarChar(300)
+  purpose       String?   @db.VarChar(300)
+  plannedFor    DateTime
+  plannedLat    Decimal?  @db.Decimal(10, 7)
+  plannedLon    Decimal?  @db.Decimal(10, 7)
+  status        String    @default("PLANNED") @db.VarChar(20)
+  checkedInAt   DateTime?
+  checkInLat    Decimal?  @db.Decimal(10, 7)
+  checkInLon    Decimal?  @db.Decimal(10, 7)
+  accuracyM     Int?
+  distanceM     Int?
+  verification  String?   @db.VarChar(20)
+  checkInSource String?   @db.VarChar(10)
+  checkInNote   String?   @db.VarChar(500)
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
 
   @@index([companyId, plannedFor])
   @@index([companyId, repId, plannedFor])
@@ -2751,7 +2761,7 @@ model DeliveryNote {
   releasedById   String?
   deliveredAt    DateTime?
   recipientName  String?
-  notes          String? @db.VarChar(500)
+  notes          String?            @db.VarChar(500)
   createdById    String?
   updatedById    String?
   createdAt      DateTime           @default(now())
@@ -2792,7 +2802,7 @@ model Machine {
   installationDate DateTime?
   capacity         String?
   location         String?
-  notes            String? @db.VarChar(500)
+  notes            String?     @db.VarChar(500)
   createdById      String?
   updatedById      String?
   createdAt        DateTime    @default(now())
@@ -2843,7 +2853,7 @@ model Equipment {
   serialNumber     String?
   purchaseDate     DateTime?
   location         String?
-  notes            String? @db.VarChar(500)
+  notes            String?       @db.VarChar(500)
   createdById      String?
   updatedById      String?
   createdAt        DateTime      @default(now())
@@ -2895,7 +2905,7 @@ model MaintenanceSchedule {
   lastCompletedAt  DateTime?
   nextDueDate      DateTime
   status           MaintenanceWorkflowStatus @default(SCHEDULED)
-  instructions     String? @db.VarChar(500)
+  instructions     String?                   @db.VarChar(500)
   createdById      String?
   updatedById      String?
   createdAt        DateTime                  @default(now())
@@ -3057,7 +3067,7 @@ model SparePartUsage {
   totalCost           Decimal   @default(0) @db.Decimal(18, 4)
   issuedById          String?
   usedAt              DateTime  @default(now())
-  notes               String? @db.VarChar(500)
+  notes               String?   @db.VarChar(500)
   createdById         String?
   updatedById         String?
   createdAt           DateTime  @default(now())
@@ -3101,7 +3111,7 @@ model TechnicianAssignment {
   assignedAt          DateTime                   @default(now())
   dueDate             DateTime?
   status              TechnicianAssignmentStatus @default(ASSIGNED)
-  notes               String? @db.VarChar(500)
+  notes               String?                    @db.VarChar(500)
   createdById         String?
   updatedById         String?
   createdAt           DateTime                   @default(now())
@@ -3145,7 +3155,7 @@ model MachineDowntimeRecord {
   startAt           DateTime
   endAt             DateTime?
   durationHours     Decimal        @default(0) @db.Decimal(18, 4)
-  reason            String @db.VarChar(500)
+  reason            String         @db.VarChar(500)
   status            DowntimeStatus @default(OPEN)
   createdById       String?
   updatedById       String?
@@ -3283,7 +3293,7 @@ model FlockBatch {
   expectedCloseDate DateTime?
   actualCloseDate   DateTime?
   status            FlockBatchStatus @default(ACTIVE)
-  notes             String? @db.VarChar(500)
+  notes             String?          @db.VarChar(500)
   createdById       String?
   updatedById       String?
   createdAt         DateTime         @default(now())
@@ -3332,7 +3342,7 @@ model DailyPoultryRecord {
   culledCount      Int                 @default(0)
   feedConsumedKg   Decimal             @default(0) @db.Decimal(18, 4)
   totalEggs        Int                 @default(0)
-  notes            String? @db.VarChar(500)
+  notes            String?             @db.VarChar(500)
   status           PoultryRecordStatus @default(SUBMITTED)
   createdById      String?
   updatedById      String?
@@ -3369,8 +3379,8 @@ model MortalityRecord {
   recordDate     DateTime
   birdCount      Int
   isCulling      Boolean             @default(false)
-  reason         String? @db.VarChar(500)
-  notes          String? @db.VarChar(500)
+  reason         String?             @db.VarChar(500)
+  notes          String?             @db.VarChar(500)
   status         PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey String?             @db.VarChar(100)
   createdById    String?
@@ -3410,7 +3420,7 @@ model FeedConsumptionRecord {
   recordDate     DateTime
   quantityKg     Decimal             @db.Decimal(18, 4)
   costAmount     Decimal?            @db.Decimal(18, 4)
-  notes          String? @db.VarChar(500)
+  notes          String?             @db.VarChar(500)
   status         PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey String?             @db.VarChar(100)
   createdById    String?
@@ -3455,7 +3465,7 @@ model EggProductionRecord {
   dirtyEggs      Int                 @default(0)
   brokenEggs     Int                 @default(0)
   rejectedEggs   Int                 @default(0)
-  notes          String? @db.VarChar(500)
+  notes          String?             @db.VarChar(500)
   status         PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey String?             @db.VarChar(100)
   createdById    String?
@@ -3493,7 +3503,7 @@ model BirdWeightRecord {
   recordDate      DateTime
   sampleSize      Int
   averageWeightKg Decimal             @db.Decimal(18, 4)
-  notes           String? @db.VarChar(500)
+  notes           String?             @db.VarChar(500)
   status          PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey  String?             @db.VarChar(100)
   createdById     String?
@@ -3534,7 +3544,7 @@ model MedicationRecord {
   startDate       DateTime
   endDate         DateTime?
   withdrawalUntil DateTime?
-  notes           String? @db.VarChar(500)
+  notes           String?             @db.VarChar(500)
   status          PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey  String?             @db.VarChar(100)
   createdById     String?
@@ -3573,7 +3583,7 @@ model VaccinationRecord {
   dose            String
   vaccinationDate DateTime
   nextDueDate     DateTime?
-  notes           String? @db.VarChar(500)
+  notes           String?             @db.VarChar(500)
   status          PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey  String?             @db.VarChar(100)
   createdById     String?
@@ -3623,8 +3633,8 @@ model PoultryTransferRecord {
   isFullBatchRelocation Boolean               @default(false)
   transferDate          DateTime
   status                PoultryTransferStatus @default(PENDING)
-  reason                String? @db.VarChar(500)
-  notes                 String? @db.VarChar(500)
+  reason                String?               @db.VarChar(500)
+  notes                 String?               @db.VarChar(500)
   approvedById          String?
   approvedAt            DateTime?
   createdById           String?
@@ -3805,7 +3815,7 @@ model FeedReceiptRecord {
   billReference          String?             @db.VarChar(100)
   unitCost               Decimal?            @db.Decimal(18, 4)
   totalCost              Decimal?            @db.Decimal(18, 4)
-  notes                  String? @db.VarChar(500)
+  notes                  String?             @db.VarChar(500)
   status                 PoultryRecordStatus @default(SUBMITTED)
   idempotencyKey         String?             @db.VarChar(100)
   createdById            String?
@@ -3887,7 +3897,7 @@ model BatchPenAllocation {
   poultryHouseId String
   farmId         String
   birdCount      Int
-  notes          String? @db.VarChar(500)
+  notes          String?  @db.VarChar(500)
   allocatedAt    DateTime @default(now())
   createdById    String?
 
@@ -3979,7 +3989,7 @@ model FeedFormulaVersion {
   ingredientSnapshot Json
   costPer100Kg       Decimal           @default(0) @db.Decimal(18, 4)
   costPer50KgBag     Decimal           @default(0) @db.Decimal(18, 4)
-  notes              String? @db.VarChar(500)
+  notes              String?           @db.VarChar(500)
   createdById        String?
   createdAt          DateTime          @default(now())
 
@@ -4013,7 +4023,7 @@ model FeedProductionOrder {
   plannedQuantityKg    Decimal                   @db.Decimal(18, 4)
   scheduledDate        DateTime
   status               FeedProductionOrderStatus @default(DRAFT)
-  notes                String? @db.VarChar(500)
+  notes                String?                   @db.VarChar(500)
   approvedById         String?
   approvedAt           DateTime?
   createdById          String?
@@ -4253,7 +4263,7 @@ model FeedInternalTransfer {
   quantityKg        Decimal            @db.Decimal(18, 4)
   status            FeedTransferStatus @default(PENDING)
   transferDate      DateTime           @default(now())
-  notes             String? @db.VarChar(500)
+  notes             String?            @db.VarChar(500)
   createdById       String?
   updatedById       String?
   createdAt         DateTime           @default(now())
@@ -4472,6 +4482,98 @@ model TargetAdjustment {
   @@index([companyId, status])
   @@index([createdAt])
   @@index([deletedAt])
+}
+
+// ── Marketing Ledger ─────────────────────────────────────────────────────────
+// Owner request (2026-11-12): each marketer states, per week, which customers
+// they will sell to and how much, and at the end of the week that plan is set
+// against the sales actually recorded, so management (supervisor, manager, CEO)
+// can see what was planned versus what was sold. One MarketingPlan is one
+// "page" of the ledger: one marketer, one Monday-to-Sunday week.
+//
+// This is deliberately separate from MarketTarget: approving a MarketTarget
+// creates production plans and Feed Mill orders and only accepts products that
+// have a feed formula; a ledger plan is a sales commitment and must have no
+// production side effects.
+//
+// Plain FK columns, no Prisma relations or DB constraints, same as FieldVisit
+// and Market. Actual sales are NOT stored on the plan while the week is open:
+// they are read from SalesOrder when the page is viewed, and frozen onto the
+// lines (actualQuantity/actualValue) plus closeSnapshot when the week is closed.
+model MarketingPlan {
+  id               String              @id @default(uuid())
+  companyId        String
+  branchId         String?
+  // The marketer (User) who owns this week's plan.
+  marketerId       String
+  planNumber       String              @db.VarChar(40)
+  // Monday and Sunday of the plan's week, always stored as UTC midnight (Ghana is UTC+0), the
+  // same plain DateTime the rest of this subsystem uses for period dates.
+  weekStart        DateTime
+  weekEnd          DateTime
+  status           MarketingPlanStatus @default(DRAFT)
+  notes            String?             @db.VarChar(500)
+  // How many times an approved plan was re-opened for changes. Anything above
+  // zero is shown on the ledger so a plan that moved after approval is visible.
+  revision         Int                 @default(0)
+  // First time the plan was ever submitted — never overwritten, so a plan that
+  // is returned and re-submitted still shows when it was first put forward.
+  firstSubmittedAt DateTime?
+  submittedAt      DateTime?
+  approvedById     String?
+  approvedAt       DateTime?
+  returnedById     String?
+  returnedAt       DateTime?
+  returnReason     String?             @db.VarChar(300)
+  closedById       String?
+  closedAt         DateTime?
+  closingNote      String?             @db.VarChar(1000)
+  signedOffById    String?
+  signedOffAt      DateTime?
+  signOffNote      String?             @db.VarChar(500)
+  // The weekly report exactly as it stood when the week was closed (totals,
+  // sales that were not planned, which orders were counted).
+  closeSnapshot    Json?
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  lines MarketingPlanLine[]
+
+  @@unique([companyId, planNumber])
+  @@unique([companyId, marketerId, weekStart])
+  @@index([companyId, weekStart])
+  @@index([companyId, status])
+  @@index([marketerId])
+}
+
+model MarketingPlanLine {
+  id               String   @id @default(uuid())
+  companyId        String
+  planId           String
+  customerId       String
+  productId        String
+  // In the product's own sales unit (bags for feed), the same unit a sales
+  // order line uses, so plan and actual compare directly.
+  plannedQuantity  Decimal  @db.Decimal(18, 4)
+  plannedUnitPrice Decimal  @db.Decimal(18, 4)
+  plannedValue     Decimal  @db.Decimal(18, 4)
+  note             String?  @db.VarChar(300)
+  // Written when the week is closed.
+  actualQuantity   Decimal? @db.Decimal(18, 4)
+  actualValue      Decimal? @db.Decimal(18, 4)
+  missReason       String?  @db.VarChar(300)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  plan MarketingPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([planId, customerId, productId])
+  @@index([companyId])
+  @@index([planId])
+  @@index([customerId])
+  @@index([productId])
 }
 
 model ProductionPlan {
@@ -4744,7 +4846,7 @@ model SoyaBeanIntake {
   decidedById      String?
   decidedAt        DateTime?
   receivedAt       DateTime          @default(now())
-  notes            String? @db.VarChar(500)
+  notes            String?           @db.VarChar(500)
   idempotencyKey   String?           @db.VarChar(100)
   createdById      String?
   updatedById      String?
@@ -4819,7 +4921,7 @@ model SoyaProcessingBatch {
   beansUsedKg      Decimal                   @db.Decimal(18, 4)
   processingDate   DateTime                  @default(now())
   status           SoyaProcessingBatchStatus @default(PLANNED)
-  notes            String? @db.VarChar(500)
+  notes            String?                   @db.VarChar(500)
   idempotencyKey   String?                   @db.VarChar(100)
   createdById      String?
   updatedById      String?
@@ -4923,7 +5025,7 @@ model SoyaWasteRecord {
   productionSiteId  String
   productionBatchId String
   quantityKg        Decimal   @db.Decimal(18, 4)
-  reason            String? @db.VarChar(500)
+  reason            String?   @db.VarChar(500)
   createdById       String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -4952,7 +5054,7 @@ model SoyaQualityCheck {
   oilPurityPercent   Decimal?          @db.Decimal(18, 4)
   cakeProteinPercent Decimal?          @db.Decimal(18, 4)
   status             SoyaQualityStatus @default(PENDING)
-  notes              String? @db.VarChar(500)
+  notes              String?           @db.VarChar(500)
   checkedById        String?
   approvedById       String?
   approvedAt         DateTime?
@@ -5019,7 +5121,7 @@ model SoyaInternalTransfer {
   quantity           Decimal            @db.Decimal(18, 4)
   status             SoyaTransferStatus @default(PENDING)
   transferDate       DateTime           @default(now())
-  notes              String? @db.VarChar(500)
+  notes              String?            @db.VarChar(500)
   createdById        String?
   updatedById        String?
   createdAt          DateTime           @default(now())
@@ -7218,25 +7320,25 @@ model SalaryBand {
 }
 
 model JobPosting {
-  id           String    @id @default(uuid())
-  companyId    String
-  reference    String    @db.VarChar(30)
-  title        String    @db.VarChar(200)
-  department   String?   @db.VarChar(120)
-  branchId     String?
-  salaryBandId String?
-  description  String    @db.Text
-  requirements String?   @db.Text
-  location     String?   @db.VarChar(160)
-  employmentType String? @db.VarChar(40)
-  flyerUrl     String?   @db.VarChar(500)
-  status       String    @default("OPEN") @db.VarChar(30)
-  closingDate  DateTime?
-  createdById  String?
-  updatedById  String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  deletedAt    DateTime?
+  id             String    @id @default(uuid())
+  companyId      String
+  reference      String    @db.VarChar(30)
+  title          String    @db.VarChar(200)
+  department     String?   @db.VarChar(120)
+  branchId       String?
+  salaryBandId   String?
+  description    String    @db.Text
+  requirements   String?   @db.Text
+  location       String?   @db.VarChar(160)
+  employmentType String?   @db.VarChar(40)
+  flyerUrl       String?   @db.VarChar(500)
+  status         String    @default("OPEN") @db.VarChar(30)
+  closingDate    DateTime?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
 
   company      Company          @relation(fields: [companyId], references: [id])
   applications JobApplication[]
@@ -7695,22 +7797,22 @@ model PublicHoliday {
 }
 
 model EmployeeDocument {
-  id          String    @id @default(uuid())
-  companyId   String
-  employeeId  String
-  docType     String    @db.VarChar(60)
-  title       String    @db.VarChar(200)
-  fileUrl     String    @db.VarChar(500)
-  expiryDate  DateTime?
-  notes       String?   @db.Text
+  id             String    @id @default(uuid())
+  companyId      String
+  employeeId     String
+  docType        String    @db.VarChar(60)
+  title          String    @db.VarChar(200)
+  fileUrl        String    @db.VarChar(500)
+  expiryDate     DateTime?
+  notes          String?   @db.Text
   // Set when this file is the signed copy of an HR letter (see HrLetter).
   letterKind     String?   @db.VarChar(40)
   letterEntityId String?
-  createdById String?
-  updatedById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
 
   company  Company  @relation(fields: [companyId], references: [id])
   employee Employee @relation(fields: [employeeId], references: [id])
@@ -7783,6 +7885,7 @@ model RefSequence {
   @@unique([companyId, prefix, year])
   @@index([companyId])
 }
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // Finance v2 ("fin"): self-contained books. Every table is prefixed fin_ and has
 // NO foreign key into any ERP table. companyId / user ids are plain values.
@@ -7901,9 +8004,9 @@ model FinAccount {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  parent   FinAccount?        @relation("FinAccountParent", fields: [parentId], references: [id], onDelete: Restrict)
-  children FinAccount[]       @relation("FinAccountParent")
-  lines    FinJournalLine[]
+  parent          FinAccount?         @relation("FinAccountParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children        FinAccount[]        @relation("FinAccountParent")
+  lines           FinJournalLine[]
   paymentAccounts FinPaymentAccount[]
 
   @@unique([companyId, code])
@@ -7979,37 +8082,37 @@ model FinPeriodLock {
 
 // A customer, a supplier, or both. Separate from every ERP customer/supplier table.
 model FinContact {
-  id              String   @id @default(uuid())
-  companyId       String
-  code            String   @db.VarChar(30)
-  name            String   @db.VarChar(160)
-  isCustomer      Boolean  @default(true)
-  isSupplier      Boolean  @default(false)
-  contactPerson   String?  @db.VarChar(120)
-  phone           String?  @db.VarChar(40)
-  email           String?  @db.VarChar(160)
-  tin             String?  @db.VarChar(40)
-  addressLine1    String?  @db.VarChar(160)
-  addressLine2    String?  @db.VarChar(160)
-  city            String?  @db.VarChar(80)
-  region          String?  @db.VarChar(80)
-  paymentTermsDays Int     @default(0)
-  creditLimit     Decimal? @db.Decimal(15, 2)
-  currency        String   @default("GHS") @db.VarChar(3)
-  notes           String?  @db.VarChar(500)
-  isActive        Boolean  @default(true)
-  externalRef     String?  @db.VarChar(100)
-  createdById     String?
-  updatedById     String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(uuid())
+  companyId        String
+  code             String   @db.VarChar(30)
+  name             String   @db.VarChar(160)
+  isCustomer       Boolean  @default(true)
+  isSupplier       Boolean  @default(false)
+  contactPerson    String?  @db.VarChar(120)
+  phone            String?  @db.VarChar(40)
+  email            String?  @db.VarChar(160)
+  tin              String?  @db.VarChar(40)
+  addressLine1     String?  @db.VarChar(160)
+  addressLine2     String?  @db.VarChar(160)
+  city             String?  @db.VarChar(80)
+  region           String?  @db.VarChar(80)
+  paymentTermsDays Int      @default(0)
+  creditLimit      Decimal? @db.Decimal(15, 2)
+  currency         String   @default("GHS") @db.VarChar(3)
+  notes            String?  @db.VarChar(500)
+  isActive         Boolean  @default(true)
+  externalRef      String?  @db.VarChar(100)
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  quotes    FinQuote[]
-  invoices  FinInvoice[]
-  receipts  FinReceipt[]
-  deposits  FinCustomerDeposit[]
-  recurring FinRecurringInvoice[]
-  payments  FinPayment[]
+  quotes              FinQuote[]
+  invoices            FinInvoice[]
+  receipts            FinReceipt[]
+  deposits            FinCustomerDeposit[]
+  recurring           FinRecurringInvoice[]
+  payments            FinPayment[]
   finBills            FinBill[]
   finSupplierPayments FinSupplierPayment[]
   finExpenses         FinExpense[]
@@ -8505,25 +8608,25 @@ model FinPaymentAccount {
 
 // Money paid out directly: to a supplier or payee, with no bill. (Bill allocation arrives with Purchases.)
 model FinPayment {
-  id               String       @id @default(uuid())
-  companyId        String
-  number           String       @db.VarChar(40)
-  contactId        String?
-  payeeName        String       @db.VarChar(160)
-  paymentDate      DateTime     @db.Date
-  amount           Decimal      @db.Decimal(15, 2)
-  method           FinPayMethod
+  id                String       @id @default(uuid())
+  companyId         String
+  number            String       @db.VarChar(40)
+  contactId         String?
+  payeeName         String       @db.VarChar(160)
+  paymentDate       DateTime     @db.Date
+  amount            Decimal      @db.Decimal(15, 2)
+  method            FinPayMethod
   paidFromAccountId String
-  debitAccountId   String
-  reference        String?      @db.VarChar(100)
-  notes            String?      @db.VarChar(500)
-  status           FinDocState  @default(POSTED)
-  journalEntryId   String?      @db.VarChar(36)
-  voidedAt         DateTime?
-  voidReason       String?      @db.VarChar(300)
-  createdById      String?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  debitAccountId    String
+  reference         String?      @db.VarChar(100)
+  notes             String?      @db.VarChar(500)
+  status            FinDocState  @default(POSTED)
+  journalEntryId    String?      @db.VarChar(36)
+  voidedAt          DateTime?
+  voidReason        String?      @db.VarChar(300)
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   contact FinContact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
 
@@ -8588,16 +8691,16 @@ model FinOnlinePayment {
 }
 
 model FinStatementImport {
-  id             String   @id @default(uuid())
-  companyId      String
+  id               String   @id @default(uuid())
+  companyId        String
   paymentAccountId String
-  fileName       String?  @db.VarChar(200)
-  lineCount      Int
-  addedCount     Int
-  skippedCount   Int
-  closingBalance Decimal? @db.Decimal(15, 2)
-  createdById    String?
-  createdAt      DateTime @default(now())
+  fileName         String?  @db.VarChar(200)
+  lineCount        Int
+  addedCount       Int
+  skippedCount     Int
+  closingBalance   Decimal? @db.Decimal(15, 2)
+  createdById      String?
+  createdAt        DateTime @default(now())
 
   lines FinStatementLine[]
 
@@ -8636,15 +8739,15 @@ model FinStatementLine {
 // Append-only history of "reconciled through" dates per payment account. The latest row is current;
 // reopening is a new row with an earlier date (or none).
 model FinReconLock {
-  id               String    @id @default(uuid())
-  companyId        String
-  paymentAccountId String
+  id                String    @id @default(uuid())
+  companyId         String
+  paymentAccountId  String
   reconciledThrough DateTime? @db.Date
-  statementBalance Decimal?  @db.Decimal(15, 2)
-  ledgerBalance    Decimal?  @db.Decimal(15, 2)
-  note             String    @db.VarChar(300)
-  setById          String?
-  createdAt        DateTime  @default(now())
+  statementBalance  Decimal?  @db.Decimal(15, 2)
+  ledgerBalance     Decimal?  @db.Decimal(15, 2)
+  note              String    @db.VarChar(300)
+  setById           String?
+  createdAt         DateTime  @default(now())
 
   @@index([companyId, paymentAccountId, createdAt])
   @@map("fin_recon_locks")
@@ -8794,35 +8897,35 @@ enum FinPosPayMethod {
 
 // One row per company: which payment accounts the till uses, and the limits that need a supervisor.
 model FinPosSettings {
-  id                       String   @id @default(uuid())
-  companyId                String   @unique
-  momoPaymentAccountId     String?  @db.VarChar(36)
-  cardPaymentAccountId     String?  @db.VarChar(36)
+  id                   String   @id @default(uuid())
+  companyId            String   @unique
+  momoPaymentAccountId String?  @db.VarChar(36)
+  cardPaymentAccountId String?  @db.VarChar(36)
   // Where a till's opening float comes from (for example the office safe). Blank = the float is already in the drawer.
-  floatSourceAccountId     String?  @db.VarChar(36)
+  floatSourceAccountId String?  @db.VarChar(36)
   // A discount above this % of a sale needs a supervisor.
-  maxDiscountPercent       Decimal  @default(10) @db.Decimal(5, 2)
+  maxDiscountPercent   Decimal  @default(10) @db.Decimal(5, 2)
   // A refund above this amount needs a supervisor. Blank = every refund needs one.
-  refundApprovalAbove      Decimal? @db.Decimal(15, 2)
-  receiptHeader            String?  @db.VarChar(300)
-  receiptFooter            String?  @db.VarChar(300)
-  updatedById              String?
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  refundApprovalAbove  Decimal? @db.Decimal(15, 2)
+  receiptHeader        String?  @db.VarChar(300)
+  receiptFooter        String?  @db.VarChar(300)
+  updatedById          String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   @@map("fin_pos_settings")
 }
 
 // A named till (Till 1, Counter 2). Its cash drawer is one of the finance payment accounts.
 model FinPosRegister {
-  id               String   @id @default(uuid())
-  companyId        String
-  name             String   @db.VarChar(80)
-  cashAccountId    String   @db.VarChar(36)
-  isActive         Boolean  @default(true)
-  createdById      String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id            String   @id @default(uuid())
+  companyId     String
+  name          String   @db.VarChar(80)
+  cashAccountId String   @db.VarChar(36)
+  isActive      Boolean  @default(true)
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   sessions FinPosSession[]
 
