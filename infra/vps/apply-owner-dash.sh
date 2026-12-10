@@ -3,7 +3,7 @@
 set -u
 cd /opt/jokas/app || exit 1
 git fetch -q origin owner-dash || { echo "fetch failed"; exit 1; }
-git diff e060e2e ce144e7 -- apps packages > /tmp/owner-dash.patch
+git diff e060e2e 0c06d22 -- apps packages > /tmp/owner-dash.patch
 git apply --numstat /tmp/owner-dash.patch | cut -f3 > /tmp/owner-dash-files.txt
 echo "files in patch: $(wc -l < /tmp/owner-dash-files.txt)"
 if ! git apply --check --whitespace=nowarn /tmp/owner-dash.patch; then echo "PATCH DOES NOT FIT - nothing changed"; exit 1; fi
