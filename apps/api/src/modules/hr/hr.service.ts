@@ -520,36 +520,40 @@ export class HRService {
     return { data: rows };
   }
 
+  // A person checking themselves in records "I am here now" and nothing else.
+  // The date and time come from the server, status and overtime belong to HR
+  // (overtime is paid), and an existing record for today is never overwritten.
   async checkInSelf(user: AuthenticatedUser, dto: CheckInSelfDto, ctx: RequestContext) {
     const employee = await this.findMyEmployee(user, { id: true });
     if (!employee) throw new NotFoundException("No employee record found for your account. Contact HR to register your email.");
 
-    const date = new Date(dto.date);
+    const now = new Date();
+    const date = new Date(now);
     date.setHours(0, 0, 0, 0);
+    const select = { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true };
 
     const existing = await this.prisma.attendanceRecord.findUnique({
       where: { companyId_employeeId_date: { companyId: user.companyId, employeeId: employee.id, date } },
-      select: { id: true },
+      select,
+    });
+    if (existing) return { data: existing };
+
+    const row = await this.prisma.attendanceRecord.create({
+      data: {
+        companyId: user.companyId,
+        employeeId: employee.id,
+        date,
+        checkInTime: now,
+        status: "PRESENT",
+        geoLat: dto.geoLat ?? undefined,
+        geoLon: dto.geoLon ?? undefined,
+        notes: dto.notes,
+        recordedById: user.id,
+      } as never,
+      select,
     });
 
-    const data = {
-      companyId: user.companyId,
-      employeeId: employee.id,
-      date,
-      checkInTime: dto.checkInTime ? new Date(dto.checkInTime) : new Date(),
-      status: dto.status ?? "PRESENT",
-      overtimeHours: dto.overtimeHours ?? undefined,
-      geoLat: dto.geoLat ?? undefined,
-      geoLon: dto.geoLon ?? undefined,
-      notes: dto.notes,
-      recordedById: user.id,
-    };
-
-    const row = existing
-      ? await this.prisma.attendanceRecord.update({ where: { id: existing.id }, data: data as never, select: { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true } })
-      : await this.prisma.attendanceRecord.create({ data: data as never, select: { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true } });
-
-    await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "AttendanceRecord", entityId: row.id, action: existing ? "UPDATE" : "CREATE", ...ctx });
+    await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "AttendanceRecord", entityId: row.id, action: "CREATE", ...ctx });
     return { data: row };
   }
 

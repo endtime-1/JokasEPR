@@ -490,7 +490,8 @@ export class ReportsService {
   }
 
   private canViewDocument(user: AuthenticatedUser, def: DocumentReportDefinition) {
-    return user.hasGlobalAccess || user.permissions.includes(def.permission) || user.permissions.includes(PERMISSIONS.REPORTS_EXPORT);
+    // reports.export (checked on the download routes) is never a way into a report.
+    return user.hasGlobalAccess || user.permissions.includes(def.permission);
   }
 
   private documentCsv(report: DocumentReport): string {
@@ -609,7 +610,7 @@ export class ReportsService {
   }
 
   private canView(user: AuthenticatedUser, definition: ReportDefinition) {
-    return user.permissions.includes(definition.permission) || user.permissions.includes(PERMISSIONS.REPORTS_EXPORT) || user.hasGlobalAccess;
+    return user.permissions.includes(definition.permission) || user.hasGlobalAccess;
   }
 
   private publicDefinition(definition: ReportDefinition) {

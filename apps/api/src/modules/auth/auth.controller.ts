@@ -19,7 +19,7 @@ export class AuthController {
     private readonly config: ConfigService
   ) {}
 
-  // LoginRateLimitGuard locks a single *account* after 5 failures. This adds a
+  // LoginRateLimitGuard limits one address trying one account. This adds a
   // per-*IP* ceiling on top so one host can't credential-stuff across many
   // different usernames without ever tripping an individual account's lockout.
   @Public()

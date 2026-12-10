@@ -158,6 +158,10 @@ const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
   "Auditor": ["platform.read", "identity.read", "inventory.read", "feed.read", "soya.read", "finance.read", "maintenance.read", "market-planning.read", "reports.export", "audit.read", "alerts.read", ...FIN_READ_KEYS],
 };
 
+// The sync grants these permissions by role NAME, so only company-wide users may
+// give a role one of these names (see IdentityService.createRole/updateRole).
+export const RESERVED_ROLE_NAMES = new Set(Object.keys(ROLE_PERMISSION_MAP).map((name) => name.toLowerCase()));
+
 @Injectable()
 export class PermissionSyncService implements OnApplicationBootstrap {
   private readonly logger = new Logger(PermissionSyncService.name);

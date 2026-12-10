@@ -22,8 +22,11 @@ type RefreshPayload = {
   typ: "refresh";
 };
 
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_MINUTES = 30;
+// A backstop against guessing from many addresses. It is deliberately high: one
+// address is already stopped at 8 tries (LoginRateLimitGuard), and a low number
+// here let anyone who knew an email keep its owner locked out.
+const MAX_FAILED_ATTEMPTS = 30;
+const LOCKOUT_MINUTES = 15;
 
 const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 min — well inside the 15-min JWT access TTL
 
@@ -63,6 +66,12 @@ export class AuthService {
       const remainingMin = Math.ceil(remainingMs / 60000);
       await this.auditFailedLogin(user.email, user.companyId, user.id, context, "Account is locked");
       throw new UnauthorizedException(`Account is temporarily locked. Try again in ${remainingMin} minute(s).`);
+    }
+
+    // A lock that has run out starts the count again, so one wrong try does not
+    // lock the account straight back.
+    if (user.lockedUntil) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginAttempts: 0, lockedUntil: null } });
     }
 
     const passwordValid = await bcrypt.compare(dto.password, user.passwordHash);

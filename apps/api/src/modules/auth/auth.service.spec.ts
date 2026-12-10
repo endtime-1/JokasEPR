@@ -157,6 +157,22 @@ describe("AuthService", () => {
       );
     });
 
+    it("starts the count again once a lock has expired", async () => {
+      mockPrisma.user.findMany.mockResolvedValue([
+        makeDbUser({ lockedUntil: new Date(Date.now() - 60_000), failedLoginAttempts: 30 }),
+      ]);
+      mockPrisma.user.update.mockResolvedValue({ failedLoginAttempts: 1 });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(service.login({ email: "test@jokas.local", password: "WrongPass!" }, CTX)).rejects.toThrow(UnauthorizedException);
+
+      expect(mockPrisma.user.update).toHaveBeenNthCalledWith(1,
+        expect.objectContaining({ data: { failedLoginAttempts: 0, lockedUntil: null } })
+      );
+      // Cleared, then counted once: no new lock.
+      expect(mockPrisma.user.update).toHaveBeenCalledTimes(2);
+    });
+
     it("increments failedLoginAttempts atomically instead of a stale read-then-write (M18)", async () => {
       // Previously: newAttempts = user.failedLoginAttempts + 1, computed in
       // app code from a value read before this request even started —
@@ -181,11 +197,11 @@ describe("AuthService", () => {
       expect(mockPrisma.user.update).toHaveBeenCalledTimes(1);
     });
 
-    it("locks the account after 5 failed attempts, using the DB's post-increment count", async () => {
+    it("locks the account after 30 failed attempts, using the DB's post-increment count", async () => {
       mockPrisma.user.findMany.mockResolvedValue([
-        makeDbUser({ failedLoginAttempts: 4 }),
+        makeDbUser({ failedLoginAttempts: 29 }),
       ]);
-      mockPrisma.user.update.mockResolvedValueOnce({ failedLoginAttempts: 5 });
+      mockPrisma.user.update.mockResolvedValueOnce({ failedLoginAttempts: 30 });
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
       await expect(
