@@ -23,6 +23,8 @@ describe("DashboardService", () => {
     employee: { findFirst: jest.Mock };
     farm: { count: jest.Mock; findMany: jest.Mock };
     branch: { findMany: jest.Mock };
+    feedReceiptRecord: { aggregate: jest.Mock };
+    soyaProcessingBatch: { aggregate: jest.Mock };
     productionSite: { count: jest.Mock };
     eggProductionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock; groupBy: jest.Mock };
     feedConsumptionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
@@ -60,6 +62,8 @@ describe("DashboardService", () => {
       farm: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
       branch: { findMany: jest.fn().mockResolvedValue([]) },
       productionSite: { count: jest.fn().mockResolvedValue(0) },
+      feedReceiptRecord: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
+      soyaProcessingBatch: { aggregate: jest.fn().mockResolvedValue({ _sum: { beansUsedKg: 0 } }) },
       eggProductionRecord: { groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { goodEggs: 0, crackedEggs: 0, dirtyEggs: 0, brokenEggs: 0, rejectedEggs: 0 } }) },
       feedConsumptionRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
       mortalityRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { birdCount: 0 } }) },
@@ -652,5 +656,16 @@ describe("DashboardService — laying percentage on the owner's egg cards", () =
   it("is empty, not zero, when nothing was recorded", async () => {
     prisma.eggProductionRecord.groupBy.mockResolvedValue([]);
     await expect(service.layingPercent("c1", {}, range)).resolves.toBeNull();
+  });
+});
+
+describe("DashboardService — the dashboard filter's branch and poultry batch", () => {
+  it("narrows a calendar figure to the chosen branch and batch", async () => {
+    const aggregate = jest.fn().mockResolvedValue({ _sum: { birdCount: 7 } });
+    const service = new DashboardService({ mortalityRecord: { aggregate } } as never);
+    const user = { companyId: "c1", hasGlobalAccess: true, branchIds: [], farmIds: [], warehouseIds: [], productionSiteIds: [] } as never;
+
+    await expect(service.periodFigure(user, { metric: "mortality", branchId: "b1", flockBatchId: "batch-1" })).resolves.toEqual({ data: { total: 7 } });
+    expect(aggregate.mock.calls[0][0].where).toMatchObject({ companyId: "c1", branchId: "b1", flockBatchId: "batch-1" });
   });
 });

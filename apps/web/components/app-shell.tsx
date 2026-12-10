@@ -641,7 +641,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       : "Loading…"}
                   </span>
                   <span className="mx-1.5 text-ink/30">/</span>
-                  <span className="text-ink/55">Multi-farm ERP workspace</span>
+                  <span className="text-ink/55">Live Agribusiness Management System</span>
                 </div>
               </div>
             </div>

@@ -12,7 +12,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../../components/auth-context";
-import { ExecutiveSections, type DashboardSection } from "../../../components/executive-sections";
+import { ExecutiveSections, OWNER_LAYOUT, type DashboardSection } from "../../../components/executive-sections";
+import { OwnerFilterBar } from "../../../components/owner-filter-bar";
 import { Skeleton } from "../../../components/ui";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../../../lib/api";
 
@@ -64,6 +65,7 @@ type Filters = {
   companyId: string;
   branchId: string;
   farmId: string;
+  flockBatchId: string;
   warehouseId: string;
   productionSiteId: string;
   businessUnit: string;
@@ -112,6 +114,7 @@ function defaultFilters(): Filters {
     companyId: "",
     branchId: "",
     farmId: "",
+    flockBatchId: "",
     warehouseId: "",
     productionSiteId: "",
     businessUnit: "",
@@ -323,6 +326,25 @@ export default function DashboardPage() {
 
   return (
     <>
+      {OWNER_LAYOUT ? (
+        <OwnerFilterBar
+          filters={filters}
+          options={options}
+          today={todayStr()}
+          activePreset={activePreset}
+          loading={dashboardLoading}
+          updated={lastRefreshed ? timeAgoLabel(lastRefreshed) : null}
+          onRefresh={() => setRefreshKey((k) => k + 1)}
+          onChange={(change) => setFilters((f) => ({ ...f, ...change }))}
+          onPreset={(preset) => {
+            setActivePreset(preset);
+            setMetricMode(preset === "today" ? "day" : "period");
+            setFilters((f) => ({ ...f, ...applyPreset(preset), ...(preset === "today" ? { day: todayStr() } : {}) }));
+          }}
+          onDay={(day) => { setMetricMode("day"); setFilters((f) => ({ ...f, day })); }}
+          onDates={(change) => { setActivePreset(null); setFilters((f) => ({ ...f, ...change })); }}
+        />
+      ) : (<>
       {/* Page hero */}
       <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
         <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
@@ -572,6 +594,8 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      </>)}
 
       {/* Module sections */}
       {dashboardLoading ? (

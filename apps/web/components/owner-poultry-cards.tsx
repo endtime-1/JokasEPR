@@ -3,63 +3,15 @@
 // The owner's own layout of the executive Poultry section: four boxes to a line,
 // one colour per line. The standard grid in executive-sections.tsx is kept for
 // the SaaS version: set NEXT_PUBLIC_DASHBOARD_LAYOUT=standard to show it.
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ApiEnvelope, apiFetch } from "../lib/api";
+import { toBags, toCrates } from "../lib/units";
 import { MetricCard, type CardSkin, type DashboardSection, type SectionFilters } from "./executive-sections";
+import { PeriodBox, periodKey } from "./owner-period-box";
 
 const BIRDS: CardSkin = { wrap: "from-sky-50 border-sky-200", val: "text-sky-800", dot: "bg-sky-400" };
 const EGGS: CardSkin = { wrap: "from-emerald-50 border-emerald-200", val: "text-emerald-700", dot: "bg-emerald-400" };
 const FEED: CardSkin = { wrap: "from-amber-50 border-amber-200", val: "text-caution", dot: "bg-amber-400" };
 
 const count = (n: number) => new Intl.NumberFormat("en-GH").format(n);
-
-function PeriodMortality({ initial, filters }: { initial: number; filters: SectionFilters }) {
-  const [from, setFrom] = useState(filters.startDate);
-  const [to, setTo] = useState(filters.endDate);
-  const [total, setTotal] = useState<number | null>(initial);
-  const [failed, setFailed] = useState(false);
-  const changed = from !== filters.startDate || to !== filters.endDate;
-  const valid = Boolean(from && to && from <= to);
-
-  useEffect(() => {
-    setFailed(false);
-    if (!changed) { setTotal(initial); return; }
-    if (!valid) { setTotal(null); return; }
-    let cancelled = false;
-    setTotal(null);
-    const query = new URLSearchParams({ startDate: from, endDate: to });
-    if (filters.farmId) query.set("farmId", filters.farmId);
-    apiFetch<ApiEnvelope<{ total: number }>>(`/dashboard/executive/mortality?${query}`)
-      .then((res) => { if (!cancelled) setTotal(res.data.total); })
-      .catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
-  }, [from, to, changed, valid, initial, filters.farmId]);
-
-  const input = "mt-0.5 w-full rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-ink";
-  return (
-    <div className={`rounded-2xl border bg-gradient-to-b ${BIRDS.wrap} to-white p-4 shadow-card`}>
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase leading-snug tracking-wide text-ink/50">Mortality · selected dates</p>
-        <Link href="/poultry/mortality" className="text-[11px] font-bold text-sky-800 hover:underline">View records</Link>
-      </div>
-      <strong className={`mt-3 block font-display tabular-nums text-[22px] font-extrabold leading-none tracking-tight ${BIRDS.val}`}>
-        {total === null ? "…" : count(total)}
-        <span className="ml-1 text-xs font-bold text-ink/40">birds</span>
-      </strong>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <label className="text-[10px] font-bold uppercase text-ink/45">From
-          <input type="date" className={input} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label className="text-[10px] font-bold uppercase text-ink/45">To
-          <input type="date" className={input} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
-        </label>
-      </div>
-      {!valid && <p className="mt-2 text-[11px] font-semibold text-red-700">Choose a From date that is not after the To date.</p>}
-      {failed && <p className="mt-2 text-[11px] font-semibold text-red-700">Could not load those dates. Try again.</p>}
-    </div>
-  );
-}
 
 export function OwnerPoultryCards({ section, filters }: { section: DashboardSection; filters: SectionFilters }) {
   const byKey = new Map(section.cards.map((c) => [c.key, c]));
@@ -71,8 +23,11 @@ export function OwnerPoultryCards({ section, filters }: { section: DashboardSect
   const eggs7 = byKey.get("eggs7");
   const eggsToday = byKey.get("eggsToday");
   const eggsPeriod = byKey.get("eggsPeriod");
-  const { flock, lay } = section;
-  if (!opening || !current || !toDate || !period || !eggsToDate || !eggs7 || !eggsToday || !eggsPeriod || !flock || !lay) return null;
+  const feedToDate = byKey.get("feedToDate");
+  const feed7 = byKey.get("feed7");
+  const feedPeriod = byKey.get("feedPeriod");
+  const { flock, lay, owner } = section;
+  if (!opening || !current || !toDate || !period || !eggsToDate || !eggs7 || !eggsToday || !eggsPeriod || !feedToDate || !feed7 || !feedPeriod || !flock || !lay || !owner) return null;
 
   // Mortality here counts the same flocks as opening and current stock. Anything
   // else that moved the count is named under the figure it explains.
@@ -96,19 +51,24 @@ export function OwnerPoultryCards({ section, filters }: { section: DashboardSect
         <MetricCard card={opening} skin={BIRDS} />
         <MetricCard card={mortality} skin={BIRDS} />
         <MetricCard card={stock} skin={BIRDS} />
-        <PeriodMortality key={`${filters.startDate}|${filters.endDate}|${filters.farmId}`} initial={period.value} filters={filters} />
+        <PeriodBox key={periodKey(filters)} title="Mortality · selected dates" metric="mortality" skin={BIRDS} href="/poultry/mortality" filters={filters}
+          initial={{ total: period.value }} show={(d) => ({ main: count(d.total ?? 0), unit: "birds" })} />
       </div>
       <div className={line}>
         <MetricCard card={eggsToDate} skin={EGGS} />
         <MetricCard card={eggs7} skin={EGGS} />
         <MetricCard card={{ ...eggsToday, note: percent(lay.today) }} skin={EGGS} />
-        <MetricCard card={{ ...eggsPeriod, note: percent(lay.period) }} skin={EGGS} />
+        <PeriodBox key={periodKey(filters)} title="Egg production · selected dates" metric="eggs" skin={EGGS} href="/poultry/egg-production" filters={filters}
+          initial={{ eggs: eggsPeriod.value, layPct: lay.period }}
+          show={(d) => { const c = toCrates(d.eggs ?? 0); return { main: c.main, unit: c.mainUnit, lines: [(d.eggs ?? 0) > 0 && c.under, percent(d.layPct)] }; }} />
       </div>
       <div className={line}>
-        {["feedToDate", "feedPeriod", "feed7", "feedToday"].map((key) => {
-          const card = byKey.get(key);
-          return card ? <MetricCard key={key} card={card} skin={FEED} /> : null;
-        })}
+        <MetricCard card={feedToDate} skin={FEED} />
+        <MetricCard card={feed7} skin={FEED} />
+        <MetricCard card={{ ...feed7, key: "feedSupplied7", label: "Feed supplied", value: owner.feedSupplied7 ?? 0, href: "/poultry/feed-store", note: filters.flockBatchId ? "Whole farm: not recorded by batch" : undefined }} skin={FEED} />
+        <PeriodBox key={periodKey(filters)} title="Feed consumed · selected dates" metric="feedConsumed" skin={FEED} href="/poultry/feed-consumption" filters={filters}
+          initial={{ kg: feedPeriod.value }}
+          show={(d) => { const b = toBags(d.kg ?? 0); return { main: b.main, unit: b.mainUnit, lines: [(d.kg ?? 0) > 0 && b.under] }; }} />
       </div>
     </div>
   );

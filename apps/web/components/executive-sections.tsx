@@ -4,9 +4,10 @@ import Link from "next/link";
 import { ArrowRight, Bird, Boxes, Factory, ShoppingCart, Wheat, type LucideIcon } from "lucide-react";
 import { toBags, toCrates } from "../lib/units";
 import { OwnerPoultryCards } from "./owner-poultry-cards";
+import { OwnerFeedCards, OwnerSoyaCards } from "./owner-feed-soya-cards";
 
 // "owner" is this business's layout; "standard" is the general grid kept for SaaS.
-const OWNER_LAYOUT = process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT !== "standard";
+export const OWNER_LAYOUT = process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT !== "standard";
 
 type SectionCard = {
   key: string;
@@ -27,8 +28,9 @@ export type DashboardSection = {
   // Poultry only: deaths in the current flocks, and any other change to their count.
   flock?: { deaths: number; other: number };
   lay?: { today: number | null; period: number | null };
+  owner?: Record<string, number | null>;
 };
-export type SectionFilters = { startDate: string; endDate: string; farmId: string };
+export type SectionFilters = { startDate: string; endDate: string; branchId: string; farmId: string; flockBatchId: string; productionSiteId: string };
 export type CardSkin = { wrap: string; val: string; dot: string };
 
 const ICONS: Record<string, LucideIcon> = { bird: Bird, wheat: Wheat, factory: Factory, cart: ShoppingCart, boxes: Boxes };
@@ -85,9 +87,13 @@ export function MetricCard({ card, skin }: { card: SectionCard; skin?: CardSkin 
 }
 
 export function ExecutiveSections({ sections, filters }: { sections: DashboardSection[]; filters: SectionFilters }) {
+  // With a branch chosen, a part of the business with nothing in it is named, not shown as a wall of zeros.
+  const empty = (s: DashboardSection) => s.cards.every((c) => !c.value) && Object.values(s.owner ?? {}).every((v) => !v);
+  const quiet = OWNER_LAYOUT && filters.branchId ? sections.filter(empty) : [];
   return (
     <div className="space-y-6">
-      {sections.map((section) => {
+      {quiet.length > 0 && <p className="text-sm font-semibold text-ink/50">Nothing recorded in this branch for: {quiet.map((s) => s.label).join(", ")}.</p>}
+      {sections.filter((s) => !quiet.includes(s)).map((section) => {
         const Icon = ICONS[section.icon] ?? Boxes;
         return (
           <section key={section.key} className="app-card overflow-hidden">
@@ -104,8 +110,12 @@ export function ExecutiveSections({ sections, filters }: { sections: DashboardSe
                 <ArrowRight aria-hidden className="h-3.5 w-3.5" />
               </Link>
             </div>
-            {OWNER_LAYOUT && section.key === "poultry" && section.flock ? (
+            {OWNER_LAYOUT && section.key === "poultry" && section.owner ? (
               <OwnerPoultryCards section={section} filters={filters} />
+            ) : OWNER_LAYOUT && section.key === "feed" && section.owner ? (
+              <OwnerFeedCards section={section} filters={filters} />
+            ) : OWNER_LAYOUT && section.key === "soya" && section.owner ? (
+              <OwnerSoyaCards section={section} filters={filters} />
             ) : (
               <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
                 {section.cards.map((card) => (

@@ -4,6 +4,7 @@ import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { endOfDayAccra, startOfDayAccra, startOfMonthAccra, startOfTodayAccra } from "../../common/utils/timezone";
 import { DashboardQueryDto } from "./dto/dashboard-query.dto";
+import { PeriodQueryDto } from "./dto/period-query.dto";
 import { createLimiter } from "../../common/concurrency-limit";
 
 type Card = {
@@ -35,6 +36,8 @@ type DashboardSection = {
   flock?: { deaths: number; other: number };
   // Laying percentage; null when no eggs were recorded.
   lay?: { today: number | null; period: number | null };
+  // Extra figures for the owner's layout. The general layout ignores them.
+  owner?: Record<string, number | null>;
   key: string;
   label: string;
   icon: string;
@@ -107,12 +110,13 @@ export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
   async options(user: AuthenticatedUser) {
-    const [company, branches, farms, warehouses, productionSites] = await Promise.all([
+    const [company, branches, farms, warehouses, productionSites, flockBatches] = await Promise.all([
       this.prisma.company.findUnique({ where: { id: user.companyId }, select: { id: true, name: true } }),
       this.prisma.branch.findMany({ where: this.branchWhere(user), select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }),
       this.prisma.farm.findMany({ where: this.farmWhere(user), select: { id: true, code: true, name: true, branchId: true }, orderBy: { name: "asc" } }),
       this.prisma.warehouse.findMany({ where: this.warehouseWhere(user), select: { id: true, code: true, name: true, branchId: true, farmId: true, productionSiteId: true }, orderBy: { name: "asc" } }),
-      this.prisma.productionSite.findMany({ where: this.productionSiteWhere(user), select: { id: true, code: true, name: true, branchId: true, type: true }, orderBy: { name: "asc" } })
+      this.prisma.productionSite.findMany({ where: this.productionSiteWhere(user), select: { id: true, code: true, name: true, branchId: true, type: true }, orderBy: { name: "asc" } }),
+      this.prisma.flockBatch.findMany({ where: { companyId: user.companyId, deletedAt: null, status: "ACTIVE", ...this.liveFarmFilter(user, {} as DashboardQueryDto) }, select: { id: true, code: true, name: true, branchId: true, farmId: true }, orderBy: { code: "asc" } })
     ]);
     return {
       data: {
@@ -121,6 +125,7 @@ export class DashboardService {
         farms,
         warehouses,
         productionSites,
+        flockBatches: (flockBatches ?? []).map((b) => ({ id: b.id, name: b.name, code: b.code, branchId: b.branchId, farmId: b.farmId })),
         businessUnits: Object.values(BusinessUnit)
       }
     };
@@ -239,16 +244,52 @@ export class DashboardService {
     }
   }
 
-  // Deaths between two dates, for the calendar on the owner's mortality card.
-  async mortalityBetween(user: AuthenticatedUser, query: DashboardQueryDto) {
+  // One figure between two dates, for the calendars on the owner's dashboard.
+  async periodFigure(user: AuthenticatedUser, query: PeriodQueryDto) {
     this.assertCompany(user, query.companyId);
+    this.assertScope(user, query.branchId, user.branchIds, "branch");
     this.assertScope(user, query.farmId, user.farmIds, "farm");
-    const range = this.resolveRange(query);
-    const total = await this.prisma.mortalityRecord.aggregate({
-      where: { companyId: user.companyId, deletedAt: null, ...this.liveFarmFilter(user, query), recordDate: { gte: range.start, lte: range.end } },
-      _sum: { birdCount: true }
-    });
-    return { data: { total: Number(total._sum.birdCount ?? 0) } };
+    this.assertScope(user, query.productionSiteId, user.productionSiteIds, "production site");
+    const { start, end } = this.resolveRange(query);
+    const dates = { gte: start, lte: end };
+    const cid = user.companyId;
+    const farmF = this.liveFarmFilter(user, query);
+    const siteF = this.liveSiteFilter(user, query);
+
+    if (query.metric === "soya") return { data: await this.soyaFigures(cid, siteF, dates) };
+    if (query.metric === "feedProduced") return { data: { kg: await this.feedProducedKg(cid, siteF, dates) } };
+    if (query.metric === "feedConsumed") {
+      const sum = await this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { quantityKg: true } });
+      return { data: { kg: Number(sum._sum.quantityKg ?? 0) } };
+    }
+    if (query.metric === "eggs") {
+      const sum = await this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true } });
+      const eggs = Object.values(sum._sum).reduce<number>((total, n) => total + Number(n ?? 0), 0);
+      return { data: { eggs, layPct: await this.layingPercent(cid, farmF, dates, { ...farmF, ...this.batchRecords(query) }) } };
+    }
+    const sum = await this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { birdCount: true } });
+    return { data: { total: Number(sum._sum.birdCount ?? 0) } };
+  }
+
+  private async feedProducedKg(companyId: string, siteFilter: Record<string, unknown>, dates: { gte: Date; lte: Date }) {
+    const sum = await this.dashboardQueryLimit.run(() => this.prisma.feedProductionBatch.aggregate({ where: { companyId, deletedAt: null, ...siteFilter, productionDate: dates }, _sum: { producedQuantityKg: true } }));
+    return Number(sum._sum.producedQuantityKg ?? 0);
+  }
+
+  // Beans processed and what came out of them, by the date they were processed.
+  // The percentages are output against beans processed, as the Soya module shows.
+  private async soyaFigures(companyId: string, siteFilter: Record<string, unknown>, dates: { gte: Date; lte: Date }) {
+    const output = { companyId, deletedAt: null, ...siteFilter, productionBatch: { processingDate: dates, deletedAt: null } };
+    const [processed, cakeSum, oilSum] = await Promise.all([
+      this.dashboardQueryLimit.run(() => this.prisma.soyaProcessingBatch.aggregate({ where: { companyId, deletedAt: null, ...siteFilter, processingDate: dates }, _sum: { beansUsedKg: true } })),
+      this.dashboardQueryLimit.run(() => this.prisma.soyaCakeOutput.aggregate({ where: output, _sum: { quantityKg: true } })),
+      this.dashboardQueryLimit.run(() => this.prisma.soyaOilOutput.aggregate({ where: output, _sum: { quantityLitres: true } })),
+    ]);
+    const beans = Number(processed._sum.beansUsedKg ?? 0);
+    const cake = Number(cakeSum._sum.quantityKg ?? 0);
+    const oil = Number(oilSum._sum.quantityLitres ?? 0);
+    const percent = (n: number) => (beans > 0 ? Math.round((n / beans) * 1000) / 10 : null);
+    return { beans, cake, oil, cakePct: percent(cake), oilPct: percent(oil) };
   }
 
   // ── My Daily Duties ──────────────────────────────────────────────────────
@@ -506,9 +547,9 @@ export class DashboardService {
       //
       // High (DB stability audit, 2026-08-16): each query below is now
       // gated through dashboardQueryLimit — see the field comment for why.
-      this.dashboardQueryLimit.run(() => this.currentLiveBirdsTotal(cid, farmF)),
+      this.dashboardQueryLimit.run(() => this.currentLiveBirdsTotal(cid, { ...farmF, ...(query.flockBatchId ? { id: query.flockBatchId } : {}) })),
 
-      this.dashboardQueryLimit.run(() => this.prisma.flockBatch.count({ where: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF } })),
+      this.dashboardQueryLimit.run(() => this.prisma.flockBatch.count({ where: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF, ...(query.flockBatchId ? { id: query.flockBatchId } : {}) } })),
 
       // L-BUG (2026-08-13): none of these five aggregates filtered
       // deletedAt — a soft-deleted egg/mortality/feed/soya/production
@@ -517,7 +558,7 @@ export class DashboardService {
       // mortality and feed records left the KPI tiles still showing the
       // old numbers with no live birds behind them.
       this.dashboardQueryLimit.run(() => this.prisma.eggProductionRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true }
       }).then(r => {
         const s = r._sum;
@@ -525,12 +566,12 @@ export class DashboardService {
       })),
 
       this.dashboardQueryLimit.run(() => this.prisma.mortalityRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { birdCount: true }
       }).then(r => Number(r._sum.birdCount ?? 0))),
 
       this.dashboardQueryLimit.run(() => this.prisma.feedConsumptionRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { quantityKg: true }
       }).then(r => Number(r._sum.quantityKg ?? 0))),
 
@@ -656,18 +697,18 @@ export class DashboardService {
 
     const [eggAgg, mortalityAgg, feedAgg] = await Promise.all([
       this.dashboardQueryLimit.run(() => this.prisma.eggProductionRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true }
       }).then(r => {
         const s = r._sum;
         return [s.goodEggs, s.crackedEggs, s.dirtyEggs, s.brokenEggs, s.rejectedEggs].reduce((acc: number, v) => acc + Number(v ?? 0), 0);
       })),
       this.dashboardQueryLimit.run(() => this.prisma.mortalityRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { birdCount: true }
       }).then(r => Number(r._sum.birdCount ?? 0))),
       this.dashboardQueryLimit.run(() => this.prisma.feedConsumptionRecord.aggregate({
-        where: { companyId: cid, deletedAt: null, ...farmF, recordDate: dateRange },
+        where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dateRange },
         _sum: { quantityKg: true }
       }).then(r => Number(r._sum.quantityKg ?? 0))),
     ]);
@@ -857,10 +898,10 @@ export class DashboardService {
 
   // Same rule as the Poultry module: eggs / (live birds x days with records),
   // counting only flocks that recorded eggs in the dates asked for.
-  private async layingPercent(companyId: string, farmFilter: Record<string, unknown>, recordDate: { gte: Date; lte: Date }): Promise<number | null> {
+  private async layingPercent(companyId: string, farmFilter: Record<string, unknown>, recordDate: { gte: Date; lte: Date }, recordFilter: Record<string, unknown> = farmFilter): Promise<number | null> {
     const rows = await this.dashboardQueryLimit.run(() => this.prisma.eggProductionRecord.groupBy({
       by: ["flockBatchId", "recordDate"],
-      where: { companyId, deletedAt: null, ...farmFilter, recordDate },
+      where: { companyId, deletedAt: null, ...recordFilter, recordDate },
       _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true }
     }));
     if (!rows?.length) return null;
@@ -900,15 +941,22 @@ export class DashboardService {
   }
 
   private liveFarmFilter(user: AuthenticatedUser, query: DashboardQueryDto) {
-    if (query.farmId) return { farmId: query.farmId };
-    if (!user.hasGlobalAccess && user.farmIds.length > 0) return { farmId: { in: user.farmIds } };
-    return {};
+    const branch = query.branchId ? { branchId: query.branchId } : {};
+    if (query.farmId) return { ...branch, farmId: query.farmId };
+    if (!user.hasGlobalAccess && user.farmIds.length > 0) return { ...branch, farmId: { in: user.farmIds } };
+    return branch;
+  }
+
+  // One poultry batch, on records that belong to a batch.
+  private batchRecords(query: DashboardQueryDto) {
+    return query.flockBatchId ? { flockBatchId: query.flockBatchId } : {};
   }
 
   private liveSiteFilter(user: AuthenticatedUser, query: DashboardQueryDto) {
-    if (query.productionSiteId) return { productionSiteId: query.productionSiteId };
-    if (!user.hasGlobalAccess && user.productionSiteIds.length > 0) return { productionSiteId: { in: user.productionSiteIds } };
-    return {};
+    const branch = query.branchId ? { branchId: query.branchId } : {};
+    if (query.productionSiteId) return { ...branch, productionSiteId: query.productionSiteId };
+    if (!user.hasGlobalAccess && user.productionSiteIds.length > 0) return { ...branch, productionSiteId: { in: user.productionSiteIds } };
+    return branch;
   }
 
   private liveBranchFilter(user: AuthenticatedUser, query: DashboardQueryDto) {
@@ -1219,13 +1267,13 @@ export class DashboardService {
       beanStockKg, oilProducedToDate, cakeProducedToDate, oilStockValue, salesMade,
       storeStats, currentFlockDeaths,
     ] = await Promise.all([
-      run(() => this.prisma.flockBatch.aggregate({ where: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF }, _sum: { openingBirdCount: true } }).then((r) => num(r._sum.openingBirdCount))),
-      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
-      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, recordDate: thisWeek }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
-      run(() => this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF }, _sum: eggFields }).then((r) => eggSum(r._sum))),
-      run(() => this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, recordDate: thisWeek }, _sum: eggFields }).then((r) => eggSum(r._sum))),
-      run(() => this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
-      run(() => this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, recordDate: thisWeek }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
+      run(() => this.prisma.flockBatch.aggregate({ where: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF, ...(query.flockBatchId ? { id: query.flockBatchId } : {}) }, _sum: { openingBirdCount: true } }).then((r) => num(r._sum.openingBirdCount))),
+      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query) }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
+      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: thisWeek }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
+      run(() => this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query) }, _sum: eggFields }).then((r) => eggSum(r._sum))),
+      run(() => this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: thisWeek }, _sum: eggFields }).then((r) => eggSum(r._sum))),
+      run(() => this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query) }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
+      run(() => this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: thisWeek }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
 
       // Feed MILL finished-feed stock — the FinishedFeedStock ledger the
       // /feed-production/finished-feed-inventory page reads. NOT the farm feed
@@ -1251,12 +1299,23 @@ export class DashboardService {
         ]).then(([qty, value]) => ({ id: w.id, name: w.name, code: w.code, type: w.type, farmName: w.farm?.name ?? "", branchName: w.branch?.name ?? "", qty, value })),
       ))),
       // Deaths in the same flocks that opening stock and current stock count.
-      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, flockBatch: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF } }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
+      run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, flockBatch: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF, ...(query.flockBatchId ? { id: query.flockBatchId } : {}) } }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
     ]);
 
     const [layToday, layPeriod] = await Promise.all([
-      this.layingPercent(cid, farmF, { gte: startOfDayAccra(day), lte: endOfDayAccra(day) }),
-      this.layingPercent(cid, farmF, { gte: range.start, lte: range.end }),
+      this.layingPercent(cid, farmF, { gte: startOfDayAccra(day), lte: endOfDayAccra(day) }, { ...farmF, ...this.batchRecords(query) }),
+      this.layingPercent(cid, farmF, { gte: range.start, lte: range.end }, { ...farmF, ...this.batchRecords(query) }),
+    ]);
+
+    const dayRange = { gte: startOfDayAccra(day), lte: endOfDayAccra(day) };
+    const periodRange = { gte: range.start, lte: range.end };
+    const [feedSupplied7, millWeek, millToday, millPeriod, soyaToday, soyaPeriod] = await Promise.all([
+      run(() => this.prisma.feedReceiptRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, receiptDate: thisWeek }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
+      this.feedProducedKg(cid, siteF, thisWeek),
+      this.feedProducedKg(cid, siteF, dayRange),
+      this.feedProducedKg(cid, siteF, periodRange),
+      this.soyaFigures(cid, siteF, dayRange),
+      this.soyaFigures(cid, siteF, periodRange),
     ]);
 
     const ghs = (n: number) => `GHS ${Math.round(n).toLocaleString("en-GH")}`;
@@ -1266,6 +1325,7 @@ export class DashboardService {
       key: "poultry", label: "Poultry", icon: "bird", moduleHref: "/poultry",
       flock: { deaths: currentFlockDeaths, other: num(current.totalBirds) - (openingBirds - currentFlockDeaths) },
       lay: { today: layToday, period: layPeriod },
+      owner: { feedSupplied7 },
       cards: [
         { key: "openingBirds", label: "Opening stock", value: openingBirds, unit: "birds", tone: "neutral", href: "/poultry/batches" },
         { key: "currentBirds", label: "Current bird stock", value: num(current.totalBirds), unit: "birds", tone: "neutral", href: "/poultry/batches" },
@@ -1286,6 +1346,7 @@ export class DashboardService {
 
     const feed: DashboardSection = {
       key: "feed", label: "Feed", icon: "wheat", moduleHref: "/feed-production",
+      owner: { produced7: millWeek, producedToday: millToday, producedPeriod: millPeriod },
       cards: [
         { key: "finishedFeed", label: "Current stock", sub: "finished feed", value: finishedFeedKg, unit: "kg", tone: "neutral", href: "/feed-production/finished-feed-inventory" },
         { key: "prodTarget", label: "Production target", sub: targetSum.bags ? `${Math.round(targetSum.bags).toLocaleString("en-GH")} bags` : undefined, value: targetSum.kg, unit: "kg", tone: "neutral", href: "/market-planning/targets" },
@@ -1297,6 +1358,10 @@ export class DashboardService {
 
     const soya: DashboardSection = {
       key: "soya", label: "Soya", icon: "factory", moduleHref: "/soya-processing",
+      owner: {
+        beansToday: soyaToday.beans, cakeToday: soyaToday.cake, oilToday: soyaToday.oil, cakePctToday: soyaToday.cakePct, oilPctToday: soyaToday.oilPct,
+        beansPeriod: soyaPeriod.beans, cakePeriod: soyaPeriod.cake, oilPeriod: soyaPeriod.oil, cakePctPeriod: soyaPeriod.cakePct, oilPctPeriod: soyaPeriod.oilPct,
+      },
       cards: [
         { key: "beanStock", label: "Beans received", sub: "to date", value: beanStockKg, unit: "kg", tone: "neutral", href: "/soya-processing" },
         { key: "cake", label: "Cake produced", sub: "to date", value: cakeProducedToDate, unit: "kg", tone: "good", href: "/soya-processing/cake-stock" },
