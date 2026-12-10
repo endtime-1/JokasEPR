@@ -14,6 +14,7 @@ type SectionCard = {
   sub?: string;
   value: number;
   unit?: string;
+  note?: string;
   tone: "neutral" | "good" | "warning" | "critical";
   href: string;
 };
@@ -25,6 +26,7 @@ export type DashboardSection = {
   cards: SectionCard[];
   // Poultry only: deaths in the current flocks, and any other change to their count.
   flock?: { deaths: number; other: number };
+  lay?: { today: number | null; period: number | null };
 };
 export type SectionFilters = { startDate: string; endDate: string; farmId: string };
 export type CardSkin = { wrap: string; val: string; dot: string };
@@ -77,6 +79,7 @@ export function MetricCard({ card, skin }: { card: SectionCard; skin?: CardSkin 
       {conv && card.value > 0 && (
         <span className="mt-1 block text-[11px] font-semibold text-ink/40">{conv.under}</span>
       )}
+      {card.note && <span className="mt-1 block text-[12px] font-bold text-ink/55">{card.note}</span>}
     </Link>
   );
 }

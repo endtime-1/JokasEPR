@@ -24,7 +24,7 @@ describe("DashboardService", () => {
     farm: { count: jest.Mock; findMany: jest.Mock };
     branch: { findMany: jest.Mock };
     productionSite: { count: jest.Mock };
-    eggProductionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
+    eggProductionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock; groupBy: jest.Mock };
     feedConsumptionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
     mortalityRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
     dailyPoultryRecord: { count: jest.Mock; findMany: jest.Mock };
@@ -60,7 +60,7 @@ describe("DashboardService", () => {
       farm: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
       branch: { findMany: jest.fn().mockResolvedValue([]) },
       productionSite: { count: jest.fn().mockResolvedValue(0) },
-      eggProductionRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { goodEggs: 0, crackedEggs: 0, dirtyEggs: 0, brokenEggs: 0, rejectedEggs: 0 } }) },
+      eggProductionRecord: { groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { goodEggs: 0, crackedEggs: 0, dirtyEggs: 0, brokenEggs: 0, rejectedEggs: 0 } }) },
       feedConsumptionRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
       mortalityRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { birdCount: 0 } }) },
       dailyPoultryRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
@@ -628,5 +628,29 @@ describe("DashboardService", () => {
       const where = prisma.warehouse.findMany.mock.calls[0][0].where;
       expect(where.warehouseId).toBeUndefined();
     });
+  });
+});
+
+describe("DashboardService — laying percentage on the owner's egg cards", () => {
+  const prisma = {
+    eggProductionRecord: { groupBy: jest.fn() },
+    flockBatch: { findMany: jest.fn() }
+  };
+  const service = new DashboardService(prisma as never) as unknown as {
+    layingPercent(companyId: string, farm: object, range: { gte: Date; lte: Date }): Promise<number | null>;
+  };
+  const range = { gte: new Date("2026-12-01"), lte: new Date("2026-12-02") };
+  const flock = (id: string, birds: number) => ({ id, openingBirdCount: birds, mortalityRecords: [], poultryTransferRecords: [], countAdjustments: [] });
+  const day = (flockBatchId: string, goodEggs: number) => ({ flockBatchId, _sum: { goodEggs } });
+
+  it("divides eggs by birds and days, ignoring flocks that recorded no eggs", async () => {
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 100), flock("pullets", 900)]);
+    prisma.eggProductionRecord.groupBy.mockResolvedValue([day("a", 80), day("a", 70)]);
+    await expect(service.layingPercent("c1", {}, range)).resolves.toBe(75);
+  });
+
+  it("is empty, not zero, when nothing was recorded", async () => {
+    prisma.eggProductionRecord.groupBy.mockResolvedValue([]);
+    await expect(service.layingPercent("c1", {}, range)).resolves.toBeNull();
   });
 });

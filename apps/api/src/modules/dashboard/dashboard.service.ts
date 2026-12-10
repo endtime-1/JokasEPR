@@ -33,6 +33,8 @@ type SectionCard = {
 };
 type DashboardSection = {
   flock?: { deaths: number; other: number };
+  // Laying percentage; null when no eggs were recorded.
+  lay?: { today: number | null; period: number | null };
   key: string;
   label: string;
   icon: string;
@@ -849,23 +851,52 @@ export class DashboardService {
   // this stays consistent with what the Poultry module's own dashboard
   // shows for the same batches.
   private async currentLiveBirdsTotal(companyId: string, where: Record<string, unknown>) {
+    const byBatch = await this.liveBirdsByBatch(companyId, where);
+    return byBatch.reduce((sum, batch) => sum + batch.live, 0);
+  }
+
+  // Same rule as the Poultry module: eggs / (live birds x days with records),
+  // counting only flocks that recorded eggs in the dates asked for.
+  private async layingPercent(companyId: string, farmFilter: Record<string, unknown>, recordDate: { gte: Date; lte: Date }): Promise<number | null> {
+    const rows = await this.dashboardQueryLimit.run(() => this.prisma.eggProductionRecord.groupBy({
+      by: ["flockBatchId", "recordDate"],
+      where: { companyId, deletedAt: null, ...farmFilter, recordDate },
+      _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true }
+    }));
+    if (!rows?.length) return null;
+    const flocks = await this.dashboardQueryLimit.run(() => this.liveBirdsByBatch(companyId, farmFilter));
+    const birds = new Map(flocks.map((f) => [f.id, f.live]));
+    let eggs = 0;
+    let birdDays = 0;
+    for (const row of rows) {
+      const live = birds.get(row.flockBatchId as string) ?? 0;
+      if (live <= 0) continue;
+      const s = row._sum;
+      eggs += Number(s.goodEggs ?? 0) + Number(s.crackedEggs ?? 0) + Number(s.dirtyEggs ?? 0) + Number(s.brokenEggs ?? 0) + Number(s.rejectedEggs ?? 0);
+      birdDays += live;
+    }
+    return birdDays > 0 ? Math.round((eggs / birdDays) * 1000) / 10 : null;
+  }
+
+  private async liveBirdsByBatch(companyId: string, where: Record<string, unknown>) {
     const batches = await this.prisma.flockBatch.findMany({
       where: { companyId, status: "ACTIVE", deletedAt: null, ...where },
       select: {
+        id: true,
         openingBirdCount: true,
         mortalityRecords: { where: { deletedAt: null }, select: { birdCount: true } },
         poultryTransferRecords: { where: { deletedAt: null }, select: { birdCount: true, isFullBatchRelocation: true, fromFarmId: true, toFarmId: true, status: true } },
         countAdjustments: { where: { deletedAt: null }, select: { delta: true } }
       }
     });
-    return batches.reduce((sum, batch) => {
+    return batches.map((batch) => {
       const mortalityTotal = batch.mortalityRecords.reduce((s, r) => s + r.birdCount, 0);
       const outgoingTotal = batch.poultryTransferRecords
         .filter((t) => !t.isFullBatchRelocation && t.fromFarmId !== t.toFarmId && t.status !== "CANCELLED")
         .reduce((s, t) => s + t.birdCount, 0);
       const adjustmentTotal = (batch.countAdjustments ?? []).reduce((s, a) => s + a.delta, 0);
-      return sum + Math.max(0, batch.openingBirdCount - mortalityTotal - outgoingTotal + adjustmentTotal);
-    }, 0);
+      return { id: batch.id, live: Math.max(0, batch.openingBirdCount - mortalityTotal - outgoingTotal + adjustmentTotal) };
+    });
   }
 
   private liveFarmFilter(user: AuthenticatedUser, query: DashboardQueryDto) {
@@ -1223,12 +1254,18 @@ export class DashboardService {
       run(() => this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, flockBatch: { companyId: cid, status: "ACTIVE", deletedAt: null, ...farmF } }, _sum: { birdCount: true } }).then((r) => num(r._sum.birdCount))),
     ]);
 
+    const [layToday, layPeriod] = await Promise.all([
+      this.layingPercent(cid, farmF, { gte: startOfDayAccra(day), lte: endOfDayAccra(day) }),
+      this.layingPercent(cid, farmF, { gte: range.start, lte: range.end }),
+    ]);
+
     const ghs = (n: number) => `GHS ${Math.round(n).toLocaleString("en-GH")}`;
     const period = "selected period";
 
     const poultry: DashboardSection = {
       key: "poultry", label: "Poultry", icon: "bird", moduleHref: "/poultry",
       flock: { deaths: currentFlockDeaths, other: num(current.totalBirds) - (openingBirds - currentFlockDeaths) },
+      lay: { today: layToday, period: layPeriod },
       cards: [
         { key: "openingBirds", label: "Opening stock", value: openingBirds, unit: "birds", tone: "neutral", href: "/poultry/batches" },
         { key: "currentBirds", label: "Current bird stock", value: num(current.totalBirds), unit: "birds", tone: "neutral", href: "/poultry/batches" },
