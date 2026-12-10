@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -13,7 +13,6 @@ import {
   Leaf,
   Package,
   PackageCheck,
-  RefreshCw,
   ShoppingCart,
   Truck,
   TrendingUp,
@@ -22,6 +21,9 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { BarChart, ChartBucket } from "./soya-charts";
+import { Pictogram, Ring } from "./soya-visuals";
+import { Card, Hero, Kpi, MeterList, PlainWords, QuickLinks, StatusBars } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,6 +58,7 @@ type DashboardData = {
   openOrders: number;
   pendingQualityChecks: number;
   totalProducedKg: number;
+  producedBags?: number;
   totalFinishedKg: number;
   bag50KgCount: number;
   finishedValue: number;
@@ -115,42 +118,6 @@ function statusColor(status: string) {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-type KpiColor = "default" | "green" | "red" | "amber" | "blue" | "purple" | "teal";
-
-function KpiCard({
-  label, value, sub, icon: Icon, color = "default", href
-}: {
-  label: string; value: string; sub?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  icon: any; color?: KpiColor; href?: string;
-}) {
-  const styles: Record<KpiColor, { wrap: string; icon: string; dot: string; val: string }> = {
-    default: { wrap: "from-white border-line",           icon: "bg-brand/10 text-brand",         dot: "bg-brand",       val: "text-ink" },
-    green:   { wrap: "from-emerald-50 border-emerald-200", icon: "bg-emerald-100 text-emerald-600", dot: "bg-emerald-400", val: "text-emerald-700" },
-    red:     { wrap: "from-red-50 border-red-200",       icon: "bg-red-100 text-red-600",        dot: "bg-red-400",     val: "text-red-700" },
-    amber:   { wrap: "from-amber-50 border-amber-200",   icon: "bg-amber-100 text-amber-600",    dot: "bg-amber-400",   val: "text-caution" },
-    blue:    { wrap: "from-blue-50 border-blue-200",     icon: "bg-blue-100 text-blue-600",      dot: "bg-blue-400",    val: "text-blue-700" },
-    purple:  { wrap: "from-purple-50 border-purple-200", icon: "bg-purple-100 text-purple-600",  dot: "bg-purple-400",  val: "text-purple-700" },
-    teal:    { wrap: "from-teal-50 border-teal-200",     icon: "bg-teal-100 text-teal-600",      dot: "bg-teal-400",    val: "text-teal-700" }
-  };
-  const s = styles[color];
-  const inner = (
-    <article className={`group relative overflow-hidden rounded-2xl border bg-gradient-to-b ${s.wrap} to-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-soft`}>
-      <div className="flex items-start justify-between">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl shadow-sm ${s.icon}`}>
-          <Icon aria-hidden className="h-5 w-5" />
-        </span>
-        <span className={`h-2 w-2 rounded-full ${s.dot} mt-0.5 opacity-70`} />
-      </div>
-      <strong className={`mt-4 block font-display tabular-nums text-[26px] font-extrabold leading-none tracking-tight ${s.val}`}>
-        {value}
-      </strong>
-      <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink/50 leading-snug">{label}</p>
-      {sub && <p className="mt-1 truncate text-xs text-ink/40">{sub}</p>}
-    </article>
-  );
-  return href ? <Link href={href} className="block">{inner}</Link> : inner;
-}
 
 function AlertBanner({ alerts }: { alerts: DashboardData["alerts"] }) {
   const systemAlerts = alerts.systemAlerts ?? [];
@@ -212,88 +179,6 @@ function AlertBanner({ alerts }: { alerts: DashboardData["alerts"] }) {
   );
 }
 
-function TrendChart({ points, color, label, unit = "" }: {
-  points: Array<{ label: string; value: number }>;
-  color: string;
-  label: string;
-  unit?: string;
-}) {
-  const max = Math.max(...points.map((p) => p.value), 1);
-  const total = points.reduce((s, p) => s + p.value, 0);
-  const W = 500, PL = 10, PB = 72, PT = 8;
-  const chartW = W - PL - 10;
-  const chartH = PB - PT;
-  const pts = points.map((p, i) => ({
-    x: PL + (i / Math.max(points.length - 1, 1)) * chartW,
-    y: PB - (p.value / max) * chartH
-  }));
-  const ptStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const gradId = `fm-tg-${label.replace(/\W/g, "")}`;
-
-  return (
-    <div className="app-card overflow-hidden">
-      <div className="flex items-center justify-between border-b border-line px-4 py-3">
-        <h4 className="text-sm font-bold text-ink">{label}</h4>
-        <span className="text-xs font-semibold text-ink/40">7-day: {fmt(total)}{unit}</span>
-      </div>
-      <div className="px-4 pb-3 pt-4">
-        <svg viewBox={`0 0 ${W} ${PB + 18}`} className="h-28 w-full" aria-label={label}>
-          <defs>
-            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity="0.2" />
-              <stop offset="100%" stopColor={color} stopOpacity="0.01" />
-            </linearGradient>
-          </defs>
-          {[0.5, 1].map((t) => (
-            <line key={t} x1={PL} y1={PB - t * chartH} x2={W - 10} y2={PB - t * chartH}
-              stroke="rgb(var(--c-line))" strokeWidth="1" strokeDasharray="4 6" />
-          ))}
-          <line x1={PL} y1={PB} x2={W - 10} y2={PB} stroke="rgb(var(--c-line))" strokeWidth="1.5" />
-          {pts.length > 1 && (
-            <>
-              <polygon points={`${pts[0].x},${PB} ${ptStr} ${pts[pts.length - 1].x},${PB}`} fill={`url(#${gradId})`} />
-              <polyline points={ptStr} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-              {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="3" fill="white" stroke={color} strokeWidth="2" />)}
-            </>
-          )}
-        </svg>
-        <div className="mt-1 flex justify-between">
-          {points.map((p, i) => <span key={i} className="text-[10px] text-ink/35">{p.label}</span>)}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StatusBreakdown({ title, stats, total, href }: {
-  title: string; stats: StatRow[]; total: number; href: string;
-}) {
-  const sorted = [...stats].sort((a, b) => b.count - a.count);
-  return (
-    <div className="app-card p-4">
-      <div className="mb-4 flex items-center justify-between">
-        <h4 className="text-sm font-bold text-ink">{title}</h4>
-        <Link href={href} className="text-xs font-semibold text-brand hover:underline">View all →</Link>
-      </div>
-      <div className="space-y-3">
-        {sorted.map((row) => (
-          <div key={row.status} className="flex items-center gap-2">
-            <span className={`min-w-[90px] rounded-full px-2 py-0.5 text-center text-[11px] font-bold ${statusColor(row.status)}`}>
-              {row.status}
-            </span>
-            <div className="flex-1 overflow-hidden rounded-full bg-line" style={{ height: 6 }}>
-              <div className="h-full rounded-full bg-brand/50 transition-all duration-700"
-                style={{ width: total > 0 ? `${(row.count / total) * 100}%` : "0%" }} />
-            </div>
-            <span className="w-6 text-right text-xs font-extrabold text-ink">{row.count}</span>
-          </div>
-        ))}
-        {sorted.length === 0 && <p className="text-xs text-ink/40">No data yet</p>}
-      </div>
-    </div>
-  );
-}
-
 function RecentBatchCard({ batch }: { batch: BatchRow }) {
   const producedKg = Number(batch.producedQuantityKg);
   const wastageKg = Number(batch.wastageKg);
@@ -352,40 +237,6 @@ function RecentBatchCard({ batch }: { batch: BatchRow }) {
   );
 }
 
-function QuickActions() {
-  const actions = [
-    { href: "/feed-production/formulas",              label: "New Formula",    icon: FlaskConical, color: "text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100" },
-    { href: "/feed-production/orders/create",         label: "New Order",      icon: ClipboardList, color: "text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100" },
-    { href: "/feed-production/quality-control",       label: "QC Check",       icon: CircleCheckBig, color: "text-amber-700 bg-amber-50 border-amber-200 hover:bg-amber-100" },
-    { href: "/feed-production/finished-feed-inventory", label: "Finished Stock", icon: Warehouse,   color: "text-purple-700 bg-purple-50 border-purple-200 hover:bg-purple-100" },
-    { href: "/feed-production/raw-material-usage",    label: "Raw Materials",  icon: Package,      color: "text-orange-700 bg-orange-50 border-orange-200 hover:bg-orange-100" },
-    { href: "/feed-production/ingredients",           label: "Ingredients",    icon: Leaf,         color: "text-lime-700 bg-lime-50 border-lime-200 hover:bg-lime-100" },
-    { href: "/feed-production/internal-transfer",     label: "Transfer Feed",  icon: Truck,        color: "text-teal-700 bg-teal-50 border-teal-200 hover:bg-teal-100" },
-    { href: "/feed-production/orders",                label: "View Orders",    icon: ShoppingCart, color: "text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100" },
-    { href: "/feed-production/reports",               label: "Reports",        icon: ChartBar,    color: "text-pink-700 bg-pink-50 border-pink-200 hover:bg-pink-100" }
-  ];
-  return (
-    <section className="mb-8">
-      <div className="mb-4">
-        <h3 className="text-sm font-bold text-ink">Quick Entry</h3>
-        <p className="text-xs text-ink/40">Jump to any data entry screen</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {actions.map((a) => {
-          const Icon = a.icon;
-          return (
-            <Link key={a.href} href={a.href}
-              className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold shadow-sm transition hover:-translate-y-0.5 hover:shadow ${a.color}`}>
-              <Icon className="h-3.5 w-3.5" aria-hidden />
-              {a.label}
-            </Link>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 export function FeedMillDashboardPage() {
@@ -413,67 +264,89 @@ export function FeedMillDashboardPage() {
   useApiRecovery(!data, () => void load());
 
   const totalAlertCount = (data?.alerts.stalledOrders.length ?? 0) + ((data?.alerts.pendingQC ?? 0) > 0 ? 1 : 0) + (data?.alerts.systemAlerts.length ?? 0);
-  const productionTrend = buildTrend(data?.trends.production ?? [], "producedKg");
-  const wastageTrend = buildTrend(data?.trends.production ?? [], "wastageKg");
-  const formulaTotal = (data?.formulaStats ?? []).reduce((s, r) => s + r.count, 0);
-  const orderTotal = (data?.orderStats ?? []).reduce((s, r) => s + r.count, 0);
+  const wastePct = (data?.totalProducedKg ?? 0) + (data?.wastageKg ?? 0) > 0 ? ((data?.wastageKg ?? 0) / ((data?.totalProducedKg ?? 0) + (data?.wastageKg ?? 0))) * 100 : 0;
+  const wasteColor = wastePct <= 1.5 ? "#0a8a20" : wastePct <= 3 ? "#d28e05" : "#dc3c3d";
+  const trendBuckets: ChartBucket[] = Array.from({ length: 14 }, (_, k) => {
+    const d = new Date(Date.now() - (13 - k) * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const rows = (data?.trends.production ?? []).filter((r) => String(r.date).slice(0, 10) === key);
+    return { label: d.toLocaleDateString("en-US", { day: "numeric" }), fullLabel: d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), values: [rows.reduce((t, r) => t + r.producedKg, 0), rows.reduce((t, r) => t + r.wastageKg, 0)] };
+  });
+  const summaryLines: ReactNode[] = data ? [
+    <>So far the mill has made <b>{fmt(data.totalProducedKg)} kg</b> of feed (<b>{fmt(data.producedBags ?? 0)} bags</b>).</>,
+    <>There is <b>{fmt(data.totalFinishedKg)} kg</b> of finished feed in store, worth <b>{fmtGhs(data.finishedValue)}</b>.</>,
+    data.openOrders > 0 ? <><b>{data.openOrders}</b> production order{data.openOrders === 1 ? " is" : "s are"} still open.</> : <>No production orders are waiting.</>,
+    wastePct > 3 ? <>Wastage is <b>{wastePct.toFixed(1)}%</b> — higher than it should be.</> : <>Wastage is only <b>{wastePct.toFixed(1)}%</b> — that is healthy.</>
+  ] : [];
 
   return (
     <>
-      {/* Premium hero header */}
-      <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
-          <div className="max-w-xl">
-            <p className="app-kicker flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-              Operations · Feed Mill
-            </p>
-            <h1 className="mt-2 font-display tabular-nums text-[28px] font-extrabold leading-tight tracking-tight text-ink">
-              Feed Mill Operations
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
-              Formula management, production scheduling, quality control, and stock performance
-            </p>
-          </div>
-          <button onClick={() => void load()} disabled={loading} className="app-button-secondary">
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
-            {loading ? "Loading…" : `Updated ${lastRefresh.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`}
-          </button>
-        </div>
-      </div>
+      <Hero kicker="Operations · Feed Mill" title="Feed Mill Operations" subtitle="Formulas, production, quality and finished feed — at a glance" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
       {data && <AlertBanner alerts={data.alerts} />}
 
-      {/* KPI Row 1 */}
-      <section className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Total Produced (all time)" value={`${fmt(data?.totalProducedKg ?? 0)} kg`} sub={`${fmt(data?.bag50KgCount ?? 0)} × 50 kg bags`} icon={Factory} color="blue" href="/feed-production/reports" />
-        <KpiCard label="Finished Stock" value={`${fmt(data?.totalFinishedKg ?? 0)} kg`} sub={`Value: ${fmtGhs(data?.finishedValue ?? 0)}`} icon={Warehouse} color={(data?.totalFinishedKg ?? 0) > 0 ? "green" : "default"} href="/feed-production/finished-feed-inventory" />
-        <KpiCard label="Open Orders" value={String(data?.openOrders ?? 0)} sub="Draft, Approved, In Progress" icon={ClipboardList} color={(data?.openOrders ?? 0) > 0 ? "amber" : "default"} href="/feed-production/orders" />
-        <KpiCard label="Attention Items" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Requires action" : "All clear"} icon={AlertTriangle} color={totalAlertCount > 0 ? "red" : "green"} />
+      <PlainWords lines={summaryLines} />
+
+      <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Total produced (all time)" value={fmt(data?.totalProducedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.producedBags ?? 0)} bags</b> of 50 kg</>} icon={Factory} tone="blue" href="/feed-production/reports" />
+        <Kpi label="Finished feed in store" value={fmt(data?.totalFinishedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.bag50KgCount ?? 0)} bags</b> · worth {fmtGhs(data?.finishedValue ?? 0)}</>} icon={Warehouse} tone="green" href="/feed-production/finished-feed-inventory" />
+        <Kpi label="Open orders" value={String(data?.openOrders ?? 0)} sub="Draft, approved or in progress" icon={ClipboardList} tone={(data?.openOrders ?? 0) > 0 ? "amber" : "slate"} href="/feed-production/orders" />
+        <Kpi label="Needs attention" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Please look at the items above" : "All clear"} icon={AlertTriangle} tone={totalAlertCount > 0 ? "red" : "green"} />
       </section>
 
-      {/* KPI Row 2 */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Feed Formulas" value={String(data?.formulaCount ?? 0)} sub="All registered formulas" icon={FlaskConical} color="purple" href="/feed-production/formulas" />
-        <KpiCard label="Raw Material Cost" value={fmtGhs(data?.rawMaterialCost ?? 0)} sub="All-time ingredient spend" icon={Package} />
-        <KpiCard label="Wastage" value={`${fmt(data?.wastageKg ?? 0)} kg`} sub="Total production wastage" icon={PackageCheck} color={(data?.wastageKg ?? 0) > 1000 ? "red" : "default"} />
-        <KpiCard label="Profit Margin" value={`${data?.productionProfitMargin ?? 0}%`} sub="Expected vs. actual cost" icon={TrendingUp} color={(data?.productionProfitMargin ?? 0) > 10 ? "green" : (data?.productionProfitMargin ?? 0) > 0 ? "amber" : "red"} />
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Feed formulas" value={String(data?.formulaCount ?? 0)} sub="Recipes registered" icon={FlaskConical} tone="violet" href="/feed-production/formulas" />
+        <Kpi label="Raw material spend" value={fmtGhs(data?.rawMaterialCost ?? 0)} sub="All-time ingredient cost" icon={Package} tone="orange" />
+        <Kpi label="Wastage" value={fmt(data?.wastageKg ?? 0)} unit="kg" sub={`${wastePct.toFixed(1)}% of everything made`} icon={PackageCheck} tone={wastePct > 3 ? "red" : "slate"} />
+        <Kpi label="Profit margin" value={`${data?.productionProfitMargin ?? 0}%`} sub="Expected sales vs. actual cost" icon={TrendingUp} tone={(data?.productionProfitMargin ?? 0) > 10 ? "green" : (data?.productionProfitMargin ?? 0) > 0 ? "amber" : "red"} />
       </section>
 
-      {/* SVG Trend Charts */}
+      <section className="mb-6 grid gap-4 lg:grid-cols-3">
+        <Card title="How much is wasted?" subtitle="Share of all feed made that was lost" icon={PackageCheck}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={Math.min(wastePct * 10, 100)} color={wasteColor} size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{wastePct.toFixed(1)}%</p><p className="mt-1 text-xs font-semibold text-ink/50">wasted</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm font-semibold" style={{ color: wasteColor }}>{wastePct <= 1.5 ? "Very little is lost" : wastePct <= 3 ? "Acceptable, keep watching" : "Too high — find out why"}</p>
+            <p className="mt-1 text-center text-xs text-ink/50">{fmt(data?.wastageKg ?? 0)} kg lost out of {fmt((data?.totalProducedKg ?? 0) + (data?.wastageKg ?? 0))} kg</p>
+          </div>
+        </Card>
+        <Card title="Finished feed in store" subtitle="Each bag picture is a 50 kg bag" icon={Warehouse}>
+          <div className="p-5">
+            <Pictogram units={data?.bag50KgCount ?? 0} unitName="bag" perIconOptions={[1, 10, 50, 100, 500]} color="#2f9e44" kind="bag" />
+            <p className="mt-3 text-center text-sm text-ink/60"><b className="text-ink">{fmt(data?.totalFinishedKg ?? 0)} kg</b> ready to sell or transfer</p>
+          </div>
+        </Card>
+        <Card title="Money in and money out" subtitle="What ingredients cost against what finished feed is worth" icon={TrendingUp}>
+          <div className="p-5">
+            <MeterList color="#2f6fd6" rows={[{ label: "Ingredients bought", value: data?.rawMaterialCost ?? 0, color: "#f47230" }, { label: "Finished feed worth", value: data?.finishedValue ?? 0, color: "#2f9e44" }]} unit="" />
+            <p className="mt-3 text-xs text-ink/50">Figures in GHS. Margin is worked out from expected sales against the real cost of each batch.</p>
+          </div>
+        </Card>
+      </section>
+
+      <section className="mb-6">
+        <BarChart title="Production and wastage — last 14 days" subtitle="Kilograms of feed made and lost each day" unit=" kg" mode="grouped"
+          series={[{ name: "Produced", color: "#2f6fd6" }, { name: "Wastage", color: "#dc3c3d" }]} buckets={trendBuckets} emptyText="No production in the last 14 days." />
+      </section>
+
+      <QuickLinks title="Quick entry" links={[
+        { href: "/feed-production/formulas", label: "New Formula", icon: FlaskConical },
+        { href: "/feed-production/orders/create", label: "New Order", icon: ClipboardList },
+        { href: "/feed-production/quality-control", label: "QC Check", icon: CircleCheckBig },
+        { href: "/feed-production/finished-feed-inventory", label: "Finished Stock", icon: Warehouse },
+        { href: "/feed-production/raw-material-usage", label: "Raw Materials", icon: Package },
+        { href: "/feed-production/ingredients", label: "Ingredients", icon: Leaf },
+        { href: "/feed-production/internal-transfer", label: "Transfer Feed", icon: Truck },
+        { href: "/feed-production/orders", label: "View Orders", icon: ShoppingCart },
+        { href: "/feed-production/reports", label: "Reports", icon: ChartBar }
+      ]} />
+
       <section className="mb-8 grid gap-4 lg:grid-cols-2">
-        <TrendChart points={productionTrend} color="#3b82f6" label="7-Day Production Output" unit=" kg" />
-        <TrendChart points={wastageTrend} color="#ef4444" label="7-Day Wastage" unit=" kg" />
-      </section>
-
-      <QuickActions />
-
-      {/* Status Breakdowns */}
-      <section className="mb-8 grid gap-4 lg:grid-cols-2">
-        <StatusBreakdown title="Formula Status" stats={data?.formulaStats ?? []} total={formulaTotal} href="/feed-production/formulas" />
-        <StatusBreakdown title="Order Status" stats={data?.orderStats ?? []} total={orderTotal} href="/feed-production/orders" />
+        <StatusBars title="Formula status" stats={data?.formulaStats ?? []} href="/feed-production/formulas" colors={{ ACTIVE: "#2f9e44", DRAFT: "#9aa3ad", ARCHIVED: "#c2c2c2" }} />
+        <StatusBars title="Order status" stats={data?.orderStats ?? []} href="/feed-production/orders" colors={{ COMPLETED: "#2f9e44", IN_PROGRESS: "#d28e05", APPROVED: "#2f6fd6", DRAFT: "#9aa3ad", CANCELLED: "#dc3c3d" }} />
       </section>
 
       {/* Recent Batches */}

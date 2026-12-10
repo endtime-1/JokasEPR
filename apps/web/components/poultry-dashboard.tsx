@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { StatusBadge } from "./ui";
+import { BarChart, ChartBucket } from "./soya-charts";
+import { Ring } from "./soya-visuals";
+import { Card, Hero, Kpi, MeterList, PlainWords } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -482,71 +485,79 @@ export function PoultryDashboardPage() {
   const mortalityTrend = buildTrend(data?.trends.mortality ?? [], "count");
   const feedTrend = buildTrend(data?.trends.feed ?? [], "kg");
 
+  const survivalPct = s && s.totalOpeningBirds > 0 ? (s.currentLiveBirds / s.totalOpeningBirds) * 100 : 100;
+  const survivalColor = survivalPct >= 95 ? "#0a8a20" : survivalPct >= 90 ? "#d28e05" : "#dc3c3d";
+  const pensTotal = data?.houses.reduce((a2, h) => a2 + h.totalPens, 0) ?? 0;
+  const pensUsed = data?.houses.reduce((a2, h) => a2 + h.occupiedPens, 0) ?? 0;
+  const toBuckets = (pts: Array<{ label: string; date: string; value: number }>): ChartBucket[] =>
+    pts.map((p) => ({ label: p.label, fullLabel: new Date(p.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), values: [p.value] }));
+  const summaryLines: ReactNode[] = data && s ? [
+    <>You have <b>{fmt(s.currentLiveBirds)}</b> live birds in <b>{activeCount}</b> active batch{activeCount === 1 ? "" : "es"}.</>,
+    <>Out of <b>{fmt(s.totalOpeningBirds)}</b> birds started, <b>{survivalPct.toFixed(1)}%</b> are still alive.</>,
+    <>The flocks have laid <b>{fmt(s.totalEggs)}</b> eggs and eaten <b>{fmt(s.totalFeedKg)} kg</b> of feed.</>,
+    totalAlertCount > 0 ? <><b>{totalAlertCount}</b> thing{totalAlertCount === 1 ? "" : "s"} need{totalAlertCount === 1 ? "s" : ""} your attention today.</> : <>Nothing needs urgent attention today.</>
+  ] : [];
   const activeBatches = (data?.batches ?? []).filter((b) => b.status === "ACTIVE");
   const otherBatches = (data?.batches ?? []).filter((b) => b.status !== "ACTIVE");
 
   return (
     <>
-      {/* Premium hero header */}
-      <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
-          <div className="max-w-xl">
-            <p className="app-kicker flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-              Operations · Poultry
-            </p>
-            <h1 className="mt-2 font-display tabular-nums text-[28px] font-extrabold leading-tight tracking-tight text-ink">
-              Poultry Operations
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
-              Live flock intelligence, production metrics, and batch health across all farms
-            </p>
-          </div>
-          <button
-            onClick={() => void load()}
-            disabled={loading}
-            className="app-button-secondary"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
-            {loading ? "Loading…" : `Updated ${lastRefresh.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`}
-          </button>
-        </div>
-      </div>
+      <Hero kicker="Operations · Poultry" title="Poultry Operations" subtitle="Your birds, eggs, feed and houses — at a glance" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
 
-      {error && (
-        <div className="app-alert-warning mb-6">{error}</div>
-      )}
+      {error && <div className="app-alert-warning mb-6">{error}</div>}
 
-      {/* Alert banner */}
       {data && <AlertBanner alerts={data.alerts} />}
 
-      {/* KPI Row 1 */}
-      <section className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Current Live Birds" value={fmt(s?.currentLiveBirds ?? 0)} sub={`of ${fmt(s?.totalOpeningBirds ?? 0)} opening`} icon={Bird} color={s && s.currentLiveBirds < s.totalOpeningBirds * 0.9 ? "amber" : "green"} href="/poultry/batches" />
-        <KpiCard label="Active Batches" value={String(activeCount)} sub={`${s?.totalBatches ?? 0} total`} icon={Zap} color={activeCount > 0 ? "blue" : "default"} href="/poultry/batches" />
-        <KpiCard label="Pen Occupancy" value={`${occupancyPct}%`} sub={`${data?.houses.reduce((a, h) => a + h.occupiedPens, 0) ?? 0} pens active`} icon={Home} color={occupancyPct >= 70 ? "green" : occupancyPct >= 30 ? "blue" : "default"} href="/poultry/houses" />
-        <KpiCard label="Attention Items" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Requires action" : "All clear"} icon={AlertTriangle} color={totalAlertCount > 0 ? "red" : "green"} />
+      <PlainWords lines={summaryLines} />
+
+      <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Birds alive now" value={fmt(s?.currentLiveBirds ?? 0)} sub={<>of <b className="text-ink/75">{fmt(s?.totalOpeningBirds ?? 0)}</b> at the start</>} icon={Bird} tone={survivalPct >= 90 ? "green" : "amber"} href="/poultry/batches" />
+        <Kpi label="Active batches" value={String(activeCount)} sub={`${s?.totalBatches ?? 0} batches in total`} icon={Zap} tone="blue" href="/poultry/batches" />
+        <Kpi label="Eggs (all time)" value={fmt(s?.totalEggs ?? 0)} sub={<><b className="text-ink/75">{fmt((s?.totalEggs ?? 0) / 30, 0)} trays</b> of 30</>} icon={Egg} tone="amber" href="/poultry/egg-production" />
+        <Kpi label="Needs attention" value={String(totalAlertCount)} sub={totalAlertCount > 0 ? "Please look at the items above" : "All clear"} icon={AlertTriangle} tone={totalAlertCount > 0 ? "red" : "green"} />
       </section>
 
-      {/* KPI Row 2 */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Total Eggs (all time)" value={fmt(s?.totalEggs ?? 0)} icon={Egg} color="amber" href="/poultry/egg-production" />
-        <KpiCard label="Feed Consumed" value={`${fmt(s?.totalFeedKg ?? 0)} kg`} icon={Wheat} color="blue" href="/poultry/feed-consumption" />
-        <KpiCard label="Flock Mortality" value={`${flockMortalityPct}%`} sub="Opening vs current birds" icon={Skull} color={Number(flockMortalityPct) > 10 ? "red" : Number(flockMortalityPct) > 5 ? "amber" : "green"} />
-        <KpiCard label="Est. Profitability" value={fmtGhs(s?.totalProfitability ?? 0)} icon={(s?.totalProfitability ?? 0) >= 0 ? TrendingUp : TrendingDown} color={(s?.totalProfitability ?? 0) >= 0 ? "green" : "red"} />
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Feed eaten" value={fmt(s?.totalFeedKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt((s?.totalFeedKg ?? 0) / 50, 1)} bags</b> of 50 kg</>} icon={Wheat} tone="orange" href="/poultry/feed-consumption" />
+        <Kpi label="Birds lost" value={`${flockMortalityPct}%`} sub="Start of flock against today" icon={Skull} tone={Number(flockMortalityPct) > 10 ? "red" : Number(flockMortalityPct) > 5 ? "amber" : "green"} />
+        <Kpi label="Total cost" value={fmtGhs(s?.totalCosts ?? 0)} sub="Money spent on the flocks" icon={ShoppingBag} tone="slate" />
+        <Kpi label="Estimated profit" value={fmtGhs(s?.totalProfitability ?? 0)} sub={(s?.totalProfitability ?? 0) >= 0 ? "Earning more than spending" : "Spending more than earning"} icon={(s?.totalProfitability ?? 0) >= 0 ? TrendingUp : TrendingDown} tone={(s?.totalProfitability ?? 0) >= 0 ? "green" : "red"} />
       </section>
 
-      {/* 7-Day Trends */}
-      <section className="mb-8">
-        <div className="mb-4">
-          <h3 className="text-sm font-bold text-ink">7-Day Production Trends</h3>
-          <p className="text-xs text-ink/40">Daily totals for the past week</p>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <TrendChart points={eggTrend} color="#f59e0b" label="Egg Production" unit=" eggs" />
-          <TrendChart points={mortalityTrend} color="#ef4444" label="Daily Mortality" unit=" birds" />
-          <TrendChart points={feedTrend} color="#3b82f6" label="Feed Consumption" unit=" kg" />
-        </div>
+      <section className="mb-6 grid gap-4 lg:grid-cols-3">
+        <Card title="Are the birds healthy?" subtitle="Birds still alive out of all birds started" icon={Heart}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={survivalPct} color={survivalColor} size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{survivalPct.toFixed(1)}%</p><p className="mt-1 text-xs font-semibold text-ink/50">alive</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm font-semibold" style={{ color: survivalColor }}>{survivalPct >= 95 ? "Very good" : survivalPct >= 90 ? "Acceptable, keep watching" : "Losses are too high"}</p>
+            <p className="mt-1 text-center text-xs text-ink/50">{fmt((s?.totalOpeningBirds ?? 0) - (s?.currentLiveBirds ?? 0))} birds lost so far</p>
+          </div>
+        </Card>
+        <Card title="How full are the houses?" subtitle="Pens with birds in them" icon={Home}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={occupancyPct} color="#2f6fd6" size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{occupancyPct}%</p><p className="mt-1 text-xs font-semibold text-ink/50">in use</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm text-ink/60"><b className="text-ink">{pensUsed}</b> of <b className="text-ink">{pensTotal}</b> pens have birds</p>
+          </div>
+        </Card>
+        <Card title="Feed against eggs" subtitle="Cost and output so far" icon={Wheat}>
+          <div className="p-5">
+            <MeterList color="#f59e0b" rows={[
+              { label: "Eggs laid", value: s?.totalEggs ?? 0, color: "#f59e0b" },
+              { label: "Birds alive", value: s?.currentLiveBirds ?? 0, color: "#2f9e44" },
+              { label: "Feed (kg)", value: s?.totalFeedKg ?? 0, color: "#f47230" }
+            ]} />
+            <p className="mt-3 text-xs text-ink/50">{(s?.totalEggs ?? 0) > 0 ? `About ${((s?.totalFeedKg ?? 0) / Math.max(s?.totalEggs ?? 1, 1) * 1000).toFixed(0)} g of feed for every egg.` : "No eggs recorded yet."}</p>
+          </div>
+        </Card>
+      </section>
+
+      <section className="mb-8 grid gap-4 lg:grid-cols-3">
+        <BarChart title="Eggs laid" subtitle="Last 7 days" unit=" eggs" series={[{ name: "Eggs", color: "#f59e0b" }]} buckets={toBuckets(eggTrend)} emptyText="No eggs recorded this week." />
+        <BarChart title="Birds that died" subtitle="Last 7 days" unit=" birds" series={[{ name: "Mortality", color: "#dc3c3d" }]} buckets={toBuckets(mortalityTrend)} emptyText="No deaths recorded this week." />
+        <BarChart title="Feed eaten" subtitle="Last 7 days" unit=" kg" series={[{ name: "Feed", color: "#2f6fd6" }]} buckets={toBuckets(feedTrend)} emptyText="No feed recorded this week." />
       </section>
 
       {/* Active Batches */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, CalendarDays, Camera, CircleAlert, ClipboardList, DollarSign, FileText, Pencil, Trash2, Upload, UserCheck, UserPlus, Users } from "lucide-react";
@@ -9,6 +9,8 @@ import { DataTable } from "./data-table";
 import { StatusBadge, EmptyState, ConfirmModal } from "./ui";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
+import { Card as DCard, Kpi as DKpi, MeterList, PlainWords } from "./dash-kit";
+import { Ring } from "./soya-visuals";
 
 // â"€â"€â"€ Helpers â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
@@ -203,12 +205,13 @@ export function HRDashboardPage() {
   useApiRecovery(!!loadError, () => setRefresh((r) => r + 1));
 
   const attendancePct = Math.max(0, Math.min(100, Math.round(Number(data?.attendanceRate ?? 0))));
-  const kpis = [
-    { label: "Employees", value: data?.totalEmployees, sub: `${data?.activeEmployees ?? 0} active`, icon: Users, href: "/hr/employees" },
-    { label: "Present today", value: data?.presentToday, sub: `${data?.absentToday ?? 0} absent`, icon: UserCheck, href: "/hr/attendance" },
-    { label: "On leave", value: data?.onLeave, sub: `${data?.openLeaveRequests ?? 0} request(s) waiting`, icon: CalendarDays, href: "/hr/leave-requests" },
-    { label: "Open tasks", value: data?.openTasks, sub: `${data?.urgentTasks ?? 0} urgent`, icon: ClipboardList, href: "/hr/tasks" },
-  ];
+  const attColor = attendancePct >= 85 ? "#0a8a20" : attendancePct >= 60 ? "#d28e05" : "#dc3c3d";
+  const summaryLines: ReactNode[] = data ? [
+    <>The company has <b>{data.totalEmployees}</b> employee{data.totalEmployees === 1 ? "" : "s"}, <b>{data.activeEmployees}</b> of them active.</>,
+    <>Today <b>{data.presentToday}</b> checked in, <b>{data.absentToday}</b> {data.absentToday === 1 ? "is" : "are"} absent and <b>{data.onLeave}</b> {data.onLeave === 1 ? "is" : "are"} on leave.</>,
+    data.openLeaveRequests > 0 ? <><b>{data.openLeaveRequests}</b> leave request{data.openLeaveRequests === 1 ? " is" : "s are"} waiting for a decision.</> : <>No leave requests are waiting.</>,
+    data.pendingPayroll > 0 ? <>Payroll still needs to be processed.</> : <>Payroll is up to date.</>
+  ] : [];
   const attention = [
     { label: "Leave requests waiting", n: data?.openLeaveRequests ?? 0, href: "/hr/leave-requests", icon: FileText, tone: "bg-blue-50 text-blue-700" },
     { label: "Urgent tasks", n: data?.urgentTasks ?? 0, href: "/hr/tasks", icon: CircleAlert, tone: "bg-red-50 text-red-700" },
@@ -239,43 +242,33 @@ export function HRDashboardPage() {
         </div>
       </div>
 
+      <PlainWords lines={summaryLines} />
+
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Key figures">
-        {kpis.map(({ label, value, sub, icon: Icon, href }) => (
-          <Link key={label} href={href} className="app-card group p-5 transition hover:-translate-y-0.5 hover:shadow-soft">
-            <div className="flex items-center justify-between">
-              <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</p>
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brandTint text-brand"><Icon className="h-4 w-4" aria-hidden /></span>
-            </div>
-            {data
-              ? <p className="mt-3 font-display text-3xl font-extrabold tabular-nums text-ink">{value ?? 0}</p>
-              : <div className="mt-3 h-8 w-16 animate-pulse rounded-md bg-ink/10" />}
-            <p className="mt-1 text-xs text-muted">{sub}</p>
-          </Link>
-        ))}
+        <DKpi label="Employees" value={String(data?.totalEmployees ?? 0)} sub={<><b className="text-ink/75">{data?.activeEmployees ?? 0}</b> active</>} icon={Users} tone="blue" href="/hr/employees" />
+        <DKpi label="At work today" value={String(data?.presentToday ?? 0)} sub={<><b className="text-ink/75">{data?.absentToday ?? 0}</b> absent</>} icon={UserCheck} tone="green" href="/hr/attendance" />
+        <DKpi label="On leave" value={String(data?.onLeave ?? 0)} sub={`${data?.openLeaveRequests ?? 0} request(s) waiting`} icon={CalendarDays} tone="violet" href="/hr/leave-requests" />
+        <DKpi label="Open tasks" value={String(data?.openTasks ?? 0)} sub={(data?.urgentTasks ?? 0) > 0 ? `${data?.urgentTasks} urgent` : "None urgent"} icon={ClipboardList} tone={(data?.urgentTasks ?? 0) > 0 ? "red" : "slate"} href="/hr/tasks" />
       </section>
 
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="app-card p-5 lg:col-span-2">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold">Attendance today</h2>
-              <p className="text-xs text-muted">Share of the active workforce that has checked in</p>
-            </div>
-            <span className="font-display text-3xl font-extrabold tabular-nums text-ink">{attendancePct}%</span>
+        <DCard title="Who came to work today?" subtitle="Share of the active workforce that checked in" icon={UserCheck}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={attendancePct} color={attColor} size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{attendancePct}%</p><p className="mt-1 text-xs font-semibold text-ink/50">present</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm font-semibold" style={{ color: attColor }}>{attendancePct >= 85 ? "Good attendance" : attendancePct >= 60 ? "Some people are missing" : "Many people are absent"}</p>
           </div>
-          <div className="mt-4 h-3 overflow-hidden rounded-full border border-line bg-field" role="img" aria-label={`${attendancePct} percent present`}>
-            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${attendancePct}%` }} />
+        </DCard>
+        <DCard title="Where is everybody?" subtitle="Today's workforce split" icon={Users}>
+          <div className="p-5">
+            <MeterList color="#2f9e44" rows={[
+              { label: "Present", value: Number(data?.presentToday ?? 0), color: "#2f9e44" },
+              { label: "Absent", value: Number(data?.absentToday ?? 0), color: "#dc3c3d" },
+              { label: "On leave", value: Number(data?.onLeave ?? 0), color: "#6a4ce2" }
+            ]} />
           </div>
-          <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-            {[["Present", data?.presentToday], ["Absent", data?.absentToday], ["On leave", data?.onLeave]].map(([l, v]) => (
-              <div key={String(l)} className="rounded-xl border border-line bg-field px-3 py-3">
-                <p className="font-display text-xl font-extrabold tabular-nums">{Number(v ?? 0)}</p>
-                <p className="text-xs text-muted">{l as string}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
+        </DCard>
         <div className="app-card p-5">
           <h2 className="text-base font-bold">Needs attention</h2>
           <ul className="mt-3 space-y-1">

@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { ComponentType, FormEvent, useEffect, useRef, useState } from "react";
+import { ComponentType, FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Activity, AlertTriangle, Calendar, ChevronRight, Clock, Cpu, DollarSign, Download, FileText, Pencil, Plus, RefreshCw, Save, Trash2, User, Wrench } from "lucide-react";
 import { DataTable } from "./data-table";
@@ -10,6 +10,8 @@ import { useAuth } from "./auth-context";
 import { ApiEnvelope, apiFetch, downloadReport, getCached, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { buildAutoColumns } from "../lib/auto-columns";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { Card as DCard, Kpi as DKpi, MeterList, PlainWords } from "./dash-kit";
+import { Ring } from "./soya-visuals";
 
 type Option = {
   id: string;
@@ -230,6 +232,24 @@ export function MaintenanceDashboardPage() {
   const overdueCount = (data?.schedules ?? []).filter((s) => new Date(s.nextDueDate) < today && s.status !== "COMPLETED").length;
   const hasAlerts = (data?.maintenanceAlerts ?? 0) > 0 || (data?.openBreakdowns ?? 0) > 0 || (data?.expiringDocuments ?? 0) > 0;
   const utilPct = data && data.machineCount > 0 ? Math.round((data.activeMachines / data.machineCount) * 100) : 0;
+  const utilColor = utilPct >= 80 ? "#0a8a20" : utilPct >= 50 ? "#d28e05" : "#dc3c3d";
+  const schedBuckets = (data?.schedules ?? []).reduce((acc, sc) => {
+    const due = new Date(sc.nextDueDate);
+    if (sc.status === "COMPLETED") return acc;
+    if (due < today) acc.overdue += 1; else if (due <= new Date(today.getTime() + 7 * 86_400_000)) acc.soon += 1; else acc.later += 1;
+    return acc;
+  }, { overdue: 0, soon: 0, later: 0 });
+  const sevRows = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].map((lv) => ({
+    label: lv.charAt(0) + lv.slice(1).toLowerCase(),
+    value: (data?.breakdowns ?? []).filter((x) => x.severity === lv).length,
+    color: lv === "CRITICAL" ? "#b42318" : lv === "HIGH" ? "#dc3c3d" : lv === "MEDIUM" ? "#d28e05" : "#8c8c8c"
+  }));
+  const summaryLines: ReactNode[] = data ? [
+    <>You have <b>{data.machineCount}</b> machine{data.machineCount === 1 ? "" : "s"}; <b>{data.activeMachines}</b> {data.activeMachines === 1 ? "is" : "are"} working ({utilPct}%).</>,
+    data.openBreakdowns > 0 ? <><b>{data.openBreakdowns}</b> breakdown{data.openBreakdowns === 1 ? " is" : "s are"} still waiting to be repaired.</> : <>No machine is waiting for repair.</>,
+    data.maintenanceAlerts > 0 ? <><b>{data.maintenanceAlerts}</b> planned maintenance job{data.maintenanceAlerts === 1 ? " is" : "s are"} overdue.</> : <>All planned maintenance is on time.</>,
+    <>Machines have stood still for <b>{fmt(data.downtimeHours)} hours</b> and upkeep has cost <b>GHS {fmt(data.maintenanceCost)}</b>.</>
+  ] : [];
 
   return (
     <>
@@ -310,16 +330,48 @@ export function MaintenanceDashboardPage() {
         </div>
       )}
 
-      {/* ── KPI cards ──────────────────────────────────────────────────────── */}
-      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <KpiCard label="Total machines"     value={fmt(data?.machineCount)}           Icon={Cpu}           color="blue"    />
-        <KpiCard label="Active machines"    value={fmt(data?.activeMachines)}         Icon={Activity}      color="emerald" sub={data ? `${utilPct}% fleet utilisation` : undefined} />
-        <KpiCard label="Maintenance alerts" value={fmt(data?.maintenanceAlerts)}      Icon={AlertTriangle} color="amber"   sub={overdueCount > 0 ? `${overdueCount} past due` : undefined} />
-        <KpiCard label="Open breakdowns"    value={fmt(data?.openBreakdowns)}         Icon={Wrench}        color="red"     />
-        <KpiCard label="Expiring documents" value={fmt(data?.expiringDocuments)}      Icon={FileText}      color="purple"  sub="Due or expiring within 30 days" />
-        <KpiCard label="Total downtime"     value={`${fmt(data?.downtimeHours)} hrs`} Icon={Clock}         color="purple"  />
-        <KpiCard label="Maintenance cost"   value={`GHS ${fmt(data?.maintenanceCost)}`} Icon={DollarSign}  color="brand"   />
+      <PlainWords lines={summaryLines} />
+
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <DKpi label="Machines" value={fmt(data?.machineCount)} sub={<><b className="text-ink/75">{data?.activeMachines ?? 0}</b> working · {utilPct}% of the fleet</>} icon={Cpu} tone="blue" href="/maintenance/machines" />
+        <DKpi label="Open breakdowns" value={fmt(data?.openBreakdowns)} sub={(data?.openBreakdowns ?? 0) > 0 ? "Not yet repaired" : "Nothing broken"} icon={Wrench} tone={(data?.openBreakdowns ?? 0) > 0 ? "red" : "green"} href="/maintenance/breakdowns" />
+        <DKpi label="Overdue maintenance" value={fmt(data?.maintenanceAlerts)} sub={overdueCount > 0 ? `${overdueCount} past the due date` : "Everything on time"} icon={AlertTriangle} tone={(data?.maintenanceAlerts ?? 0) > 0 ? "amber" : "green"} href="/maintenance/schedules" />
+        <DKpi label="Documents expiring" value={fmt(data?.expiringDocuments)} sub="Due within 30 days" icon={FileText} tone={(data?.expiringDocuments ?? 0) > 0 ? "violet" : "slate"} href="/maintenance/documents" />
       </section>
+
+      <section className="mb-6 grid gap-4 lg:grid-cols-3">
+        <DCard title="Is the fleet working?" subtitle="Machines currently active" icon={Activity}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={utilPct} color={utilColor} size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{utilPct}%</p><p className="mt-1 text-xs font-semibold text-ink/50">working</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm font-semibold" style={{ color: utilColor }}>{utilPct >= 80 ? "Most machines are running" : utilPct >= 50 ? "Several machines are idle or down" : "Many machines are not working"}</p>
+            <p className="mt-1 text-center text-xs text-ink/50">{data?.activeMachines ?? 0} of {data?.machineCount ?? 0} machines active</p>
+          </div>
+        </DCard>
+        <DCard title="Planned maintenance" subtitle="Where the next jobs stand" icon={Calendar}>
+          <div className="p-5">
+            <MeterList color="#2f6fd6" rows={[
+              { label: "Overdue", value: schedBuckets.overdue, color: "#dc3c3d" },
+              { label: "Due in 7 days", value: schedBuckets.soon, color: "#d28e05" },
+              { label: "Later", value: schedBuckets.later, color: "#2f9e44" }
+            ]} />
+            <p className="mt-3 text-xs text-ink/50">Counts the upcoming jobs shown on this page.</p>
+          </div>
+        </DCard>
+        <DCard title="Cost and lost time" subtitle="What breakdowns have cost so far" icon={DollarSign}>
+          <div className="space-y-4 p-5">
+            <div><p className="text-xs font-bold uppercase tracking-wide text-ink/45">Repair and upkeep cost</p><p className="mt-1 text-3xl font-extrabold tabular-nums text-ink">GHS {fmt(data?.maintenanceCost)}</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-wide text-ink/45">Time machines stood still</p><p className="mt-1 text-3xl font-extrabold tabular-nums text-ink">{fmt(data?.downtimeHours)} <span className="text-base font-bold text-ink/45">hours</span></p><p className="text-xs text-ink/50">about {(Math.round(((data?.downtimeHours ?? 0) / 24) * 10) / 10).toLocaleString("en-GH")} full days</p></div>
+          </div>
+        </DCard>
+      </section>
+
+      {sevRows.some((r) => r.value > 0) && (
+        <DCard className="mb-6" title="Open breakdowns by seriousness" subtitle="How many unresolved incidents are critical, high, medium or low" icon={Wrench}>
+          <div className="p-5"><MeterList color="#dc3c3d" rows={sevRows} /></div>
+        </DCard>
+      )}
 
       {/* ── Quick actions ───────────────────────────────────────────────────── */}
       <section className="mb-6">

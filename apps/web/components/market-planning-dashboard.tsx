@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -18,6 +18,7 @@ import {
   Zap
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
+import { Hero, Kpi, PlainWords } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -331,6 +332,12 @@ export function MarketPlanningDashboardPage() {
   const planTotal = (data?.planStats ?? []).reduce((s, r) => s + r.count, 0);
   const totalAlerts = (data?.alerts.openShortages.length ?? 0) + ((data?.alerts.procurementPendingCount ?? 0) > 0 ? 1 : 0);
   const achievePct = data?.targetAchievementPercentage ?? 0;
+  const summaryLines: ReactNode[] = data ? [
+    <>The target is <b>{fmt(data.targetKg)} kg</b> of feed; so far <b>{fmt(data.salesAchieved)} kg</b> has been sold (<b>{achievePct.toFixed(0)}%</b>).</>,
+    data.shortageMaterials > 0 ? <>We are short of <b>{fmt(data.shortageMaterials)} kg</b> of raw materials, so buying is needed.</> : <>Raw materials are enough for the plan.</>,
+    <><b>{data.productionPending}</b> production job{data.productionPending === 1 ? " is" : "s are"} waiting and <b>{data.productionCompleted}</b> {data.productionCompleted === 1 ? "is" : "are"} done.</>,
+    <><b>{fmt(data.finishedGoodsInventory)} kg</b> of finished feed is in store, ready to sell.</>
+  ] : [];
 
   // currentWeekTarget is just the most-recently-created target — with no
   // newer one made since, that can be weeks past its own periodEnd. Status
@@ -344,27 +351,7 @@ export function MarketPlanningDashboardPage() {
 
   return (
     <>
-      {/* Premium hero header */}
-      <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
-          <div className="max-w-xl">
-            <p className="app-kicker flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-              Operations · Market Planning
-            </p>
-            <h1 className="mt-2 font-display tabular-nums text-[28px] font-extrabold leading-tight tracking-tight text-ink">
-              Market-Led Production Planning
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
-              Plan feed production from approved demand targets — MRP, procurement, production, and fulfilment in one view
-            </p>
-          </div>
-          <button onClick={() => void load()} disabled={loading} className="app-button-secondary">
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
-            {loading ? "Loading…" : `Updated ${lastRefresh.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`}
-          </button>
-        </div>
-      </div>
+      <Hero kicker="Operations · Market Planning" title="Market-Led Production Planning" subtitle="From what the market wants, to raw materials, to production, to sales — in one view" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
@@ -391,20 +378,20 @@ export function MarketPlanningDashboardPage() {
         </div>
       )}
 
-      {/* KPI Row 1 */}
-      <section className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Target Volume" value={`${fmt(data?.targetKg ?? 0)} kg`} sub={`${fmt(data?.adjustedTarget ?? 0)} adjusted bags`} icon={Target} color="blue" href="/market-planning/targets" />
-        <KpiCard label="Required Raw Materials" value={`${fmt(data?.requiredRawMaterials ?? 0)} kg`} sub="Across all MRP checks" icon={Package} color={(data?.shortageMaterials ?? 0) > 0 ? "red" : "default"} href="/market-planning/mrp" />
-        <KpiCard label="Production Pending" value={String(data?.productionPending ?? 0)} sub={`${data?.productionCompleted ?? 0} completed`} icon={Factory} color={(data?.productionPending ?? 0) > 0 ? "amber" : "green"} href="/market-planning/production-plans" />
-        <KpiCard label="Attention Items" value={String(totalAlerts)} sub={totalAlerts > 0 ? "Requires action" : "All clear"} icon={AlertTriangle} color={totalAlerts > 0 ? "red" : "green"} />
+      <PlainWords lines={summaryLines} />
+
+      <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Target volume" value={fmt(data?.targetKg ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt(data?.adjustedTarget ?? 0)}</b> adjusted bags</>} icon={Target} tone="blue" href="/market-planning/targets" />
+        <Kpi label="Sales achieved" value={fmt(data?.salesAchieved ?? 0)} unit="kg" sub={<><b className="text-ink/75">{achievePct.toFixed(0)}%</b> of the target</>} icon={ShoppingCart} tone="green" href="/market-planning/reports/demand-vs-sales" />
+        <Kpi label="Feed ready to sell" value={fmt(data?.finishedGoodsInventory ?? 0)} unit="kg" sub={<><b className="text-ink/75">{fmt((data?.finishedGoodsInventory ?? 0) / 50, 0)} bags</b> in store</>} icon={TrendingUp} tone="teal" />
+        <Kpi label="Needs attention" value={String(totalAlerts)} sub={totalAlerts > 0 ? "Please look at the items above" : "All clear"} icon={AlertTriangle} tone={totalAlerts > 0 ? "red" : "green"} />
       </section>
 
-      {/* KPI Row 2 */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Finished Goods Stock" value={`${fmt(data?.finishedGoodsInventory ?? 0)} kg`} sub="Ready for dispatch" icon={TrendingUp} color="teal" />
-        <KpiCard label="Sales Achieved" value={`${fmt(data?.salesAchieved ?? 0)} kg`} sub="Market-linked orders" icon={ShoppingCart} color="green" href="/market-planning/reports/demand-vs-sales" />
-        <KpiCard label="Procurement Pending" value={String(data?.procurementPending ?? 0)} sub="Open recommendations" icon={Truck} color={(data?.procurementPending ?? 0) > 0 ? "amber" : "default"} href="/market-planning/recommendations" />
-        <KpiCard label="Shortage Materials" value={`${fmt(data?.shortageMaterials ?? 0)} kg`} sub="Total across MRP checks" icon={Package} color={(data?.shortageMaterials ?? 0) > 0 ? "red" : "green"} href="/market-planning/mrp" />
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Raw materials needed" value={fmt(data?.requiredRawMaterials ?? 0)} unit="kg" sub="Across all material checks" icon={Package} tone="violet" href="/market-planning/mrp" />
+        <Kpi label="Materials short" value={fmt(data?.shortageMaterials ?? 0)} unit="kg" sub={(data?.shortageMaterials ?? 0) > 0 ? "Must be bought" : "Nothing missing"} icon={Package} tone={(data?.shortageMaterials ?? 0) > 0 ? "red" : "green"} href="/market-planning/mrp" />
+        <Kpi label="Production waiting" value={String(data?.productionPending ?? 0)} sub={`${data?.productionCompleted ?? 0} already completed`} icon={Factory} tone={(data?.productionPending ?? 0) > 0 ? "amber" : "green"} href="/market-planning/production-plans" />
+        <Kpi label="Purchases waiting" value={String(data?.procurementPending ?? 0)} sub="Open buying recommendations" icon={Truck} tone={(data?.procurementPending ?? 0) > 0 ? "amber" : "slate"} href="/market-planning/recommendations" />
       </section>
 
       {/* Achievement + Coverage + Status Breakdowns */}
