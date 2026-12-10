@@ -374,7 +374,10 @@ function triggerDownload(blob: Blob, filename: string): void {
 
 function csvCell(value: unknown): string {
   if (value == null) return "";
-  const s = value instanceof Date ? value.toISOString() : String(value);
+  let s = value instanceof Date ? value.toISOString() : String(value);
+  // A spreadsheet runs a cell that starts like a formula, and some of this text
+  // is typed by shop visitors. Plain numbers and phone numbers are left alone.
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(s) && !/^[+-][\d\s().,-]*$/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

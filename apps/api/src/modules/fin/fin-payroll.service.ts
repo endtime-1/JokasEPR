@@ -157,10 +157,14 @@ export class FinPayrollService {
 
   // ─── approve, pay, send to GRA and SSNIT ─────────────────────────────────────
 
-  async approve(companyId: string, userId: string, runId: string, meta: RequestMeta) {
+  async approve(companyId: string, userId: string, runId: string, meta: RequestMeta, ownAllowed = false) {
     const run = await this.load(companyId, runId);
     this.mustBe(run.status, "DRAFT");
-    if (run.createdById === userId) throw new ForbiddenException("A pay run must be approved by someone else, not the person who prepared it.");
+    if (run.createdById === userId && !ownAllowed) throw new ForbiddenException("A pay run must be approved by someone else, not the person who prepared it.");
+    // Changing the figures and then approving them is approving your own work too.
+    if (!ownAllowed && (await this.prisma.finAuditLog.findFirst({ where: { companyId, entityType: "FinPayRun", entityId: runId, userId, action: "UPDATE" }, select: { id: true } }))) {
+      throw new ForbiddenException("You changed this pay run, so someone else has to approve it.");
+    }
     const t = this.totals(run.lines);
     if (run.lines.length === 0 || t.gross <= 0) throw new BadRequestException("There is nobody to pay in this run.");
     const byCode = (code: string) => this.prisma.finAccount.findFirst({ where: { companyId, code, isActive: true, isPostable: true }, select: { id: true } });

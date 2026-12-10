@@ -13,6 +13,7 @@ import { FinDebitNotesService } from "./fin-debit-notes.service";
 import { FinExpensesService } from "./fin-expenses.service";
 import { FinBillsService } from "./fin-bills.service";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 /** Finance v2 purchases: supplier bills and payments to suppliers. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -129,7 +130,7 @@ export class FinPurchasesController {
   @Post("expenses/:id/approve")
   @RequirePermissions(PERMISSIONS.FIN_PURCHASES_APPROVE)
   async approveExpense(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return { data: await this.expenses.approve(user.companyId, user.id, id, { ipAddress, userAgent }) };
+    return { data: await this.expenses.approve(user.companyId, user.id, id, { ipAddress, userAgent }, mayApproveOwnWork(user)) };
   }
 
   @Post("expenses/:id/reject")

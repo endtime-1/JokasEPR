@@ -134,7 +134,8 @@ export const PERMISSIONS = {
   ALERTS_MANAGE: "alerts.manage",
   QUICKBOOKS_READ: "quickbooks.read",
   QUICKBOOKS_MANAGE: "quickbooks.manage",
-  EXECUTIVE_READ: "executive.read"
+  EXECUTIVE_READ: "executive.read",
+  APPROVE_OWN_WORK: "approvals.own"
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -157,6 +158,7 @@ export const MODULE_PERMISSIONS: Record<string, PermissionKey[]> = {
   "Quality Control": [PERMISSIONS.QUALITY_READ, PERMISSIONS.QUALITY_MANAGE],
   "Vet and Health": [PERMISSIONS.HEALTH_READ, PERMISSIONS.HEALTH_MANAGE],
   Reports: [PERMISSIONS.REPORTS_EXPORT],
+  Approvals: [PERMISSIONS.APPROVE_OWN_WORK],
   Settings: [PERMISSIONS.SETTINGS_MANAGE],
   Audit: [PERMISSIONS.AUDIT_READ],
   "AI Assistant": [PERMISSIONS.AI_READ],

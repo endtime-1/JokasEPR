@@ -143,12 +143,12 @@ export class FinExpensesService {
   }
 
   /** Posts a waiting expense. The approver must be a different person from whoever entered it. */
-  async approve(companyId: string, userId: string, id: string, meta: RequestMeta) {
+  async approve(companyId: string, userId: string, id: string, meta: RequestMeta, ownAllowed = false) {
     return this.prisma.$transaction(async (tx) => {
       const status = await this.lockStatus(tx, companyId, id);
       if (status !== "PENDING") throw new ConflictException("This expense is not waiting for approval.");
       const e = await tx.finExpense.findFirstOrThrow({ where: { id, companyId } });
-      if (e.createdById === userId) throw new ForbiddenException("You entered this expense, so someone else has to approve it.");
+      if (e.createdById === userId && !ownAllowed) throw new ForbiddenException("You entered this expense, so someone else has to approve it.");
       await this.ledger.assertOpenPeriod(companyId, e.expenseDate, tx);
       if (e.taxRecoverable && decimalToPesewas(e.taxAmount) > 0) await this.assertTaxAccount(tx, companyId);
       await this.checkAccounts(tx, companyId, e.accountId, e.paidFromAccountId);

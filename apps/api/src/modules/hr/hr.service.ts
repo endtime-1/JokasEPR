@@ -63,6 +63,7 @@ import {
   UpdateApprovalChainDto,
   ComplianceReportQueryDto,
 } from "./dto/hr.dto";
+import { mayApproveOwnWork, refuseOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -935,7 +936,7 @@ export class HRService {
     if (!row) throw new NotFoundException("Payroll record not found");
     if (row.employee) this.assertEmployeeInScope(user, row.employee); // H-SEC: was missing — every other payroll/leave mutation checks this
     if (row.status !== "DRAFT") throw new BadRequestException("Only DRAFT records can be approved");
-    if (row.createdById === user.id) throw new ForbiddenException("You cannot approve a payroll record you created. A different manager must approve it.");
+    if (row.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve a payroll record you created. A different manager must approve it.");
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const u = await tx.payrollRecord.update({ where: { id }, data: { status: "APPROVED", updatedById: user.id } });
@@ -1262,6 +1263,10 @@ export class HRService {
     });
     if (!row) throw new NotFoundException("Leave request not found");
     if (row.employee) this.assertEmployeeInScope(user, row.employee); // H-SEC: was missing — the sibling listDisciplinary/listGrievances flows already scope-check, this one didn't
+    if (dto.decision === "APPROVED" && !mayApproveOwnWork(user)) {
+      const me = await this.findMyEmployee(user, { id: true });
+      refuseOwnWork(user, me?.id === row.employeeId, "your own leave");
+    }
 
     // H12: status-guarded updateMany instead of a separate check + update —
     // two concurrent approve/reject calls for the same request used to both
@@ -2485,6 +2490,10 @@ export class HRService {
     const employee = await this.prisma.employee.findFirst({ where: { id: dto.employeeId, companyId: user.companyId, deletedAt: null }, select: { id: true, fullName: true, code: true, basicSalary: true, branchId: true, farmId: true, warehouseId: true, productionSiteId: true } });
     if (!employee) throw new NotFoundException("Employee not found");
     this.assertEmployeeInScope(user, employee); // H14
+    if (!user.hasGlobalAccess && !user.permissions.includes("hr.manage")) {
+      const me = await this.findMyEmployee(user, { id: true });
+      if (me?.id !== employee.id) throw new ForbiddenException("You can only file a grievance in your own name.");
+    }
 
     const row = await this.prisma.grievanceRecord.create({
       data: {
@@ -2854,6 +2863,10 @@ export class HRService {
   async submitPeerReview(user: AuthenticatedUser, id: string, ctx: RequestContext) {
     const row = await this.prisma.performancePeerReview.findFirst({ where: { id, companyId: user.companyId } });
     if (!row) throw new NotFoundException("Peer review not found");
+    if (!user.hasGlobalAccess && !user.permissions.includes("hr.manage")) {
+      const me = await this.findMyEmployee(user, { id: true });
+      if (me?.id !== row.reviewerEmployeeId) throw new ForbiddenException("Only the assigned reviewer can submit this review.");
+    }
     const updated = await this.prisma.performancePeerReview.update({ where: { id }, data: { submittedAt: new Date() } });
     await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "PerformancePeerReview", entityId: id, action: "UPDATE", ...ctx });
     return { data: updated };

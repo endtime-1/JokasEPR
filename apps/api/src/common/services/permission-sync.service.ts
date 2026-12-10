@@ -39,6 +39,7 @@ const PERMISSIONS = [
   ["health.read", "Vet and Health", "View veterinary and flock health records"],
   ["health.manage", "Vet and Health", "Manage veterinary and flock health records"],
   ["reports.export", "Reports", "Export operational reports"],
+  ["approvals.own", "Approvals", "Approve work they entered or requested themselves"],
   ["audit.read", "Audit", "View audit logs"],
   ["settings.manage", "Settings", "Manage system settings"],
   ["ai.read", "AI Assistant", "Access AI business assistant"],
@@ -76,7 +77,8 @@ const FIN_READ_KEYS = FIN_KEYS.filter((k) => k.endsWith(".view") || k === "fin.r
 // this list to carry its own level per role instead of a hardcoded
 // "OFFICER" (harmless for the original three, would have been wrong for
 // every MANAGER-level role added since).
-const ENSURE_SYSTEM_ROLES: ReadonlyArray<readonly [string, string, "MANAGER" | "OFFICER"]> = [
+const ENSURE_SYSTEM_ROLES: ReadonlyArray<readonly [string, string, "MANAGER" | "OFFICER" | "WORKER"]> = [
+  ["Own Work Approver", "Lets a person approve work they entered or requested themselves. Add it to their own role.", "WORKER"],
   ["Poultry Supervisor", "Records farm feed-store receipts and pen-level poultry operations", "OFFICER"],
   ["POS Cashier", "Rings up walk-in sales on a till in the finance module, and nothing else", "OFFICER"],
   ["Attendance Scanner", "Scans employee ID cards to mark daily attendance, and nothing else", "OFFICER"],
@@ -98,7 +100,9 @@ const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
   "CEO/Owner": ALL_KEYS,
   "CEO": ALL_KEYS,
   "Owner": ALL_KEYS,
-  "General Manager": ALL_KEYS.filter((k) => k !== "settings.manage"),
+  "General Manager": ALL_KEYS.filter((k) => k !== "settings.manage" && k !== "approvals.own"),
+  // Added on top of a person's own role by an administrator. Grants nothing else.
+  "Own Work Approver": ["approvals.own"],
 
   // ── Manager-level roles ──────────────────────────────────────────────────────
   "Farm Manager": ["platform.read", "inventory.read", "inventory.manage", "poultry.read", "poultry.manage", "poultry.record", "poultry.supervise", "health.read", "health.manage", "maintenance.read", "maintenance.manage"],

@@ -28,6 +28,7 @@ import {
   UpdateMarketDto,
   UpdateMarketTargetDto
 } from "./dto/market-planning.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 type Tx = Prisma.TransactionClient;
@@ -591,7 +592,7 @@ export class MarketPlanningService {
     // Marketer onboarding (2026-09-14): matches the same rule already used
     // for Stock Adjustment/Payroll approval elsewhere — a manager can't
     // approve their own submission, a different manager has to.
-    if (target.createdById === user.id) {
+    if (target.createdById === user.id && !mayApproveOwnWork(user)) {
       throw new ForbiddenException("You cannot approve a market target you created yourself — a different manager must approve it.");
     }
     const site = await this.requireProductionSite(user, dto.productionSiteId);
@@ -724,7 +725,7 @@ export class MarketPlanningService {
   // self-approval is.
   async rejectTarget(user: AuthenticatedUser, id: string, dto: RejectMarketTargetDto, context: RequestContext) {
     const target = await this.requireTarget(user, id);
-    if (target.createdById === user.id) {
+    if (target.createdById === user.id && !mayApproveOwnWork(user)) {
       throw new ForbiddenException("You cannot reject a market target you created yourself — a different manager must review it.");
     }
     const updated = await this.prisma.marketTarget.updateMany({

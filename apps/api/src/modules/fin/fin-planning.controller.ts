@@ -6,6 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { BudgetQueryDto, OrderDto, OrderToBillDto, SetBudgetDto } from "./dto/fin-planning.dto";
 import { FinPlanningService } from "./fin-planning.service";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller("fin")
@@ -34,7 +35,7 @@ export class FinPlanningController {
 
   @Post("purchase-orders/:id/approve") @RequirePermissions(P.FIN_PURCHASES_APPROVE)
   async approve(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Ip() ip: string, @Headers("user-agent") ua?: string) {
-    return { data: await this.planning.approve(u.companyId, u.id, id, { ipAddress: ip, userAgent: ua }) };
+    return { data: await this.planning.approve(u.companyId, u.id, id, { ipAddress: ip, userAgent: ua }, mayApproveOwnWork(u)) };
   }
 
   @Post("purchase-orders/:id/cancel") @RequirePermissions(P.FIN_PURCHASES_CREATE)

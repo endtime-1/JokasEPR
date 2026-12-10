@@ -35,7 +35,7 @@ const LEAST_PRIVILEGED_RANK = Object.keys(ROLE_LEVEL_RANK).length;
 
 // Role level alone does not protect these: Accountant sits at the same level as
 // HR, and Auditor below it, yet both reach finance figures HR must not.
-const SENSITIVE_PERMISSION = /^(fin|finance|audit|settings|identity)\./;
+const SENSITIVE_PERMISSION = /^(fin|finance|audit|settings|identity|approvals)\./;
 
 function holdsSensitiveBeyond(actor: AuthenticatedUser, roles: Array<{ permissions?: Array<{ key: string }> }>): boolean {
   const mine = new Set(actor.permissions);
@@ -612,7 +612,7 @@ export class IdentityService {
       throw new ForbiddenException("You cannot assign a role more privileged than your own.");
     }
     if (holdsSensitiveBeyond(actor, roles)) {
-      throw new ForbiddenException("This role gives access to finance, audit, settings or user accounts that you do not have. Ask an administrator to assign it.");
+      throw new ForbiddenException("This role gives access to finance, audit, settings, user accounts or own-work approval that you do not have. Ask an administrator to assign it.");
     }
   }
 

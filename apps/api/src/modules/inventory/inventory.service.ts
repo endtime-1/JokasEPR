@@ -32,6 +32,7 @@ import {
   UpdateInventoryItemDto,
   UpdateWarehouseLocationDto
 } from "./dto/inventory.dto";
+import { mayApproveOwnWork, refuseOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = {
   ipAddress?: string;
@@ -306,7 +307,7 @@ export class InventoryService {
     if (!transfer) throw new NotFoundException("Stock transfer was not found.");
     this.assertWarehouseAccess(user, transfer.fromWarehouseId);
     if (transfer.status !== "PENDING_APPROVAL") throw new BadRequestException(`This transfer is ${transfer.status.toLowerCase().replace(/_/g, " ")} — only pending transfers can be approved.`);
-    if (transfer.requestedById === user.id && !user.hasGlobalAccess) throw new ForbiddenException("A transfer must be approved by someone other than the person who requested it.");
+    if (transfer.requestedById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("A transfer must be approved by someone other than the person who requested it.");
     const sourceItem = await this.requireItem(user.companyId, transfer.fromWarehouseId, transfer.productId);
 
     const data = await withDbRetry(() => this.prisma.$transaction(async (tx) => {
@@ -567,7 +568,7 @@ export class InventoryService {
       const existing = await this.findStockAdjustmentByIdempotencyKey(user.companyId, dto.idempotencyKey);
       if (existing) return { data: existing };
     }
-    const status = dto.approveNow && user.hasGlobalAccess ? "APPROVED" : "PENDING_APPROVAL";
+    const status = dto.approveNow && (user.hasGlobalAccess || (mayApproveOwnWork(user) && user.permissions.includes("inventory.manage"))) ? "APPROVED" : "PENDING_APPROVAL";
     let adjustment;
     try {
       adjustment = await this.prisma.$transaction(async (tx) => {
@@ -600,6 +601,7 @@ export class InventoryService {
     if (!adjustment) throw new NotFoundException("Stock adjustment was not found.");
     this.assertWarehouseAccess(user, adjustment.warehouseId);
     if (!user.permissions.includes("inventory.manage")) throw new ForbiddenException("You cannot approve stock adjustments.");
+    refuseOwnWork(user, adjustment.requestedById === user.id && dto.status === "APPROVED", "a stock adjustment you requested");
     // Fast-fail UX check only — the real guard is the status-guarded
     // updateMany inside the transaction below.
     if (adjustment.status !== "PENDING_APPROVAL") throw new BadRequestException(`Adjustment is already ${adjustment.status.toLowerCase().replace(/_/g, " ")}. Only pending adjustments can be processed.`);

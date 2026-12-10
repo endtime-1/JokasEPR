@@ -113,9 +113,9 @@ export class FinPlanningService {
     await this.audit.write({ companyId, userId, area: "purchases", action, entityType: "FinPurchaseOrder", entityId: id, summary: `${action} purchase order ${o.number}`, ...meta });
   }
 
-  async approve(companyId: string, userId: string, id: string, meta: RequestMeta) {
+  async approve(companyId: string, userId: string, id: string, meta: RequestMeta, ownAllowed = false) {
     const o = await this.order(companyId, id);
-    if (o.createdById === userId) throw new ForbiddenException("A purchase order must be approved by someone else, not the person who raised it.");
+    if (o.createdById === userId && !ownAllowed) throw new ForbiddenException("A purchase order must be approved by someone else, not the person who raised it.");
     await this.move(companyId, userId, id, ["DRAFT"], { status: "APPROVED", approvedById: userId }, "APPROVE", meta);
     return { status: "APPROVED" };
   }

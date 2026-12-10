@@ -6,6 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { PayLineDto, PayRatesDto, PayRemitDto, PayRunDto, PayRunPayDto, PayVoidDto } from "./dto/fin-payroll.dto";
 import { FinPayrollService } from "./fin-payroll.service";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 /** Monthly payroll in the finance books: rates, pay runs, approval, payment, and what is sent to GRA and SSNIT. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -55,7 +56,7 @@ export class FinPayrollController {
 
   @Post("runs/:id/approve") @RequirePermissions(P.FIN_PAYROLL_APPROVE)
   async approve(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Ip() ip: string, @Headers("user-agent") ua?: string) {
-    return { data: await this.payroll.approve(u.companyId, u.id, id, { ipAddress: ip, userAgent: ua }) };
+    return { data: await this.payroll.approve(u.companyId, u.id, id, { ipAddress: ip, userAgent: ua }, mayApproveOwnWork(u)) };
   }
 
   @Post("runs/:id/pay") @RequirePermissions(P.FIN_PAYROLL_POST)

@@ -34,6 +34,7 @@ import {
   UpdateFeedQualityCheckStatusDto,
   UpdateIngredientDto
 } from "./dto/feed-production.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = {
   ipAddress?: string;
@@ -701,7 +702,7 @@ export class FeedProductionService {
     // stock runs and must be able to approve and start them without waiting
     // for a demand signal from Sales or Market Planning.
     const millOriginated = !order.salesOrderId && !order.marketTargetId && !order.productionPlanId && !order.productionPlanItemId;
-    if (order.createdById === user.id && !millOriginated && (await this.requiresSeparateApprover(user.companyId))) {
+    if (order.createdById === user.id && !mayApproveOwnWork(user) && !millOriginated && (await this.requiresSeparateApprover(user.companyId))) {
       throw new ForbiddenException(
         "You cannot approve a production order you created — a different manager must approve it. " +
           "If you run production single-handed, an admin can turn off \"require a separate production approver\" under Settings → User Access."
@@ -1347,7 +1348,7 @@ export class FeedProductionService {
     }
     this.assertProductionSiteAccess(user, check.productionSiteId);
     // M2: the same person who performed the check cannot approve their own work
-    if (check.checkedById === user.id) {
+    if (check.checkedById === user.id && !mayApproveOwnWork(user)) {
       throw new ForbiddenException("You cannot approve a quality check you performed. A different user must review and sign off.");
     }
     // H-BACK-2: the quality-check status update and its corresponding

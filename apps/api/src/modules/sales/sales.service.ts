@@ -30,6 +30,7 @@ import {
   UpdateCustomerGroupDto,
   UpdatePriceListDto
 } from "./dto/sales.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = {
   ipAddress?: string;
@@ -1826,7 +1827,7 @@ export class SalesService {
     // Fast-fail UX check only — the actual race-safe guard is the
     // status-guarded updateMany in approveReturn/rejectReturn below.
     if (salesReturn.status !== "REQUESTED") throw new BadRequestException("Only pending returns can be approved or rejected.");
-    if (salesReturn.createdById === user.id) throw new ForbiddenException("You cannot approve or reject your own return request.");
+    if (salesReturn.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve or reject your own return request.");
     this.assertWarehouseAccess(user, salesReturn.warehouseId);
     return salesReturn;
   }
