@@ -2149,6 +2149,32 @@ export class FeedProductionService {
       "A batch draws only from the raw material warehouse selected on the form — pick the warehouse that holds the stock, or transfer it there first.";
   }
 
+  // Takes dispatched feed off the stock lots, which stock value and later
+  // sales releases read: the batch's own lot first, then the oldest. If the
+  // lots hold less than the quantity (already out of step with on-hand), takes
+  // what is there rather than block a dispatch the on-hand figure allows.
+  private async drawFeedLotsTx(tx: Prisma.TransactionClient, companyId: string, inventoryItemId: string, batchNumber: string, quantityKg: number) {
+    const lots = await tx.stockBatch.findMany({
+      where: { companyId, inventoryItemId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
+      orderBy: { createdAt: "asc" }
+    });
+    const ordered = [...lots.filter((l) => l.batchNumber === batchNumber), ...lots.filter((l) => l.batchNumber !== batchNumber)];
+    let remaining = quantityKg;
+    for (const lot of ordered) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, Number(lot.quantityRemaining));
+      const updated = await tx.stockBatch.updateMany({
+        where: { id: lot.id, quantityRemaining: { gte: take } },
+        data: { quantityRemaining: { decrement: take } }
+      });
+      if (updated.count === 0) {
+        throw new BadRequestException("Stock lot was modified concurrently — please retry.");
+      }
+      await tx.stockBatch.updateMany({ where: { id: lot.id, quantityRemaining: 0 }, data: { status: "CONSUMED" } });
+      remaining -= take;
+    }
+  }
+
   private async moveFinishedFeed(
     user: AuthenticatedUser,
     input: {
@@ -2196,6 +2222,10 @@ export class FeedProductionService {
       if (!inventory || Number(inventory.quantityOnHand) < input.quantityKg) {
         throw new BadRequestException("Warehouse inventory is not sufficient for this movement.");
       }
+
+      // Lots before the inventory row, the same lock order as every other
+      // consumer of stock.
+      await this.drawFeedLotsTx(tx, user.companyId, inventory.id, input.batch.batchNumber, input.quantityKg);
 
       const invUpdate = await tx.inventoryItem.updateMany({
         where: { id: inventory.id, quantityOnHand: { gte: input.quantityKg } },

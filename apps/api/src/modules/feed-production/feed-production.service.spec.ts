@@ -529,6 +529,13 @@ describe("FeedProductionService.recordExternalSale — books a cash sale in Sale
     mockTx.inventoryItem.updateMany.mockResolvedValue({ count: 1 });
     mockTx.feedExternalSale.create.mockImplementation(({ data }: any) => Promise.resolve({ id: "fes-1", ...data }));
     mockTx.stockMovement.create.mockResolvedValue({});
+    // The older lot comes first from the database; the dispatched batch's own
+    // lot must still be drawn first, and the rest taken from the older one.
+    mockTx.stockBatch.findMany.mockResolvedValue([
+      { id: "lot-old", batchNumber: "FB-2026-0000", quantityRemaining: 700 },
+      { id: "lot-own", batchNumber: "FB-2026-0001", quantityRemaining: 300 }
+    ]);
+    mockTx.stockBatch.updateMany.mockResolvedValue({ count: 1 });
 
     const service = makeService();
     const result = await service.recordExternalSale(
@@ -546,6 +553,10 @@ describe("FeedProductionService.recordExternalSale — books a cash sale in Sale
       expect.objectContaining({ data: expect.objectContaining({ salesOrderId: "so-1", invoiceId: "inv-1" }) })
     );
     expect((result.data as { salesOrderId?: string }).salesOrderId).toBe("so-1");
+    const drawn = mockTx.stockBatch.updateMany.mock.calls
+      .filter(([arg]: any[]) => arg.data.quantityRemaining)
+      .map(([arg]: any[]) => [arg.where.id, arg.data.quantityRemaining.decrement]);
+    expect(drawn).toEqual([["lot-own", 300], ["lot-old", 200]]);
   });
 });
 
