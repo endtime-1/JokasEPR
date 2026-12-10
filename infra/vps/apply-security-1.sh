@@ -3,7 +3,7 @@
 set -u
 cd /opt/jokas/app || exit 1
 git fetch -q origin security-1 || { echo "fetch failed"; exit 1; }
-git diff 92940d4 f6dae1f -- apps packages > /tmp/security-1.patch
+git diff 92940d4 b747c7b -- apps packages > /tmp/security-1.patch
 git apply --numstat /tmp/security-1.patch | cut -f3 > /tmp/security-1-files.txt
 echo "files in patch: $(wc -l < /tmp/security-1-files.txt)"
 if ! git apply --check --whitespace=nowarn /tmp/security-1.patch; then echo "PATCH DOES NOT FIT - nothing changed"; exit 1; fi
