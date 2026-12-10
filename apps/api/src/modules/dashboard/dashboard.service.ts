@@ -31,7 +31,7 @@ type SectionCard = {
   tone: Card["tone"];
   href: string;
 };
-type DashboardSection = {
+type DashboardSection = {
   flock?: { deaths: number; other: number };
   key: string;
   label: string;
