@@ -16,6 +16,11 @@ export class FinLiveController {
     return { data: await this.live.overview(u.companyId) };
   }
 
+  @Get("stock") @RequirePermissions(P.FIN_ITEMS_VIEW)
+  async stock(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.live.stock(u.companyId) };
+  }
+
   @Post("import-items") @RequirePermissions(P.FIN_ACCOUNTING_POST)
   async importItems(@CurrentUser() u: AuthenticatedUser, @Ip() ip: string, @Headers("user-agent") ua?: string) {
     return { data: await this.live.importItems(u.companyId, u.id, { ipAddress: ip, userAgent: ua }) };

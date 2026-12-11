@@ -1,4 +1,4 @@
-import { Type } from "class-transformer";
+import { Type, Transform } from "class-transformer";
 import { IsBoolean, IsDateString, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
 
 const bool = (v: unknown) => v === true || v === "true";
@@ -64,7 +64,8 @@ export class AdjustStockDto {
 export class ItemListQueryDto {
   @IsOptional() @IsString() @MaxLength(100) search?: string;
   @IsOptional() @IsString() @MaxLength(80) category?: string;
-  @IsOptional() @Type(() => Boolean) @IsBoolean() lowStock?: boolean;
+  // Boolean("false") is true, so the words from the address are compared instead.
+  @IsOptional() @Transform(({ value }) => value === true || value === "true") @IsBoolean() lowStock?: boolean;
   @IsOptional() @IsString() activeOnly?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) take?: number;

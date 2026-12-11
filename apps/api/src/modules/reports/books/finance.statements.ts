@@ -3,6 +3,7 @@
 import type { PrismaService } from "../../prisma/prisma.service";
 import { FinFinancialReportsService, ageBucket, AGE_BUCKETS, AgeBucket } from "../../fin/fin-financial-reports.service";
 import { FinReportsService } from "../../fin/fin-reports.service";
+import { mainStock } from "../../fin/fin-main-stock";
 import { Cell, Finding, Period, Sheet, Table, col, num, round } from "./book.types";
 
 const money = (label: string, total = false) => col(label, "money", total);
@@ -78,8 +79,9 @@ async function setupCheck(prisma: PrismaService, companyId: string): Promise<{ s
 
 export async function financeStatements(prisma: PrismaService, companyId: string, period: Period) {
   const statements = new FinFinancialReportsService(prisma);
-  const [setup, profit, balance, cash, trial, invoices, bills] = await Promise.all([
+  const [setup, stock, profit, balance, cash, trial, invoices, bills] = await Promise.all([
     setupCheck(prisma, companyId),
+    mainStock(prisma, companyId),
     statements.profitAndLoss(companyId, period),
     statements.balanceSheet(companyId, { asOf: period.to }),
     statements.cashFlow(companyId, period),
@@ -119,8 +121,14 @@ export async function financeStatements(prisma: PrismaService, companyId: string
     rows: trial.rows.map((r) => [r.code, r.name, num(r.openingDebit), num(r.openingCredit), num(r.debit), num(r.credit), num(r.closingDebit), num(r.closingCredit)]),
   }]);
 
+  const stockSheet = sheet("stock-held", "Stock held", "Stock in the stores now", [{
+    note: `Read from the main system, as things stand today.${stock.withoutCost ? ` ${stock.withoutCost} line(s) have no cost recorded, so they add nothing to the value.` : ""}`,
+    columns: [col("Item"), col("Type"), col("Store"), col("Quantity"), money("Cost each"), money("Value", true)],
+    rows: stock.rows.map((r) => [r.name, r.group, r.store, r.shown, r.unitCost, r.value]),
+  }]);
+
   return {
     findings: setup.findings,
-    sheets: [setup.sheet, pl, sheetOfBalance, cashSheet, trialSheet, sheet("owed-to-us", "Who owes us", "What customers owe", [ageTable("Customer", invoices)]), sheet("we-owe", "Whom we owe", "What we owe suppliers", [ageTable("Supplier", bills)])],
+    sheets: [setup.sheet, pl, sheetOfBalance, cashSheet, trialSheet, sheet("owed-to-us", "Who owes us", "What customers owe", [ageTable("Customer", invoices)]), sheet("we-owe", "Whom we owe", "What we owe suppliers", [ageTable("Supplier", bills)]), stockSheet],
   };
 }

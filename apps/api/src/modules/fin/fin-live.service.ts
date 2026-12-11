@@ -5,6 +5,7 @@ import { bookScope } from "./fin-book-scope";
 import { FinContactsService } from "./fin-contacts.service";
 import { FinItemsService } from "./fin-items.service";
 import { dayString } from "./fin-ledger.service";
+import { mainStock } from "./fin-main-stock";
 
 const money = (n: number) => Math.round(n * 100) / 100;
 
@@ -27,6 +28,11 @@ export class FinLiveService {
     const bookOf = new Map(links.map((l) => [l.branchId, l.bookId]));
     const belongs = (branchId: string | null | undefined) => (bookOf.get(branchId ?? "") ?? scope.companyId) === bookId;
     return { owner: scope.companyId, belongs };
+  }
+
+  /** What this company's stores hold now. */
+  stock(bookId: string) {
+    return mainStock(this.prisma, bookId);
   }
 
   async overview(bookId: string) {

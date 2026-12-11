@@ -31,6 +31,13 @@ export function FinItemsPage() {
   const [adjusting, setAdjusting] = useState<FinItem | null>(null);
   const [importing, setImporting] = useState(false);
   const totals = (list.meta.totals ?? {}) as { items?: number; stockValue?: string };
+  const [held, setHeld] = useState<MainStock | null>(null);
+  const [heldError, setHeldError] = useState("");
+  useEffect(() => {
+    finGet<MainStock>("/live/stock").then((r) => setHeld(r.data)).catch((e) => setHeldError(errMsg(e, "Could not load the stock.")));
+  }, []);
+  /** An item brought in from the main system shows what the stores hold of it. */
+  const heldOf = (ref: string | null) => (ref?.startsWith("PROD:") ? held?.totals[ref.slice(5)] : undefined);
   useEffect(() => { const t = setTimeout(() => { list.setPage(() => 1); setSearch(typed); }, 250); return () => clearTimeout(t); }, [typed]);
 
   async function exportCsv() {
@@ -43,7 +50,9 @@ export function FinItemsPage() {
   return (
     <FinGuard permission="fin.items.view">
       <div className="space-y-4">
-        <ErrorNote message={list.error} />
+        <ErrorNote message={list.error || heldError} />
+        <HeldStock stock={held} loading={!held && !heldError} />
+        <h2 className="pt-2 text-sm font-extrabold text-ink">Item list for invoices and bills</h2>
         <div className="flex flex-wrap items-center gap-3">
           <input className="app-control w-full sm:w-72" placeholder="Search name, SKU or barcode" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Search items" />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={low} onChange={(e) => { list.setPage(() => 1); setLow(e.target.checked); }} /> Low stock only</label>
@@ -64,7 +73,7 @@ export function FinItemsPage() {
                   <td className="px-4 py-2.5 font-mono text-xs font-semibold">{i.sku}</td>
                   <td className="px-4 py-2.5">{i.name}{i.barcode && <span className="block text-xs text-ink/45">{i.barcode}</span>}{!i.isActive && <Badge variant="neutral" className="ml-2">Off</Badge>}{i.kind === "SERVICE" && <Badge variant="info" className="ml-2">Service</Badge>}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{cedi(i.sellPrice)}<span className="block text-[10px] text-ink/40">{i.priceIncludesTax ? "incl. tax" : "+ tax"}</span></td>
-                  <td className={`px-4 py-2.5 text-right tabular-nums ${i.lowStock ? "font-semibold text-red-600" : ""}`}>{i.trackStock ? `${qty(i.qtyOnHand)} ${i.unit}` : "—"}{i.lowStock && <span className="block text-[10px]">low</span>}</td>
+                  <td className={`px-4 py-2.5 text-right tabular-nums ${i.lowStock ? "font-semibold text-red-600" : ""}`}>{i.trackStock ? `${qty(i.qtyOnHand)} ${i.unit}` : heldOf(i.externalRef) ?? "—"}{i.lowStock && <span className="block text-[10px]">low</span>}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{i.trackStock ? cedi(i.avgCost) : ""}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{i.trackStock ? cedi(i.stockValue) : ""}</td>
                   <td className="px-2 text-right text-xs font-semibold">
@@ -84,6 +93,61 @@ export function FinItemsPage() {
         <ImportModal open={importing} onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.refresh(); }} />
       </div>
     </FinGuard>
+  );
+}
+
+type MainStock = {
+  rows: { productId: string; sku: string; name: string; group: string; store: string; shown: string; quantity: number; unitCost: number | null; value: number | null }[];
+  totals: Record<string, string>;
+  totalValue: number;
+  withoutCost: number;
+};
+
+/** What is in the stores now, as the main system records it. Nothing here is typed in finance. */
+function HeldStock({ stock, loading }: { stock: MainStock | null; loading: boolean }) {
+  const [search, setSearch] = useState("");
+  const wanted = search.trim().toLowerCase();
+  const rows = (stock?.rows ?? []).filter((r) => !wanted || `${r.name} ${r.sku} ${r.store} ${r.group}`.toLowerCase().includes(wanted));
+  const value = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
+  function exportCsv() {
+    const cell = (v: unknown) => {
+      const text = String(v ?? "");
+      // A leading =, +, - or @ would run as a formula when opened in Excel.
+      return `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+    };
+    const lines = [["Item", "SKU", "Type", "Store", "Quantity", "Cost each", "Value"], ...rows.map((r) => [r.name, r.sku, r.group, r.store, r.quantity, r.unitCost, r.value])];
+    downloadText(`stock-held-${today()}.csv`, lines.map((l) => l.map(cell).join(",")).join("\r\n"));
+  }
+  return (
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-sm font-extrabold text-ink">Stock in the stores now</h2>
+        <input className="app-control w-full sm:w-72" placeholder="Search item or store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search stock" />
+        <span className="text-sm text-ink/55">{rows.length} lines · worth <b className="tabular-nums text-ink">{cedi(String(value.toFixed(2)))}</b></span>
+        <div className="flex-1" />
+        <button className="app-button-secondary" onClick={exportCsv} disabled={!rows.length}><Download className="h-4 w-4" aria-hidden /> Export</button>
+      </div>
+      <div className="app-card max-h-[28rem] overflow-auto">
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="sticky top-0 border-b border-line bg-white text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Store</th><th className="px-4 py-3 text-right">In stock</th><th className="px-4 py-3 text-right">Cost each</th><th className="px-4 py-3 text-right">Value</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((r) => (
+              <tr key={`${r.productId} ${r.store}`}>
+                <td className="px-4 py-2.5">{r.name}<span className="block font-mono text-xs text-ink/45">{r.sku}</span></td>
+                <td className="px-4 py-2.5 capitalize">{r.group}</td>
+                <td className="px-4 py-2.5">{r.store}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{r.shown}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{r.unitCost === null ? "—" : cedi(String(r.unitCost))}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{r.value === null ? "—" : cedi(String(r.value))}</td>
+              </tr>
+            ))}
+            {loading && <tr><td colSpan={6} className="px-4 py-10 text-center"><Spinner /></td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={6} className="px-4 py-10 text-center text-ink/50">{wanted ? "Nothing matches that search." : "The stores of this company hold no stock."}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {Boolean(stock?.withoutCost) && <p className="text-xs text-ink/55">{stock!.withoutCost} line(s) have no cost recorded in the main system, so they add nothing to the value.</p>}
+    </section>
   );
 }
 
