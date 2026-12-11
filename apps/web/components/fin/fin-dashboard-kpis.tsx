@@ -41,7 +41,7 @@ export function FinDashboardKpis() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="Cash and bank" value={amount(d.cash.total)} note={`${d.cash.accounts.length} account${d.cash.accounts.length === 1 ? "" : "s"}`} href="/fin/banking" />
         <Tile label="Customers owe you" value={amount(d.receivables.total)} note={d.receivables.overdue > 0 ? `${amount(d.receivables.overdue)} is overdue` : "Nothing overdue"} href="/fin/reports/aged-receivables" />
-        <Tile label="You owe suppliers" value={amount(d.payables.total)} note={d.payables.overdue > 0 ? `${amount(d.payables.overdue)} is overdue` : "Nothing overdue"} href="/fin/purchases/bills" />
+        <Tile label="You owe suppliers" value={amount(d.payables.total)} note={d.payables.overdue > 0 ? `${amount(d.payables.overdue)} is overdue` : "Nothing overdue"} href="/fin/purchases" />
         <Tile label="Profit this year" value={amount(d.thisYear.profit)} note={`This month ${amount(d.thisMonth.profit)}`} href="/fin/reports/profit-loss" />
       </div>
       <div className="app-card p-4">

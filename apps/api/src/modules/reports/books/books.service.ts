@@ -7,6 +7,7 @@ import { BatchInfo, BatchRecords, buildBatchPage, buildBatchSheets } from "./bat
 import { Book, Cell, Period, Sheet, Table, View, col, dayKey, num, previousPeriod, viewOf } from "./book.types";
 import { writeBook } from "./book.workbook";
 import { buildFeedSheets } from "./feed.book";
+import { financeStatements } from "./finance.statements";
 import { REPORT_MODULES, ReportModule } from "./modules";
 import { buildPoultrySheets } from "./poultry.book";
 import { Access, Names, Register, Row, delegateName, factsTable, has, idsNeeded, labelFields, modelOf, registerTable } from "./register";
@@ -227,6 +228,12 @@ export class BooksService {
       }
       main[0].tables.push(contents);
       if (!subject && mod.key === "poultry") main.push(...(await this.batchPages(user, data, period, today, access.money)));
+      // The statements, for those who may see the finance portal's own reports.
+      if (mod.key === "finance" && this.may(user, PERMISSIONS.FIN_REPORTS_VIEW)) {
+        const statements = await financeStatements(this.prisma, companyId, period);
+        main[0].findings = [...statements.findings, ...(main[0].findings ?? [])];
+        main.push(...statements.sheets);
+      }
       sheets = [...main, ...registers];
     }
 

@@ -109,7 +109,7 @@ const REPORTS = [
   { href: "/fin/reports/balance-sheet", title: "Balance sheet", text: "What the company owns, owes and is worth on a date." },
   { href: "/fin/reports/cash-flow", title: "Cash flow", text: "Where cash came from and where it went." },
   { href: "/fin/reports/aged-receivables", title: "Aged receivables", text: "Who owes you, and how late it is." },
-  { href: "/fin/purchases/bills", title: "Aged payables", text: "Whom you owe, and how late it is (on the Bills page)." },
+  { href: "/fin/purchases/payables", title: "Aged payables", text: "Whom you owe, and how late it is." },
   { href: "/fin/reports/budgets", title: "Budgets", text: "What you planned against what actually happened." },
   { href: "/fin/reports/combined", title: "Combined report", text: "All your companies side by side and added up." },
   { href: "/fin/reports/product-profit", title: "Product profitability", text: "What each product sold for against what it cost to make." },

@@ -437,7 +437,7 @@ function OnlinePaymentsSection({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    finGet<Provider>("/settings/online-payments").then((r) => setP(r.data)).catch((e) => setError(errMsg(e)));
+    finGet<Provider>("/online-payments").then((r) => setP(r.data)).catch((e) => setError(errMsg(e)));
   }, []);
 
   async function run(fn: () => Promise<Envelope<Provider>>) {
@@ -479,15 +479,15 @@ function OnlinePaymentsSection({ canEdit }: { canEdit: boolean }) {
                 <span className="mb-1 block text-xs font-semibold text-ink/70">{p.connected ? "Replace the secret key" : "Paystack secret key"}</span>
                 <input className="app-control w-80" type="password" autoComplete="off" placeholder="sk_live_..." value={key} onChange={(e) => setKey(e.target.value)} />
               </label>
-              <button type="button" className="app-button-primary" disabled={busy || !key.trim()} onClick={() => run(() => finSend<Provider>("PUT", "/settings/online-payments", { secretKey: key }))}>
+              <button type="button" className="app-button-primary" disabled={busy || !key.trim()} onClick={() => run(() => finSend<Provider>("PUT", "/online-payments", { secretKey: key }))}>
                 {p.connected ? "Replace key" : "Connect"}
               </button>
               {p.connected && (
                 <>
-                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("PUT", "/settings/online-payments", { enabled: !p.enabled }))}>
+                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("PUT", "/online-payments", { enabled: !p.enabled }))}>
                     {p.enabled ? "Switch off" : "Switch on"}
                   </button>
-                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("DELETE", "/settings/online-payments"))}>
+                  <button type="button" className="app-button-secondary" disabled={busy} onClick={() => run(() => finSend<Provider>("DELETE", "/online-payments"))}>
                     Disconnect
                   </button>
                 </>
