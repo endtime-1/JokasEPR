@@ -54,6 +54,7 @@ function amount(item: Item, data: PeriodData) {
 
 export function OwnerSoyaCards({ section, filters }: { section: DashboardSection; filters: SectionFilters }) {
   const [item, setItem] = useState<Item>("cake");
+  const [pctItem, setPctItem] = useState<Item>("cake");
   const byKey = new Map(section.cards.map((c) => [c.key, c]));
   const beans = byKey.get("beanStock");
   const cake = byKey.get("cake");
@@ -64,11 +65,26 @@ export function OwnerSoyaCards({ section, filters }: { section: DashboardSection
   const period: PeriodData = { beans: owner.beansPeriod, cake: owner.cakePeriod, oil: owner.oilPeriod, cakePct: owner.cakePctPeriod, oilPct: owner.oilPctPeriod };
   const today = { sub: "today", note: undefined as string | undefined };
 
-  const picker = (
-    <select aria-label="Item" value={item} onChange={(e) => setItem(e.target.value as Item)} className="mt-2 w-full rounded-lg border border-line bg-white px-2 py-1 text-xs font-bold text-ink">
-      {ITEMS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+  const picker = (value: Item, onPick: (next: Item) => void, label: string) => (
+    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value as Item)} className="mt-2 w-full rounded-lg border border-line bg-white px-2 py-1 text-xs font-bold text-ink">
+      {ITEMS.map(([option, name]) => <option key={option} value={option}>{name}</option>)}
     </select>
   );
+
+  // Cake and oil are measured against the beans processed in the selected dates.
+  // Soya beans are measured against all beans received to date.
+  const percentage = (d: PeriodData) => {
+    if (pctItem === "beans") {
+      const received = Number(beans.value);
+      if (!(received > 0)) return { main: "—", lines: ["No beans received"] };
+      const processed = toBags(d.beans ?? 0);
+      return { main: `${Math.round(((d.beans ?? 0) / received) * 1000) / 10}%`, unit: "soya beans", lines: [`${processed.main} ${processed.mainUnit} processed, out of all beans received to date`] };
+    }
+    const pct = pctItem === "cake" ? d.cakePct : d.oilPct;
+    if (pct === null || pct === undefined) return { main: "—", lines: ["No beans processed"] };
+    const made = amount(pctItem, d);
+    return { main: `${pct}%`, unit: pctItem, lines: [`${made.main} ${made.unit} of ${pctItem}`, pctItem === "oil" ? "litres per kg of beans processed" : "of beans processed"] };
+  };
 
   return (
     <div className="space-y-3 p-4">
@@ -76,7 +92,7 @@ export function OwnerSoyaCards({ section, filters }: { section: DashboardSection
         <MetricCard card={beans} skin={TOTALS} />
         <MetricCard card={cake} skin={TOTALS} />
         <MetricCard card={oil} skin={TOTALS} />
-        <PeriodBox key={periodKey(filters)} title="Soya · selected dates" metric="soya" skin={TOTALS} href="/soya-processing" filters={filters} initial={period} controls={picker}
+        <PeriodBox key={periodKey(filters)} title="Soya · selected dates" metric="soya" skin={TOTALS} href="/soya-processing" filters={filters} initial={period} controls={picker(item, setItem, "Item")}
           show={(d) => {
             const a = amount(item, d);
             return { main: a.main, unit: a.unit, lines: [a.under ?? false, item !== "beans" && ofBeans(item === "cake" ? d.cakePct : d.oilPct)] };
@@ -86,10 +102,8 @@ export function OwnerSoyaCards({ section, filters }: { section: DashboardSection
         <MetricCard card={{ ...beans, ...today, key: "beansToday", label: "Beans processed", value: owner.beansToday ?? 0 }} skin={TODAY} />
         <MetricCard card={{ ...cake, ...today, key: "cakeToday", value: owner.cakeToday ?? 0, note: ofBeans(owner.cakePctToday) }} skin={TODAY} />
         <MetricCard card={{ ...oil, ...today, key: "oilToday", value: owner.oilToday ?? 0, note: ofBeans(owner.oilPctToday) }} skin={TODAY} />
-        <PeriodBox key={periodKey(filters)} title="Percentages · selected dates" metric="soya" skin={TODAY} href="/soya-processing" filters={filters} initial={period}
-          show={(d) => (d.cakePct === null || d.oilPct === null
-            ? { main: "—", lines: ["No beans processed"] }
-            : { main: `${d.cakePct}%`, unit: "cake", lines: [`${d.oilPct}% oil (litres per kg of beans)`] })} />
+        <PeriodBox key={periodKey(filters)} title="Percentage · selected dates" metric="soya" skin={TODAY} href="/soya-processing" filters={filters} initial={period}
+          controls={picker(pctItem, setPctItem, "Percentage of")} show={percentage} />
       </div>
     </div>
   );
