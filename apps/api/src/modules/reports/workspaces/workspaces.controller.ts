@@ -1,12 +1,15 @@
-import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Post, Put, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Post, Put, Res, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Throttle } from "@nestjs/throttler";
 import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 import { Response } from "express";
+import { memoryStorage } from "multer";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { CurrentUser } from "../../../common/decorators/current-user.decorator";
 import { RequirePermissions } from "../../../common/decorators/permissions.decorator";
 import { JwtAuthGuard } from "../../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../../common/guards/permissions.guard";
+import { MAX_FILE } from "./workspace.import";
 import { WorkspacesService } from "./workspaces.service";
 
 // The whole request has to stay under the server's 3 MB limit.
@@ -50,6 +53,18 @@ export class WorkspacesController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateWorkspaceDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
     return { data: await this.service.create(user, body, { ipAddress, userAgent }) };
+  }
+
+  /** An Excel or CSV file of the person's own, kept as a workspace. */
+  @Post("upload")
+  @RequirePermissions(PERMISSIONS.PLATFORM_READ)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: MAX_FILE, files: 1 } }))
+  async upload(@CurrentUser() user: AuthenticatedUser, @UploadedFile() file: Express.Multer.File | undefined, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    if (!file) throw new BadRequestException("Choose a file to upload.");
+    // The browser sends the name as UTF-8, which arrives read byte by byte.
+    const originalname = Buffer.from(file.originalname, "latin1").toString("utf8");
+    return { data: await this.service.upload(user, { buffer: file.buffer, originalname }, { ipAddress, userAgent }) };
   }
 
   @Put(":id")

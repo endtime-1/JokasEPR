@@ -5,7 +5,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Download, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Save, Trash2, Upload } from "lucide-react";
 import { ApiEnvelope, apiFetch, apiFetchResponse } from "../lib/api";
 import { Book, WorkbookData, bookToWorkbook, cellCount, pack, unpack, workbookToExport } from "../lib/workbook";
 import type { EditorHandle } from "./workbook-editor";
@@ -32,6 +32,26 @@ function List() {
   const [rows, setRows] = useState<Saved[] | null>(null);
   const [error, setError] = useState("");
 
+  const [uploading, setUploading] = useState(false);
+
+  async function upload(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setError("");
+    if (file.size > 5 * 1024 * 1024) { setError("The file is larger than 5 MB. Split it into smaller files."); return; }
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await apiFetch<ApiEnvelope<Saved>>("/report-workspaces/upload", { method: "POST", body });
+      window.location.assign(`/reports/workspace?id=${res.data.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload the file.");
+      setUploading(false);
+    }
+  }
+
   useEffect(() => {
     apiFetch<ApiEnvelope<Saved[]>>("/report-workspaces")
       .then((res) => setRows(res.data))
@@ -52,11 +72,17 @@ function List() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-extrabold text-ink">My workspaces</h1>
-        <Link href="/reports/books" className="text-xs font-semibold text-brand hover:underline">Open a report</Link>
+        <div className="flex items-center gap-3">
+          <Link href="/reports/books" className="text-xs font-semibold text-brand hover:underline">Open a report</Link>
+          <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white focus-within:ring-2 focus-within:ring-brand/40 ${uploading ? "opacity-50" : ""}`}>
+            <Upload aria-hidden className="h-3.5 w-3.5" />{uploading ? "Uploading…" : "Upload Excel"}
+            <input type="file" accept=".xlsx,.csv" className="sr-only" disabled={uploading} onChange={(e) => upload(e.target)} />
+          </label>
+        </div>
       </div>
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
       {!rows && !error && <p className="text-sm text-ink/50">Loading…</p>}
-      {rows?.length === 0 && <p className="app-card p-6 text-sm text-ink/60">Nothing saved yet. Open a report, press “Open in workspace”, then Save.</p>}
+      {rows?.length === 0 && <p className="app-card p-6 text-sm text-ink/60">Nothing saved yet. Upload an Excel or CSV file, or open a report and press “Open in workspace”.</p>}
       {Boolean(rows?.length) && (
         <ul className="app-card divide-y divide-line">
           {rows!.map((row) => (

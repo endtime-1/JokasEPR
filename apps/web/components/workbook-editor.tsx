@@ -39,6 +39,8 @@ const WorkbookEditor = forwardRef<EditorHandle, { initial: WorkbookData; openShe
         presets: [UniverSheetsCorePreset({ container }), UniverSheetsFilterPreset(), UniverSheetsSortPreset()],
       });
       const workbook = univerAPI.createWorkbook(initial as never);
+      // Without this, month names in dates come out in Chinese.
+      (workbook as unknown as { setNumfmtLocal?: (locale: string) => void }).setNumfmtLocal?.("en");
       const wanted = workbook.getSheets()[openSheet];
       if (openSheet && wanted) workbook.setActiveSheet(wanted);
       api.current = univerAPI;

@@ -3,9 +3,12 @@ import { AuthenticatedUser } from "@jokas/shared";
 import { AuditService } from "../../audit/audit.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import { REPORT_MODULES } from "../books/modules";
+import { importFile } from "./workspace.import";
 import { unpack, writeWorkspace } from "./workspace.workbook";
 
 const MAX_PER_PERSON = 100;
+/** A file the person brought themselves, so no report's permission applies. */
+const UPLOAD = "upload";
 type Meta = { ipAddress?: string; userAgent?: string };
 
 // A workspace belongs to one person. Nobody else can list, open or change it.
@@ -15,6 +18,7 @@ export class WorkspacesService {
 
   // It holds a report's figures, so opening it needs the same permission the report does, today.
   private allowed(user: AuthenticatedUser, module: string) {
+    if (module === UPLOAD) return true;
     const found = REPORT_MODULES.find((m) => m.key === module);
     return Boolean(found && (user.hasGlobalAccess || user.permissions.includes(found.permission)));
   }
@@ -58,6 +62,11 @@ export class WorkspacesService {
     });
     await this.record(user, "CREATE", `Saved the report workspace "${created.name}"`, meta, created.id);
     return created;
+  }
+
+  async upload(user: AuthenticatedUser, file: { buffer: Buffer; originalname: string }, meta: Meta = {}) {
+    const { name, data } = await importFile(file.buffer, file.originalname);
+    return this.create(user, { module: UPLOAD, name, data }, meta);
   }
 
   async update(user: AuthenticatedUser, id: string, input: { name?: string; data?: string }) {
