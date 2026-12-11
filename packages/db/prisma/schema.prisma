@@ -9590,3 +9590,19 @@ model FinPurchaseOrder {
   @@index([companyId, status])
   @@map("fin_purchase_orders")
 }
+
+/// A person's own working copy of a report. The figures in it are a copy: nothing here changes the records.
+model ReportWorkspace {
+  id        String    @id @default(uuid())
+  companyId String
+  userId    String
+  module    String    @db.VarChar(40)
+  name      String    @db.VarChar(160)
+  /// The workbook, gzipped and base64 encoded.
+  data      String    @db.LongText
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([companyId, userId, deletedAt])
+}
