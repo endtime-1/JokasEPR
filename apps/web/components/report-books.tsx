@@ -2,7 +2,6 @@
 
 // Reports that behave like a spreadsheet: pick a module and dates, then move
 // between the sheets at the bottom. The Excel download holds the same figures.
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, Search } from "lucide-react";
 import { ApiEnvelope, apiFetch, downloadReport } from "../lib/api";
@@ -223,7 +222,6 @@ export function ReportBooksPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-extrabold text-ink">Reports</h1>
         <div className="flex items-center gap-2">
-          <Link href="/reports" className="text-xs font-semibold text-ink/50 hover:text-brand">Older reports</Link>
           <button type="button" onClick={() => setAgain((n) => n + 1)} className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink/70">
             <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Refresh
           </button>

@@ -19,6 +19,7 @@ export function OwnerFeedCards({ section, filters }: { section: DashboardSection
   const byKey = new Map(section.cards.map((c) => [c.key, c]));
   const produced = byKey.get("produced");
   const owner = section.owner;
+  const inStock = byKey.get("finishedFeed");
   if (!produced || !owner) return null;
   const made = (key: string, sub: string, value: number | null | undefined) => ({ ...produced, key, label: "Feed produced", sub, value: value ?? 0 });
 
@@ -33,10 +34,8 @@ export function OwnerFeedCards({ section, filters }: { section: DashboardSection
           show={(d) => { const b = toBags(d.kg ?? 0); return { main: b.main, unit: b.mainUnit, lines: [(d.kg ?? 0) > 0 && b.under] }; }} />
       </div>
       <div className={line}>
-        {["finishedFeed", "prodTarget", "rawMaterial", "restock"].map((key) => {
-          const card = byKey.get(key);
-          return card ? <MetricCard key={key} card={card} skin={STOCK} /> : null;
-        })}
+        {inStock && <MetricCard card={inStock} skin={STOCK} />}
+        {inStock && section.stock?.map((feed) => <MetricCard key={feed.name} card={{ ...inStock, key: feed.name, label: feed.name, sub: "in stock", value: feed.kg }} skin={STOCK} />)}
       </div>
     </div>
   );

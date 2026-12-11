@@ -38,6 +38,7 @@ type DashboardSection = {
   lay?: { today: number | null; period: number | null };
   // Extra figures for the owner's layout. The general layout ignores them.
   owner?: Record<string, number | null>;
+  stock?: Array<{ name: string; kg: number }>;
   key: string;
   label: string;
   icon: string;
@@ -1309,14 +1310,18 @@ export class DashboardService {
 
     const dayRange = { gte: startOfDayAccra(day), lte: endOfDayAccra(day) };
     const periodRange = { gte: range.start, lte: range.end };
-    const [feedSupplied7, millWeek, millToday, millPeriod, soyaToday, soyaPeriod] = await Promise.all([
+    const [feedSupplied7, millWeek, millToday, millPeriod, soyaToday, soyaPeriod, feedStockRows] = await Promise.all([
       run(() => this.prisma.feedReceiptRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, receiptDate: thisWeek }, _sum: { quantityKg: true } }).then((r) => num(r._sum.quantityKg))),
       this.feedProducedKg(cid, siteF, thisWeek),
       this.feedProducedKg(cid, siteF, dayRange),
       this.feedProducedKg(cid, siteF, periodRange),
       this.soyaFigures(cid, siteF, dayRange),
       this.soyaFigures(cid, siteF, periodRange),
+      run(() => this.prisma.finishedFeedStock.findMany({ where: { companyId: cid, deletedAt: null, ...siteF, quantityKg: { not: 0 } }, select: { quantityKg: true, product: { select: { name: true } } } })),
     ]);
+
+    const stockOfFeed = new Map<string, number>();
+    for (const row of feedStockRows) stockOfFeed.set(row.product.name, (stockOfFeed.get(row.product.name) ?? 0) + num(row.quantityKg));
 
     const ghs = (n: number) => `GHS ${Math.round(n).toLocaleString("en-GH")}`;
     const period = "selected period";
@@ -1347,6 +1352,7 @@ export class DashboardService {
     const feed: DashboardSection = {
       key: "feed", label: "Feed", icon: "wheat", moduleHref: "/feed-production",
       owner: { produced7: millWeek, producedToday: millToday, producedPeriod: millPeriod },
+      stock: [...stockOfFeed].map(([name, kg]) => ({ name, kg })).sort((a, b) => b.kg - a.kg),
       cards: [
         { key: "finishedFeed", label: "Current stock", sub: "finished feed", value: finishedFeedKg, unit: "kg", tone: "neutral", href: "/feed-production/finished-feed-inventory" },
         { key: "prodTarget", label: "Production target", sub: targetSum.bags ? `${Math.round(targetSum.bags).toLocaleString("en-GH")} bags` : undefined, value: targetSum.kg, unit: "kg", tone: "neutral", href: "/market-planning/targets" },

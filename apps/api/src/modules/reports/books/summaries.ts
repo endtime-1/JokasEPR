@@ -214,24 +214,6 @@ const finance: Builder = (input) => {
   };
 };
 
-const financeOld: Builder = (input) => {
-  const expenses = input.rows("Expense").filter((e) => !isOneOf(e.status, "REJECTED", "CANCELLED")), revenue = input.rows("Revenue");
-  const entries = input.rows("JournalEntry");
-  const category = named(input, "ExpenseCategory", "categoryId");
-  const findings: Finding[] = [];
-  flag(findings, input.rows("Expense").filter((e) => isOneOf(e.status, "PENDING", "SUBMITTED")), "Expenses waiting for approval", (r) => `GHS ${sum(r, "amount")} in ${r.length} expense(s).`);
-  flag(findings, entries.filter((e) => Math.abs(num(e.totalDebit) - num(e.totalCredit)) > 0.005), "Journal entries that do not balance", (r) => listed(r, (e) => String(e.reference)));
-  return {
-    findings,
-    tables: tables(
-      headline([["Revenue recorded", sum(revenue, "amount"), "GHS"], ["Expenses", sum(expenses, "amount"), "GHS"], ["Customer payments", sum(input.rows("CustomerPayment"), "amount"), "GHS"],
-        ["Supplier payments", sum(input.rows("SupplierPayment"), "amount"), "GHS"], ["Net pay on payroll", sum(input.rows("PayrollRecord"), "netPay"), "GHS"]]),
-      breakdown(input, "Expenses by category", "Category", expenses, category, [count("Expenses"), money("GHS", "amount")]),
-      breakdown(input, "Revenue by source", "Source", revenue, by("source"), [count("Entries"), money("GHS", "amount")]),
-    ),
-  };
-};
-
 const hr: Builder = (input) => {
   const staff = input.rows("Employee"), attendance = input.rows("AttendanceRecord");
   const person = named(input, "Employee", "employeeId");
@@ -294,5 +276,5 @@ const quality: Builder = (input) => {
 };
 
 export const SUMMARIES: Record<string, Builder> = {
-  feed, soya, inventory, sales, "egg-sales": eggSales, marketing, procurement, finance, "finance-old": financeOld, hr, maintenance, quality,
+  feed, soya, inventory, sales, "egg-sales": eggSales, marketing, procurement, finance, hr, maintenance, quality,
 };

@@ -48,7 +48,7 @@ describe("DashboardService", () => {
     salesOrderItem: { aggregate: jest.Mock };
     warehouse: { findMany: jest.Mock };
     inventoryItem: { findMany: jest.Mock; aggregate: jest.Mock };
-    finishedFeedStock: { aggregate: jest.Mock };
+    finishedFeedStock: { aggregate: jest.Mock; findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -79,7 +79,7 @@ describe("DashboardService", () => {
       salesOrderItem: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: 0 } }) },
       warehouse: { findMany: jest.fn().mockResolvedValue([]) },
       inventoryItem: { findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { quantityOnHand: 0 } }) },
-      finishedFeedStock: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
+      finishedFeedStock: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       attendanceRecord: { count: jest.fn().mockResolvedValue(0) },
       prospectVisit: { count: jest.fn().mockResolvedValue(0) },
       feedProductionBatch: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { producedQuantityKg: 0 } }) },

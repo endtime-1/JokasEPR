@@ -130,7 +130,7 @@ export function ModuleExecutivePage({ module }: { module: keyof typeof CONFIG })
       <div className="flex items-start justify-between gap-3">
         <PageHeader title={cfg.title} description="Key numbers and trends for the business line." />
         <div className="flex gap-2">
-          <Link href={`/reports?module=${cfg.reportModule}`} className="app-button-ghost"><FileBarChart className="h-4 w-4" /> Reports</Link>
+          <Link href={`/reports/books?module=${cfg.reportModule}`} className="app-button-ghost"><FileBarChart className="h-4 w-4" /> Reports</Link>
           <button type="button" className="app-button-ghost" onClick={load}><RefreshCw className="h-4 w-4" /></button>
         </div>
       </div>

@@ -29,6 +29,8 @@ export type DashboardSection = {
   flock?: { deaths: number; other: number };
   lay?: { today: number | null; period: number | null };
   owner?: Record<string, number | null>;
+  // Feed only: finished feed in the mill now, one line for each feed.
+  stock?: Array<{ name: string; kg: number }>;
 };
 export type SectionFilters = { startDate: string; endDate: string; branchId: string; farmId: string; flockBatchId: string; productionSiteId: string };
 export type CardSkin = { wrap: string; val: string; dot: string };

@@ -130,7 +130,7 @@ export function PoultryExecutivePage() {
       <div className="flex items-start justify-between gap-3">
         <PageHeader title="Poultry Executive" description="The whole flock operation at a glance." />
         <div className="flex gap-2">
-          <Link href="/reports" className="app-button-ghost"><FileBarChart className="h-4 w-4" /> Reports</Link>
+          <Link href="/reports/books?module=poultry" className="app-button-ghost"><FileBarChart className="h-4 w-4" /> Reports</Link>
           <button type="button" className="app-button-ghost" onClick={load}><RefreshCw className="h-4 w-4" /></button>
         </div>
       </div>

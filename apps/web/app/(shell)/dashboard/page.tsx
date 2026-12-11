@@ -204,7 +204,7 @@ const PRIMARY_ROUTE: [string, string][] = [
   ["poultry.read", "/poultry"],
   ["feed.read", "/feed-production"],
   ["soya.read", "/soya-processing"],
-  ["finance.read", "/finance"],
+  ["fin.dashboard.view", "/fin"],
   ["sales.read", "/sales"],
   ["hr.read", "/hr"],
   ["procurement.read", "/procurement"],
@@ -456,7 +456,7 @@ export default function DashboardPage() {
                 <ArrowRight aria-hidden className="h-3.5 w-3.5" />
               </Link>
               <Link
-                href="/reports"
+                href="/reports/books"
                 className="flex items-center gap-1.5 rounded-lg border border-line bg-white/80 px-3 py-1.5 text-xs font-semibold text-ink/70 transition hover:bg-white hover:text-ink"
               >
                 Reports
@@ -604,8 +604,8 @@ export default function DashboardPage() {
         <ExecutiveSections sections={dashboard?.sections ?? []} filters={filters} />
       )}
 
-      {/* Alerts */}
-      <section className="mt-6">
+      {/* Alerts: left off the owner's layout; they are still on the AI Alerts page. */}
+      {!OWNER_LAYOUT && <section className="mt-6">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-bold text-ink">AI & Operational Alerts</h2>
           {!dashboardLoading && (dashboard?.alerts.length ?? 0) > 0 && (
@@ -671,7 +671,7 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </>
   );
 }

@@ -166,7 +166,7 @@ export class BooksService {
     const finance = this.may(user, PERMISSIONS.FINANCE_READ);
     const hr = this.may(user, PERMISSIONS.HR_MANAGE);
     // In these modules prices and amounts are already on their own screens.
-    const priced = ["sales", "egg-sales", "procurement", "marketing", "finance", "finance-old"].includes(mod.key);
+    const priced = ["sales", "egg-sales", "procurement", "marketing", "finance"].includes(mod.key);
     return { money: priced || finance, pay: hr || finance, personal: mod.key === "hr" ? hr : finance };
   }
 

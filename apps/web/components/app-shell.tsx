@@ -43,7 +43,6 @@ import {
   Target,
   UserCircle,
   Users,
-  Wallet,
   Wrench,
   X
 } from "lucide-react";
@@ -64,7 +63,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/dashboard", label: "Executive", icon: LayoutDashboard, permission: "executive.read" },
       { href: "/ai-assistant", label: "AI Assistant", icon: Bot, permission: "executive.read" },
       { href: "/alerts", label: "AI Alerts", icon: AlertTriangle, permission: "executive.read" },
-      { href: process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT === "standard" ? "/reports" : "/reports/books", label: "Reports", icon: FileDown, permission: "executive.read" }
+      { href: "/reports/books", label: "Reports", icon: FileDown, permission: "executive.read" }
     ]
   },
   {
@@ -88,7 +87,6 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/egg-sales", label: "Egg Sales", icon: Egg, permission: "egg-sales.read" },
       { href: "/storefront", label: "Storefront", icon: Globe, permission: "sales.read" },
       { href: "/fin", label: "Finance", icon: Calculator, permission: "fin.dashboard.view" },
-      { href: "/finance", label: "Finance (Old)", icon: Wallet, permission: "finance.read" },
       { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" }
     ]
   },
@@ -134,6 +132,8 @@ function hasAccess(
 // used to hide/show the sidebar link, so a user without the permission could still
 // open the page directly by URL. Reuse the same map to gate the page content itself.
 function permissionForPath(pathname: string): string | undefined {
+  // Module staff open Reports from their own module; the reports themselves check each module's permission.
+  if (pathname === "/reports" || pathname.startsWith("/reports/")) return "platform.read";
   const allItems = navGroups.flatMap((group) => group.items);
   const matches = allItems.filter(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)

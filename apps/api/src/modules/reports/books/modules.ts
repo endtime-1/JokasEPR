@@ -179,24 +179,6 @@ const FINANCE: Register[] = [
   r("FinInboxItem", "Finance inbox", { date: "eventDate" }),
 ];
 
-const FINANCE_OLD: Register[] = [
-  r("Expense", "Expenses", { date: "expenseDate" }),
-  r("Revenue", "Revenue", { date: "revenueDate" }),
-  r("CustomerPayment", "Customer payments", { date: "paymentDate" }),
-  r("SupplierPayment", "Supplier payments", { date: "paymentDate" }),
-  r("PettyCashTransaction", "Petty cash", { date: "transactionDate" }),
-  r("PayrollRecord", "Payroll", { date: "periodStart" }),
-  r("JournalEntry", "Journal entries", { date: "entryDate" }),
-  r("JournalEntryLine", "Journal lines", { parent: ["JournalEntry", "journalEntryId"] }),
-  r("Account", "Accounts"),
-  r("ExpenseCategory", "Expense categories"),
-  r("BankAccount", "Bank accounts"),
-  r("ProfitLossReport", "Saved profit and loss", { date: "createdAt" }),
-  r("CashFlowReport", "Saved cash flow", { date: "createdAt" }),
-  r("ProductProfitability", "Product profit", { date: "createdAt" }),
-  r("BatchProfitability", "Batch profit", { date: "createdAt" }),
-];
-
 const ofEmployee: Extra = { parent: ["Employee", "employeeId"], loose: true, link: "employeeId" };
 
 const HR: Register[] = [
@@ -260,7 +242,6 @@ export const REPORT_MODULES: ReportModule[] = [
   { key: "marketing", title: "Marketing", permission: PERMISSIONS.MARKET_PLANNING_READ, filters: ["branch"], registers: MARKETING },
   { key: "procurement", title: "Procurement", permission: PERMISSIONS.PROCUREMENT_READ, filters: ["branch"], subject: { model: "Supplier", label: "Supplier" }, registers: PROCUREMENT },
   { key: "finance", title: "Finance", permission: PERMISSIONS.FINANCE_READ, filters: [], registers: FINANCE },
-  { key: "finance-old", title: "Finance (old)", permission: PERMISSIONS.FINANCE_READ, filters: ["branch"], registers: FINANCE_OLD },
   { key: "hr", title: "HR", permission: PERMISSIONS.HR_READ, filters: ["branch"], subject: { model: "Employee", label: "Employee" }, registers: HR },
   { key: "maintenance", title: "Maintenance", permission: PERMISSIONS.MAINTENANCE_READ, filters: ["branch"], subject: { model: "Machine", label: "Machine" }, registers: MAINTENANCE },
   { key: "quality", title: "Quality", permission: PERMISSIONS.QUALITY_READ, filters: ["branch"], registers: QUALITY },
