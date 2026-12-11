@@ -14,7 +14,9 @@ type Finding = { level: "OK" | "WATCH" | "INFO"; title: string; detail: string }
 type Sheet = { key: string; name: string; title: string; findings?: Finding[]; tables: Table[] };
 type Book = { module: string; title: string; period: { from: string; to: string }; scope: string; generatedAt: string; sheets: Sheet[] };
 type Item = { id: string; name: string; code?: string; branchId?: string; farmId?: string };
-type Options = { branches?: Item[]; farms?: Item[]; productionSites?: Item[]; flockBatches?: Item[] };
+type Options = { branches?: Item[]; farms?: Item[]; productionSites?: Item[] };
+type Module = { key: string; title: string; filters: Array<"branch" | "farm" | "site">; subject: string | null };
+type Sort = { column: number; down: boolean };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
@@ -36,8 +38,8 @@ const show = (value: Cell, format: Column["format"]) => {
 };
 const SHOWN = 500;
 
-function Grid({ table, search }: { table: Table; search: string }) {
-  const [sort, setSort] = useState<{ column: number; down: boolean } | null>(null);
+// The download repeats this search and sort on the server, so keep the two the same.
+function Grid({ table, search, sort, onSort }: { table: Table; search: string; sort?: Sort; onSort: (next: Sort) => void }) {
   const [all, setAll] = useState(false);
   const rows = useMemo(() => {
     const wanted = search.trim().toLowerCase();
@@ -68,7 +70,7 @@ function Grid({ table, search }: { table: Table; search: string }) {
               <th className={`${edge} text-[10px] text-ink/40`} />
               {table.columns.map((c, i) => (
                 <th key={i} className={`${edge} whitespace-nowrap font-bold text-ink ${right(c)}`}>
-                  <button type="button" className="font-bold hover:text-brand" onClick={() => setSort((s) => ({ column: i, down: s?.column === i ? !s.down : false }))}>
+                  <button type="button" className="font-bold hover:text-brand" onClick={() => onSort({ column: i, down: sort?.column === i ? !sort.down : false })}>
                     {c.label || " "}{sort?.column === i ? (sort.down ? " ↓" : " ↑") : ""}
                   </button>
                 </th>
@@ -102,22 +104,26 @@ function Grid({ table, search }: { table: Table; search: string }) {
 const TONE = { OK: "bg-emerald-100 text-emerald-800", WATCH: "bg-amber-100 text-amber-900", INFO: "bg-field text-ink/60" };
 
 export function ReportBooksPage() {
-  const [modules, setModules] = useState<Array<{ key: string; title: string }>>([]);
+  const [modules, setModules] = useState<Module[]>([]);
   const [options, setOptions] = useState<Options>({});
   const [module, setModule] = useState("");
   const [from, setFrom] = useState(daysAgo(29));
   const [to, setTo] = useState(daysAgo(0));
-  const [pick, setPick] = useState({ branchId: "", farmId: "", flockBatchId: "", productionSiteId: "" });
+  const [pick, setPick] = useState({ branchId: "", farmId: "", productionSiteId: "" });
+  // One batch, customer, person… to report on; for finance, whose books.
+  const [recordId, setRecordId] = useState("");
+  const [records, setRecords] = useState<Array<{ id: string; label: string }>>([]);
+  const [sorts, setSorts] = useState<Record<number, Sort>>({});
   const [book, setBook] = useState<Book | null>(null);
   const [tab, setTab] = useState("summary");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"" | "sheet" | "all">("");
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
-    apiFetch<ApiEnvelope<Array<{ key: string; title: string }>>>("/report-books")
+    apiFetch<ApiEnvelope<Module[]>>("/report-books")
       .then((res) => {
         setModules(res.data);
         const asked = new URLSearchParams(window.location.search).get("module");
@@ -128,12 +134,40 @@ export function ReportBooksPage() {
     apiFetch<ApiEnvelope<Options>>("/dashboard/options").then((res) => setOptions(res.data)).catch(() => setOptions({}));
   }, []);
 
-  const query = useMemo(() => {
-    const q = new URLSearchParams({ from, to });
-    const keys = module === "poultry" ? (["branchId", "farmId", "flockBatchId"] as const) : (["branchId", "productionSiteId"] as const);
-    for (const key of keys) if (pick[key]) q.set(key, pick[key]);
+  const current = modules.find((m) => m.key === module);
+  const finance = module === "finance";
+  const uses = (filter: Module["filters"][number]) => Boolean(current?.filters.includes(filter));
+
+  // The branch, farm and site that this module understands.
+  const place = useMemo(() => {
+    const q = new URLSearchParams();
+    const filters = modules.find((m) => m.key === module)?.filters ?? [];
+    if (filters.includes("branch") && pick.branchId) q.set("branchId", pick.branchId);
+    if (filters.includes("farm") && pick.farmId) q.set("farmId", pick.farmId);
+    if (filters.includes("site") && pick.productionSiteId) q.set("productionSiteId", pick.productionSiteId);
     return q.toString();
-  }, [module, from, to, pick]);
+  }, [modules, module, pick]);
+
+  const query = useMemo(() => {
+    const q = new URLSearchParams(place);
+    q.set("from", from);
+    q.set("to", to);
+    if (recordId) q.set(module === "finance" ? "bookId" : "recordId", recordId);
+    return q.toString();
+  }, [place, from, to, recordId, module]);
+
+  useEffect(() => {
+    setRecords([]);
+    if (!current || (!current.subject && current.key !== "finance")) return;
+    let cancelled = false;
+    apiFetch<ApiEnvelope<Array<{ id: string; label: string }>>>(`/report-books/${current.key}/records?${place}`)
+      .then((res) => { if (!cancelled) setRecords(res.data); })
+      .catch(() => { if (!cancelled) setRecords([]); });
+    return () => { cancelled = true; };
+  }, [current, place, again]);
+
+  // A new report or another sheet starts unsorted.
+  useEffect(() => setSorts({}), [module, query, tab]);
 
   useEffect(() => {
     if (!module) return;
@@ -159,18 +193,30 @@ export function ReportBooksPage() {
     </label>
   );
 
-  async function save() {
-    if (!book) return;
-    setSaving(true);
+  /** "sheet" is only what is on screen: this sheet, searched and sorted. "all" is every sheet in full. */
+  async function save(what: "sheet" | "all") {
+    if (!book || !sheet) return;
+    setSaving(what);
     setError("");
+    const q = new URLSearchParams(query);
+    if (what === "sheet") {
+      q.set("sheet", sheet.key);
+      if (search.trim()) q.set("search", search.trim());
+      const sort = Object.entries(sorts).map(([table, s]) => `${table}:${s.column}:${s.down ? "down" : "up"}`).join(",");
+      if (sort) q.set("sort", sort);
+    }
+    const part = what === "sheet" ? sheet.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") : "report";
     try {
-      await downloadReport(`/report-books/${module}/export.xlsx?${query}`, `${module}-report-${from}-to-${to}.xlsx`);
+      await downloadReport(`/report-books/${module}/export.xlsx?${q}`, `${module}-${part}-${book.period.from}-to-${book.period.to}.xlsx`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not download the Excel file.");
     } finally {
-      setSaving(false);
+      setSaving("");
     }
   }
+
+  // The dates do not narrow one record's report: it covers its whole life.
+  const wholeLife = Boolean(recordId) && !finance;
 
   return (
     <div className="space-y-4">
@@ -181,15 +227,18 @@ export function ReportBooksPage() {
           <button type="button" onClick={() => setAgain((n) => n + 1)} className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink/70">
             <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Refresh
           </button>
-          <button type="button" onClick={save} disabled={!book || saving} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
-            <Download aria-hidden className="h-3.5 w-3.5" />{saving ? "Preparing…" : "Download Excel"}
+          <button type="button" onClick={() => save("all")} disabled={!book || loading || Boolean(saving)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink/70 disabled:opacity-50">
+            {saving === "all" ? "Preparing…" : "Download all sheets"}
+          </button>
+          <button type="button" onClick={() => save("sheet")} disabled={!book || loading || Boolean(saving)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+            <Download aria-hidden className="h-3.5 w-3.5" />{saving === "sheet" ? "Preparing…" : search.trim() ? "Download filtered rows" : "Download this sheet"}
           </button>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
         {modules.map((m) => (
-          <button key={m.key} type="button" onClick={() => { setModule(m.key); setTab("summary"); setSearch(""); }}
+          <button key={m.key} type="button" onClick={() => { setModule(m.key); setRecordId(""); setTab("summary"); setSearch(""); }}
             className={`rounded-full px-4 py-1.5 text-sm font-bold ${module === m.key ? "bg-brand text-white" : "bg-field text-ink/60 hover:bg-line"}`}>
             {m.title}
           </button>
@@ -198,22 +247,30 @@ export function ReportBooksPage() {
 
       <div className="app-card space-y-3 p-4">
         <div className="flex flex-wrap items-end gap-3">
-          {select("Branch", "branchId", options.branches ?? [], { farmId: "", flockBatchId: "", productionSiteId: "" })}
-          {module === "poultry" && select("Farm", "farmId", inBranch(options.farms), { flockBatchId: "" })}
-          {module === "poultry" && select("Batch", "flockBatchId", inBranch(options.flockBatches).filter((b) => !pick.farmId || b.farmId === pick.farmId))}
-          {module !== "poultry" && select("Production site", "productionSiteId", inBranch(options.productionSites))}
+          {uses("branch") && select("Branch", "branchId", options.branches ?? [], { farmId: "", productionSiteId: "" })}
+          {uses("farm") && select("Farm", "farmId", inBranch(options.farms))}
+          {uses("site") && select("Production site", "productionSiteId", inBranch(options.productionSites))}
+          {(current?.subject || (finance && records.length > 1)) && (
+            <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wider text-ink/45">{finance ? "Company books" : current?.subject}
+              <select className="app-control max-w-[16rem] text-sm font-medium normal-case text-ink" value={recordId} onChange={(e) => { setRecordId(e.target.value); setTab("summary"); setSearch(""); }}>
+                <option value="">{finance ? "Main books" : "All"}</option>
+                {records.filter((r) => !finance || r.id !== records[0]?.id).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+              </select>
+            </label>
+          )}
           <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wider text-ink/45">From
-            <input type="date" className="app-control text-sm text-ink" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+            <input type="date" className="app-control text-sm text-ink disabled:opacity-40" disabled={wholeLife} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           </label>
           <label className="grid gap-1 text-[10px] font-bold uppercase tracking-wider text-ink/45">To
-            <input type="date" className="app-control text-sm text-ink" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+            <input type="date" className="app-control text-sm text-ink disabled:opacity-40" disabled={wholeLife} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
           </label>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map(([label, range]) => (
-            <button key={label} type="button" onClick={() => { const [a, b] = range(); setFrom(a); setTo(b); }} className="rounded-full bg-field px-3 py-1 text-xs font-semibold text-ink/60 hover:bg-line">{label}</button>
+            <button key={label} type="button" disabled={wholeLife} onClick={() => { const [a, b] = range(); setFrom(a); setTo(b); }} className="rounded-full bg-field px-3 py-1 text-xs font-semibold text-ink/60 hover:bg-line disabled:opacity-40">{label}</button>
           ))}
         </div>
+        {wholeLife && <p className="text-xs text-ink/50">This report covers the whole life of the {current?.subject?.toLowerCase()} you chose, so the dates do not apply.</p>}
       </div>
 
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
@@ -226,10 +283,17 @@ export function ReportBooksPage() {
               <h2 className="text-base font-extrabold text-ink">{sheet.title}</h2>
               <p className="text-xs text-ink/50">{book.period.from} to {book.period.to} · {book.scope}</p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            {book.sheets.length > 6 && (
+              <select aria-label="Go to sheet" className="app-control text-xs font-semibold text-ink" value={sheet.key} onChange={(e) => { setTab(e.target.value); setSearch(""); }}>
+                {book.sheets.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+              </select>
+            )}
             <label className="flex items-center gap-2 rounded-lg border border-line bg-white px-2 py-1">
               <Search aria-hidden className="h-3.5 w-3.5 text-ink/40" />
-              <input aria-label="Search this sheet" placeholder="Search this sheet" className="w-44 bg-transparent text-xs outline-none" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <input aria-label="Search this sheet" placeholder="Search this sheet" maxLength={100} className="w-44 bg-transparent text-xs outline-none" value={search} onChange={(e) => setSearch(e.target.value)} />
             </label>
+            </div>
           </div>
 
           <div className="space-y-5 p-4">
@@ -244,7 +308,7 @@ export function ReportBooksPage() {
                 ))}
               </div>
             )}
-            {sheet.tables.map((table, i) => <Grid key={`${book.generatedAt}-${sheet.key}-${i}`} table={table} search={search} />)}
+            {sheet.tables.map((table, i) => <Grid key={`${book.generatedAt}-${sheet.key}-${i}`} table={table} search={search} sort={sorts[i]} onSort={(next) => setSorts((all) => ({ ...all, [i]: next }))} />)}
           </div>
 
           <div role="tablist" className="flex overflow-x-auto border-t border-line bg-field">

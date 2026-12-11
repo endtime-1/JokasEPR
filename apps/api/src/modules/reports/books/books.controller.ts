@@ -1,6 +1,6 @@
 import { Controller, Get, Headers, Ip, Param, Query, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { IsOptional, IsUUID, Matches } from "class-validator";
+import { IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 import { Response } from "express";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { CurrentUser } from "../../../common/decorators/current-user.decorator";
@@ -16,6 +16,13 @@ export class BookQueryDto {
   @IsOptional() @IsUUID() farmId?: string;
   @IsOptional() @IsUUID() flockBatchId?: string;
   @IsOptional() @IsUUID() productionSiteId?: string;
+  @IsOptional() @IsUUID() recordId?: string;
+  // The first set of books has the company's own id.
+  @IsOptional() @IsUUID() bookId?: string;
+  // For a download of one sheet only, searched and sorted as on screen.
+  @IsOptional() @IsString() @MaxLength(60) sheet?: string;
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @MaxLength(200) @Matches(/^\d{1,3}:\d{1,3}:(up|down)(,\d{1,3}:\d{1,3}:(up|down))*$/, { message: "sort is not in the expected form" }) sort?: string;
 }
 
 /** Spreadsheet-style reports, one workbook per module. Read-only. */
@@ -28,6 +35,12 @@ export class BooksController {
   @RequirePermissions(PERMISSIONS.PLATFORM_READ)
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.service.list(user);
+  }
+
+  @Get(":module/records")
+  @RequirePermissions(PERMISSIONS.PLATFORM_READ)
+  records(@CurrentUser() user: AuthenticatedUser, @Param("module") module: string, @Query() query: BookQueryDto) {
+    return this.service.records(user, module, query);
   }
 
   // The module's own read permission is checked in the service.

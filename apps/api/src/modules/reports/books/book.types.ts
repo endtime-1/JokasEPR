@@ -13,8 +13,42 @@ export type Book = {
   period: { from: string; to: string };
   scope: string;
   generatedAt: string;
+  /** Set on a download that holds only what was searched for. */
+  filter?: string;
   sheets: Sheet[];
 };
+
+/** What the person is looking at: one sheet, searched and sorted as on screen. */
+export type View = { sheet?: string; search?: string; sort?: string };
+
+// The same matching and ordering as the Reports page, so the file holds the rows that are on screen.
+export function viewOf(book: Book, view: View): Book {
+  if (!view.sheet) return book;
+  const sheet = book.sheets.find((s) => s.key === view.sheet);
+  if (!sheet) return { ...book, sheets: [] };
+  const typed = view.search?.trim() ?? "";
+  const wanted = typed.toLowerCase();
+  const sorts = new Map((view.sort ?? "").split(",").filter(Boolean).map((part) => {
+    const [table, column, way] = part.split(":");
+    return [Number(table), { column: Number(column), down: way === "down" }] as const;
+  }));
+  const tables = sheet.tables.map((table, i) => {
+    let rows = wanted ? table.rows.filter((r) => r.some((v) => String(v ?? "").toLowerCase().includes(wanted))) : table.rows;
+    const sort = sorts.get(i);
+    if (sort) {
+      rows = [...rows].sort((a, b) => {
+        const x = a[sort.column], y = b[sort.column];
+        const order = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""));
+        return sort.down ? -order : order;
+      });
+    }
+    return { ...table, rows };
+  });
+  if (!wanted) return { ...book, sheets: [{ ...sheet, tables }] };
+  // The findings describe the whole sheet, and a table with no match would only be noise.
+  const matched = tables.filter((t) => t.rows.length);
+  return { ...book, filter: `Only rows containing "${typed}"`, sheets: [{ ...sheet, findings: undefined, tables: matched.length ? matched : tables }] };
+}
 
 export type Period = { from: string; to: string };
 

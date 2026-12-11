@@ -18,7 +18,7 @@ export async function writeBook(book: Book, meta: { company?: string; preparedBy
 
     ws.getCell("A1").value = sheet.title;
     ws.getCell("A1").font = { size: 16, bold: true, color: { argb: GREEN } };
-    ws.getCell("A2").value = [meta.company, `${book.period.from} to ${book.period.to}`, book.scope, `Prepared ${book.generatedAt.slice(0, 10)}`].filter(Boolean).join("  ·  ");
+    ws.getCell("A2").value = [meta.company, `${book.period.from} to ${book.period.to}`, book.scope, book.filter, `Prepared ${book.generatedAt.slice(0, 10)}`].filter(Boolean).join("  ·  ");
     ws.getCell("A2").font = { size: 10, italic: true, color: { argb: "FF6B7280" } };
     let row = 4;
 
@@ -67,7 +67,7 @@ export async function writeBook(book: Book, meta: { company?: string; preparedBy
         });
         row += 1;
       }
-      if (!table.rows.length) { ws.getCell(row, 1).value = "Nothing recorded in these dates."; ws.getCell(row, 1).font = { italic: true }; row += 1; }
+      if (!table.rows.length) { ws.getCell(row, 1).value = book.filter ? "No row matches the search." : "Nothing recorded in these dates."; ws.getCell(row, 1).font = { italic: true }; row += 1; }
       else if (table.columns.some((c) => c.total)) {
         table.columns.forEach((c, i) => {
           const cell = ws.getCell(row, i + 1);

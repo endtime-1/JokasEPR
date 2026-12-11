@@ -1,7 +1,7 @@
 import { ForbiddenException } from "@nestjs/common";
 import { BooksService } from "./books.service";
 import { writeBook } from "./book.workbook";
-import { Book, previousPeriod } from "./book.types";
+import { Book, previousPeriod, viewOf } from "./book.types";
 import { buildPoultrySheets, PoultryData } from "./poultry.book";
 
 const data: PoultryData = {
@@ -49,8 +49,25 @@ describe("report books", () => {
     expect(cells).toContainEqual(expect.objectContaining({ formula: expect.stringMatching(/^SUM\(C\d+:C\d+\)$/), result: 2 }));
   }, 60_000);
 
+  it("keeps only the sheet, rows and order that are on screen", () => {
+    const book: Book = {
+      module: "sales", title: "Sales report", period, scope: "All branches", generatedAt: "2026-12-03T00:00:00.000Z",
+      sheets: [
+        { key: "summary", name: "Summary", title: "Summary", tables: [] },
+        { key: "r-Invoice", name: "Invoices", title: "Invoices", findings: [{ level: "INFO", title: "t", detail: "d" }], tables: [{ columns: [{ label: "Customer", format: "text" }, { label: "Total", format: "money", total: true }], rows: [["Ama", 5], ["Kofi", 9], ["Amankwah", 12]] }] },
+      ],
+    };
+    const seen = viewOf(book, { sheet: "r-Invoice", search: " ama ", sort: "0:1:down" });
+    expect(seen.sheets.map((s) => s.key)).toEqual(["r-Invoice"]);
+    expect(seen.sheets[0].tables[0].rows).toEqual([["Amankwah", 12], ["Ama", 5]]);
+    expect(seen.sheets[0].findings).toBeUndefined();
+    expect(seen.filter).toBe('Only rows containing "ama"');
+    expect(viewOf(book, {})).toBe(book);
+    expect(viewOf(book, { sheet: "gone" }).sheets).toEqual([]);
+  });
+
   it("refuses a module the person cannot read, and a farm outside their own", async () => {
-    const service = new BooksService({} as never, {} as never);
+    const service = new BooksService({} as never, {} as never, {} as never);
     const user = { companyId: "c", hasGlobalAccess: false, permissions: ["poultry.read"], branchIds: [], farmIds: ["f1"], productionSiteIds: [] } as never;
     await expect(service.book(user, "soya", {})).rejects.toThrow(ForbiddenException);
     await expect(service.book(user, "poultry", { farmId: "f2" })).rejects.toThrow("access to this farm");
