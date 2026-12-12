@@ -3,10 +3,40 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AddTaxRateDto, CreateTaxCodeDto, UpdateTaxCodeDto } from "./dto/fin.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import { dayString, parseDay } from "./fin-ledger.service";
-import { TaxPart, effectiveBasisPoints, rateOn, rateToBasisPoints } from "./fin-tax-math";
+import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
+import { TaxPart, effectiveBasisPoints, rateOn, rateToBasisPoints, splitTaxByParts } from "./fin-tax-math";
 
 const NONE_CODE = "NONE";
 const EPOCH = new Date("2000-01-01T00:00:00.000Z");
+
+/**
+ * A document's tax shown part by part (VAT, NHIL, GETFund...). Each line's tax is split by the parts of its code's rate on the document date,
+ * to the pesewa, so the parts always add up to the tax charged. Lines on a single-rate code appear under the code's name.
+ */
+export async function taxBreakdown(db: FinDb | PrismaService, companyId: string, on: Date, lines: { taxCodeId: string | null; lineTax: { toString(): string } }[]): Promise<{ name: string; amount: string }[]> {
+  const ids = [...new Set(lines.filter((l) => l.taxCodeId).map((l) => l.taxCodeId as string))];
+  if (ids.length === 0) return [];
+  const codes = await db.finTaxCode.findMany({ where: { companyId, id: { in: ids } }, include: { rates: true } });
+  const byId = new Map(codes.map((c) => [c.id, c]));
+  const totals = new Map<string, number>();
+  const order: string[] = [];
+  const add = (name: string, p: number) => {
+    if (!totals.has(name)) order.push(name);
+    totals.set(name, (totals.get(name) ?? 0) + p);
+  };
+  for (const l of lines) {
+    const tax = decimalToPesewas(l.lineTax as never);
+    if (!l.taxCodeId || tax === 0) continue;
+    const code = byId.get(l.taxCodeId);
+    const rate = code ? rateOn(code.rates, on) : null;
+    const parts = rate && Array.isArray(rate.parts) ? (rate.parts as TaxPart[]) : null;
+    if (parts && parts.length > 1) {
+      const split = splitTaxByParts(tax, parts.map((p) => ({ ratePercent: p.ratePercent, onTop: p.onTop })));
+      parts.forEach((p, i) => add(p.name, split[i]));
+    } else add(code?.name ?? "Tax", tax);
+  }
+  return order.map((name) => ({ name, amount: pesewasToDecimal(totals.get(name) ?? 0) }));
+}
 
 /** "15" -> "15.0000": normalised for the DECIMAL(7,4) column, validated 0-100 with at most 4 decimals. */
 function normaliseRate(value: unknown): string {

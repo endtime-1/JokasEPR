@@ -24,6 +24,7 @@ type PublicInvoice = {
     subtotal: string;
     discountTotal: string;
     taxTotal: string;
+    taxBreakdown?: { name: string; amount: string }[];
     total: string;
     paidAmount: string;
     creditedAmount: string;
@@ -250,7 +251,7 @@ export function PublicInvoicePage() {
         <div className="ml-auto mt-5 w-full max-w-xs space-y-1.5 text-sm">
           <div className="flex justify-between"><span className="text-ink/60">Subtotal</span><span className="tabular-nums">{n(inv.subtotal)}</span></div>
           {Number(inv.discountTotal) > 0 && <div className="flex justify-between"><span className="text-ink/60">Discount</span><span className="tabular-nums">- {n(inv.discountTotal)}</span></div>}
-          {Number(inv.taxTotal) > 0 && <div className="flex justify-between"><span className="text-ink/60">Tax</span><span className="tabular-nums">{n(inv.taxTotal)}</span></div>}
+          {inv.taxBreakdown && inv.taxBreakdown.length > 1 ? inv.taxBreakdown.map((t) => <div key={t.name} className="flex justify-between"><span className="text-ink/60">{t.name}</span><span className="tabular-nums">{n(t.amount)}</span></div>) : Number(inv.taxTotal) > 0 && <div className="flex justify-between"><span className="text-ink/60">Tax</span><span className="tabular-nums">{n(inv.taxTotal)}</span></div>}
           <div className="flex justify-between border-t border-line pt-1.5 text-base font-bold"><span>Total ({b.currency})</span><span className="tabular-nums">{n(inv.total)}</span></div>
           {Number(inv.paidAmount) > 0 && <div className="flex justify-between"><span className="text-ink/60">Paid</span><span className="tabular-nums">- {n(inv.paidAmount)}</span></div>}
           {Number(inv.creditedAmount) > 0 && <div className="flex justify-between"><span className="text-ink/60">Credits</span><span className="tabular-nums">- {n(inv.creditedAmount)}</span></div>}

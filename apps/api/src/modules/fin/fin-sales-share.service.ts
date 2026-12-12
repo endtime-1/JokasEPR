@@ -214,7 +214,7 @@ ${link ? `<p><a href="${esc(link)}">View or download the invoice online</a></p>`
     const [business, invoice] = await Promise.all([this.business(companyId), this.invoices.get(companyId, id)]);
     const doc: PdfInvoice = {
       number: invoice.number, displayStatus: invoice.displayStatus, issueDate: invoice.issueDate, dueDate: invoice.dueDate, subtotal: invoice.subtotal, discountTotal: invoice.discountTotal,
-      taxTotal: invoice.taxTotal, total: invoice.total, paidAmount: invoice.paidAmount, creditedAmount: invoice.creditedAmount, balanceDue: invoice.balanceDue, notes: invoice.notes, terms: invoice.terms,
+      taxTotal: invoice.taxTotal, taxBreakdown: invoice.taxBreakdown, total: invoice.total, paidAmount: invoice.paidAmount, creditedAmount: invoice.creditedAmount, balanceDue: invoice.balanceDue, notes: invoice.notes, terms: invoice.terms,
       contact: { name: invoice.contact.name, code: invoice.contact.code, email: invoice.contact.email, phone: invoice.contact.phone, tin: invoice.contact.tin, addressLine1: invoice.contact.addressLine1, addressLine2: invoice.contact.addressLine2, city: invoice.contact.city, region: invoice.contact.region },
       lines: invoice.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRatePercent: l.taxRatePercent, lineNet: l.lineNet, isCharge: l.isCharge }))
     };

@@ -24,6 +24,8 @@ export type PdfInvoice = {
   subtotal: string;
   discountTotal: string;
   taxTotal: string;
+  /** Tax part by part (VAT, NHIL...) when the codes used are composite. */
+  taxBreakdown?: { name: string; amount: string }[];
   total: string;
   paidAmount: string;
   creditedAmount: string;
@@ -167,7 +169,8 @@ export class FinPdfService {
     };
     row("Subtotal", num(inv.subtotal));
     if (Number(inv.discountTotal)) row("Discount", `- ${num(inv.discountTotal)}`);
-    if (Number(inv.taxTotal)) row("Tax", num(inv.taxTotal));
+    if (inv.taxBreakdown && inv.taxBreakdown.length > 1) for (const t of inv.taxBreakdown) row(t.name, num(t.amount));
+    else if (Number(inv.taxTotal)) row("Tax", num(inv.taxTotal));
     row(`Total ${cur}`, num(inv.total), true);
     if (Number(inv.paidAmount)) row("Paid", `- ${num(inv.paidAmount)}`);
     if (Number(inv.creditedAmount)) row("Credits", `- ${num(inv.creditedAmount)}`);

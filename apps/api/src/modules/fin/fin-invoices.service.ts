@@ -10,7 +10,7 @@ import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger
 import { FinNumberingService } from "./fin-numbering.service";
 import { PreparedLine, lineRows, prepareLines } from "./fin-sales-lines";
 import { addDays } from "./fin-sales-math";
-import { FinTaxService } from "./fin-tax.service";
+import { FinTaxService, taxBreakdown } from "./fin-tax.service";
 
 type InvoiceWithAll = Prisma.FinInvoiceGetPayload<{ include: { lines: true; contact: true } }>;
 
@@ -98,7 +98,7 @@ export class FinInvoicesService {
       }
     });
     if (!inv) throw new NotFoundException("Invoice not found.");
-    return { ...presentHeader(inv), contact: inv.contact, lines: inv.lines.map(presentLine), allocations: inv.allocations, applications: inv.applications, creditNotes: inv.creditNotes };
+    return { ...presentHeader(inv), taxBreakdown: await taxBreakdown(db, companyId, inv.issueDate, inv.lines), contact: inv.contact, lines: inv.lines.map(presentLine), allocations: inv.allocations, applications: inv.applications, creditNotes: inv.creditNotes };
   }
 
   // ─── drafts ─────────────────────────────────────────────────────────────────

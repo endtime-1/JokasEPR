@@ -274,6 +274,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
               <div><p className="text-xs uppercase tracking-wide text-ink/45">Credited</p><p className="text-lg font-bold tabular-nums">{money(inv.creditedAmount)}</p></div>
               <div><p className="text-xs uppercase tracking-wide text-ink/45">Balance due</p><p className="text-lg font-bold tabular-nums text-brand">{money(inv.balanceDue)}</p></div>
             </div>
+            {inv.taxBreakdown && inv.taxBreakdown.length > 1 && <p className="mt-3 text-xs text-ink/60">Tax: {inv.taxBreakdown.map((t) => `${t.name} ${money(t.amount)}`).join(" · ")}</p>}
             <div className="mt-3"><BaseValueNote currency={inv.currency} base={base} rate={inv.exchangeRate} baseTotal={inv.baseTotal} /></div>
             {(inv.allocations?.length || inv.applications?.length || inv.creditNotes?.length) ? (
               <ul className="mt-4 divide-y divide-line border-t border-line text-sm">

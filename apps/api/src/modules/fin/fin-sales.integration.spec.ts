@@ -244,6 +244,8 @@ maybe("finance v2 sales (real MySQL)", () => {
       expect(code.currentParts!.map((p) => p.name)).toEqual(["NHIL", "GETFund", "COVID-19 levy", "VAT"]);
       const inv = await issue(c, [line("Feed", 10, "100", { taxCodeId: made.id })]);
       expect(inv).toMatchObject({ taxTotal: "219.00", total: "1219.00" });
+      expect(inv.taxBreakdown).toEqual([{ name: "NHIL", amount: "25.00" }, { name: "GETFund", amount: "25.00" }, { name: "COVID-19 levy", amount: "10.00" }, { name: "VAT", amount: "159.00" }]);
+      expect((await invoices.get(c.companyId, inv.id)).taxBreakdown).toHaveLength(4);
       await expect(tax.addRate(c.companyId, user, made.id, { ratePercent: "20", effectiveFrom: ymd(1) }, meta)).rejects.toThrow(/composite code/);
       await expect(tax.create(c.companyId, user, { code: "ONE", name: "One part", effectiveFrom: "2026-01-01", parts: [{ name: "VAT", ratePercent: "15" }] } as never, meta)).rejects.toThrow(/at least two parts/);
       await tax.addRate(c.companyId, user, made.id, { effectiveFrom: ymd(1), parts: [{ name: "VAT", ratePercent: "15" }, { name: "NHIL", ratePercent: "2.5" }, { name: "GETFund", ratePercent: "2.5" }] } as never, meta);
