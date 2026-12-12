@@ -113,6 +113,7 @@ const NAV: NavItem[] = [
       { href: "/fin/accounting/opening", label: "Opening Balances" },
       { href: "/fin/accounting/import", label: "Import from file" },
       { href: "/fin/accounting/periods", label: "Periods" },
+      { href: "/fin/accounting/deferrals", label: "Prepayments & Accruals" },
       { href: "/fin/accounting/revaluation", label: "Currency Revaluation" },
       { href: "/fin/accounting/year-end", label: "Year-end Close" }
     ]

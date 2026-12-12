@@ -9705,3 +9705,41 @@ model FinExchangeRate {
   @@index([companyId, currency, rateDate])
   @@map("fin_exchange_rates")
 }
+
+// Prepayments (released a month at a time) and accruals (booked ahead, reversed the next day).
+model FinDeferral {
+  id               String   @id @default(uuid())
+  companyId        String
+  kind             String   @db.VarChar(12)
+  description      String   @db.VarChar(200)
+  amount           Decimal  @db.Decimal(15, 2)
+  startDate        DateTime @db.Date
+  months           Int      @default(1)
+  balanceAccountId String
+  expenseAccountId String
+  status           String   @default("ACTIVE") @db.VarChar(12)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  runs FinDeferralRun[]
+
+  @@index([companyId, status])
+  @@map("fin_deferrals")
+}
+
+model FinDeferralRun {
+  id             String   @id @default(uuid())
+  deferralId     String
+  period         String   @db.VarChar(7)
+  kind           String   @db.VarChar(10)
+  entryDate      DateTime @db.Date
+  amount         Decimal  @db.Decimal(15, 2)
+  journalEntryId String?
+  createdAt      DateTime @default(now())
+
+  deferral FinDeferral @relation(fields: [deferralId], references: [id], onDelete: Restrict)
+
+  @@unique([deferralId, period, kind])
+  @@map("fin_deferral_runs")
+}

@@ -42,6 +42,7 @@ const CARDS = [
   { href: "/fin/accounting/trial-balance", title: "Trial Balance", text: "Check that total debits equal total credits, and drill into any account.", icon: Calculator },
   { href: "/fin/accounting/import", title: "Import from file", text: "Bring in customers, suppliers, items and opening balances from QuickBooks, Sage or Excel.", icon: FileUp },
   { href: "/fin/accounting/opening", title: "Opening Balances", text: "Start the new books: what the business owned and owed on the day before go-live.", icon: Landmark },
+  { href: "/fin/accounting/deferrals", title: "Prepayments & accruals", text: "Spread a prepaid cost over months, or book a cost before its bill arrives.", icon: Calculator },
   { href: "/fin/accounting/revaluation", title: "Currency revaluation", text: "Restate open foreign invoices and bills at the closing rate.", icon: Calculator },
   { href: "/fin/accounting/periods", title: "Periods", text: "Close finished periods so their numbers can no longer change.", icon: Lock }
 ];
