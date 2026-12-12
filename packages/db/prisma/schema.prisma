@@ -9606,3 +9606,27 @@ model ReportWorkspace {
 
   @@index([companyId, userId, deletedAt])
 }
+
+// A standing instruction for the bank statement: "a line containing X is account Y".
+// It only suggests; the entry is posted when a person clicks "Post suggested".
+model FinBankRule {
+  id               String   @id @default(uuid())
+  companyId        String
+  name             String   @db.VarChar(80)
+  // null = every account of the company
+  paymentAccountId String?
+  direction        String   @default("ANY") @db.VarChar(3)
+  // Words to look for in the line text, separated by commas: any one of them is enough.
+  contains         String   @db.VarChar(200)
+  minAmount        Decimal? @db.Decimal(15, 2)
+  maxAmount        Decimal? @db.Decimal(15, 2)
+  counterAccountId String
+  priority         Int      @default(100)
+  isActive         Boolean  @default(true)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([companyId, isActive, priority])
+  @@map("fin_bank_rules")
+}

@@ -1,5 +1,5 @@
 import { Transform, Type } from "class-transformer";
-import { IsBoolean, IsDateString, IsDefined, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { Allow, IsBoolean, IsDateString, IsDefined, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
 
 const PAY_METHODS = ["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CHEQUE", "CARD"] as const;
 const ACCOUNT_TYPES = ["CASH", "BANK", "MOBILE_MONEY", "PROVIDER"] as const;
@@ -152,4 +152,34 @@ export class ReopenReconDto {
 
 export class IgnoreLineDto {
   @IsOptional() @bool() @IsBoolean() ignore?: boolean;
+}
+
+// ─── bank rules ──────────────────────────────────────────────────────────────
+
+export class CreateBankRuleDto {
+  @IsString() @MinLength(2) @MaxLength(80) name!: string;
+  /** Words to look for, separated by commas; one is enough. */
+  @IsString() @MinLength(2) @MaxLength(200) contains!: string;
+  @IsOptional() @IsEnum(["IN", "OUT", "ANY"]) direction?: "IN" | "OUT" | "ANY";
+  @IsOptional() @IsUUID() paymentAccountId?: string;
+  @IsOptional() @Allow() minAmount?: string | number | null;
+  @IsOptional() @Allow() maxAmount?: string | number | null;
+  @IsUUID() counterAccountId!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(9999) priority?: number;
+}
+
+export class UpdateBankRuleDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(200) contains?: string;
+  @IsOptional() @IsEnum(["IN", "OUT", "ANY"]) direction?: "IN" | "OUT" | "ANY";
+  @IsOptional() @Allow() paymentAccountId?: string | null;
+  @IsOptional() @Allow() minAmount?: string | number | null;
+  @IsOptional() @Allow() maxAmount?: string | number | null;
+  @IsOptional() @IsUUID() counterAccountId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(9999) priority?: number;
+  @IsOptional() @bool() @IsBoolean() isActive?: boolean;
+}
+
+export class ApplyBankRulesDto {
+  @IsUUID() paymentAccountId!: string;
 }

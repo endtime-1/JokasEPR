@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Headers, Ip, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequirePermissions } from "../../common/decorators/permissions.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
+import { FinBankRulesService } from "./fin-bank-rules.service";
 import {
-  BankingListQueryDto, CloseReconDto, CreateFromLineDto, CreatePaymentAccountDto, CreateTransferDto, IgnoreLineDto, ImportStatementDto, MakePaymentDto, MatchLineDto,
+  ApplyBankRulesDto, CreateBankRuleDto, UpdateBankRuleDto, BankingListQueryDto, CloseReconDto, CreateFromLineDto, CreatePaymentAccountDto, CreateTransferDto, IgnoreLineDto, ImportStatementDto, MakePaymentDto, MatchLineDto,
   PeekStatementDto, ReconQueryDto, ReconReportQueryDto, ReopenReconDto, UpdatePaymentAccountDto
 } from "./dto/fin-banking.dto";
 import { VoidDto } from "./dto/fin-sales.dto";
@@ -24,7 +25,8 @@ export class FinBankingController {
     private readonly accounts: FinPaymentAccountsService,
     private readonly bank: FinBankPaymentsService,
     private readonly online: FinOnlinePaymentsService,
-    private readonly recon: FinReconciliationService
+    private readonly recon: FinReconciliationService,
+    private readonly rules: FinBankRulesService
   ) {}
 
   // ─── payment accounts ──────────────────────────────────────────────────────
@@ -123,7 +125,36 @@ export class FinBankingController {
   @Get("reconciliation/lines") @RequirePermissions(P.FIN_BANKING_VIEW)
   async lines(@CurrentUser() u: AuthenticatedUser, @Query() q: ReconQueryDto) {
     const { rows, total, page, take, counts } = await this.recon.listLines(u.companyId, q);
-    return { data: rows, meta: { total, page, take, counts } };
+    const hits = await this.rules.suggest(u.companyId, rows.filter((r) => r.status === "UNMATCHED"));
+    return { data: rows.map((r) => ({ ...r, rule: hits.get(r.id) ?? null })), meta: { total, page, take, counts } };
+  }
+
+  // ─── bank rules ────────────────────────────────────────────────────────────
+
+  @Get("rules") @RequirePermissions(P.FIN_BANKING_VIEW)
+  async listRules(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.rules.list(u.companyId) };
+  }
+
+  @Post("rules") @RequirePermissions(P.FIN_BANKING_CREATE)
+  async createRule(@CurrentUser() u: AuthenticatedUser, @Body() dto: CreateBankRuleDto, @Ip() ip: string, @Headers("user-agent") ua?: string) {
+    return { data: await this.rules.create(u.companyId, u.id, dto, { ipAddress: ip, userAgent: ua }) };
+  }
+
+  /** Posts every unmatched line that a rule fits. Posting money needs the posting permission. */
+  @Post("rules/apply") @RequirePermissions(P.FIN_BANKING_POST)
+  async applyRules(@CurrentUser() u: AuthenticatedUser, @Body() dto: ApplyBankRulesDto, @Ip() ip: string, @Headers("user-agent") ua?: string) {
+    return { data: await this.rules.apply(u.companyId, u.id, dto.paymentAccountId, { ipAddress: ip, userAgent: ua }) };
+  }
+
+  @Patch("rules/:id") @RequirePermissions(P.FIN_BANKING_CREATE)
+  async updateRule(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: UpdateBankRuleDto, @Ip() ip: string, @Headers("user-agent") ua?: string) {
+    return { data: await this.rules.update(u.companyId, u.id, id, dto, { ipAddress: ip, userAgent: ua }) };
+  }
+
+  @Delete("rules/:id") @RequirePermissions(P.FIN_BANKING_CREATE)
+  async deleteRule(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Ip() ip: string, @Headers("user-agent") ua?: string) {
+    return { data: await this.rules.remove(u.companyId, u.id, id, { ipAddress: ip, userAgent: ua }) };
   }
 
   @Get("reconciliation/ledger") @RequirePermissions(P.FIN_BANKING_VIEW)

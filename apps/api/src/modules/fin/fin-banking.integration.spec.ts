@@ -8,6 +8,7 @@ import { UnauthorizedException } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { FinAccountsService } from "./fin-accounts.service";
 import { FinAuditService } from "./fin-audit.service";
+import { FinBankRulesService } from "./fin-bank-rules.service";
 import { FinBankPaymentsService } from "./fin-bank-payments.service";
 import { FinContactsService } from "./fin-contacts.service";
 import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
@@ -778,6 +779,35 @@ maybe("finance v2 banking (real MySQL)", () => {
       await expect(recon.createFromLine(c.companyId, user, feeLine.id, { counterAccountId: await c.acc("6700") }, meta)).rejects.toThrow(/unmatched line/);
       await trialBalanced(c);
     });
+
+    it("bank rules suggest an account for matching lines and post them on request", async () => {
+      const { c } = await bankWithBooks();
+      const rules = new FinBankRulesService(prisma as never, new FinAuditService(prisma as never), recon);
+      const fees = await c.acc("6700"), interest = await c.acc("4800");
+      await expect(rules.create(c.companyId, user, { name: "x", contains: " , ", counterAccountId: fees } as never, meta)).rejects.toThrow(/at least one word/);
+      await expect(rules.create(c.companyId, user, { name: "Heading", contains: "fee", counterAccountId: await c.acc("6000") } as never, meta)).rejects.toThrow(/cannot be posted to/);
+      await rules.create(c.companyId, user, { name: "Bank fees", contains: "account fee, sms alert", direction: "OUT", counterAccountId: fees } as never, meta);
+      await rules.create(c.companyId, user, { name: "Interest", contains: "interest", direction: "IN", counterAccountId: interest } as never, meta);
+      await importCsv(c, c.bank.id, [[dmy(-1), "MONTHLY ACCOUNT FEE", "", "15.00", "", "-15.00"], [dmy(-1), "SMS ALERT CHARGE", "", "2.00", "", "-17.00"], [dmy(0), "INTEREST", "", "", "4.00", "-13.00"], [dmy(0), "UNKNOWN THING", "", "9.00", "", "-22.00"]]);
+      const unmatched = await lines(c, c.bank.id, "UNMATCHED");
+      const hits = await rules.suggest(c.companyId, unmatched);
+      expect(unmatched.filter((l) => hits.has(l.id)).map((l) => l.description).sort()).toEqual(["INTEREST", "MONTHLY ACCOUNT FEE", "SMS ALERT CHARGE"]);
+      const before = await paBalance(c, c.bank.id);
+      const done = await rules.apply(c.companyId, user, c.bank.id, meta);
+      expect(done).toMatchObject({ posted: 3, remaining: 0 });
+      expect(done.failed).toEqual([]);
+      expect(await balance(c, "6700")).toBe(17);
+      expect(await balance(c, "4800")).toBe(-4);
+      expect(await paBalance(c, c.bank.id)).toBe(before - 17 + 4);
+      expect((await lines(c, c.bank.id, "UNMATCHED")).map((l) => l.description)).toEqual(["UNKNOWN THING"]);
+      expect(await rules.apply(c.companyId, user, c.bank.id, meta)).toMatchObject({ posted: 0 }); // nothing posts twice
+      const list = await rules.list(c.companyId);
+      await rules.update(c.companyId, user, list[0].id, { isActive: false }, meta);
+      await rules.remove(c.companyId, user, list[1].id, meta);
+      expect((await rules.list(c.companyId)).map((r) => r.isActive)).toEqual([false]);
+      await trialBalanced(c);
+    });
+
 
     it("refuses to create a transaction against the bank's own account, a heading or a closed period", async () => {
       const { c } = await bankWithBooks();

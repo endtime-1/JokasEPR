@@ -10,7 +10,7 @@ import { BankingTabs, PayAccount, Pager, control, useLedgerAccounts, usePayAccou
 import { money } from "./fin-sales-parts";
 import { useFinHeader } from "./fin-shell";
 
-type Line = { id: string; date: string; description: string; reference: string | null; amount: string; balance: string | null; status: "UNMATCHED" | "MATCHED" | "IGNORED"; matchMethod: string | null; ledger: { reference: string; description: string; voided: boolean } | null };
+type Line = { id: string; date: string; description: string; reference: string | null; amount: string; balance: string | null; status: "UNMATCHED" | "MATCHED" | "IGNORED"; matchMethod: string | null; ledger: { reference: string; description: string; voided: boolean } | null; rule?: { ruleId: string; ruleName: string; counterAccount: string } | null };
 type Candidate = { journalLineId: string; entryId: string; date: string; reference: string; description: string; amount: string; sameAmount?: boolean; daysApart?: number };
 type Report = {
   account: { id: string; name: string; reconcileFrom: string | null };
@@ -32,7 +32,7 @@ function ReconcileInner() {
   const sp = useSearchParams();
   const { accounts, loading } = usePayAccounts();
   const [accountId, setAccountId] = useState(sp.get("account") ?? "");
-  const [tab, setTab] = useState<"match" | "import" | "report">("match");
+  const [tab, setTab] = useState<"match" | "import" | "rules" | "report">("match");
   const [version, setVersion] = useState(0); // bumped after any change so every tab reloads
   const bump = () => setVersion((v) => v + 1);
   useEffect(() => {
@@ -51,7 +51,7 @@ function ReconcileInner() {
           {account && <span className="text-sm text-ink/55">Books say <b className="tabular-nums text-ink">{money(account.balance)}</b> · {account.reconciledThrough ? `reconciled to ${account.reconciledThrough}` : "not reconciled yet"}</span>}
           <div className="flex-1" />
           <div className="flex gap-1">
-            {([["match", "Match"], ["import", "Import statement"], ["report", "Report"]] as const).map(([k, l]) => (
+            {([["match", "Match"], ["import", "Import statement"], ["rules", "Rules"], ["report", "Report"]] as const).map(([k, l]) => (
               <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-3.5 py-2 text-sm font-medium ${tab === k ? "bg-brand text-white" : "text-ink/65 hover:bg-field"}`}>{l}</button>
             ))}
           </div>
@@ -59,6 +59,7 @@ function ReconcileInner() {
         {!account && !loading && <div className="app-card px-6 py-10 text-center text-ink/55">Add a payment account first.</div>}
         {account && tab === "import" && <ImportTab account={account} onDone={() => { bump(); setTab("match"); }} />}
         {account && tab === "match" && <MatchTab key={`m${version}`} account={account} onChanged={bump} />}
+        {account && tab === "rules" && <RulesTab key={`u${version}`} account={account} />}
         {account && tab === "report" && <ReportTab key={`r${version}`} account={account} onChanged={bump} />}
       </div>
     </FinGuard>
@@ -227,6 +228,20 @@ function MatchTab({ account, onChanged }: { account: PayAccount; onChanged: () =
       setBusyId("");
     }
   }
+  async function applyRules() {
+    if (!window.confirm("Post every line a rule suggests? Each one becomes a ledger entry and is matched.")) return;
+    setMsg("");
+    try {
+      const r = await finSend<{ posted: number; failed: { description: string; message: string }[]; remaining: number }>("POST", "/banking/rules/apply", { paymentAccountId: account.id });
+      const bits = [`${r.data.posted} line${r.data.posted === 1 ? "" : "s"} posted.`];
+      if (r.data.failed.length) bits.push(`${r.data.failed.length} could not be posted (${r.data.failed[0].message}).`);
+      if (r.data.remaining) bits.push(`${r.data.remaining} more are waiting: press the button again.`);
+      setMsg(bits.join(" "));
+      onChanged();
+    } catch (e) {
+      setMsg(errMsg(e));
+    }
+  }
   async function auto() {
     setMsg("");
     try {
@@ -247,6 +262,7 @@ function MatchTab({ account, onChanged }: { account: PayAccount; onChanged: () =
           <button key={k} onClick={() => { list.setPage(() => 1); setStatus(k); }} className={`rounded-lg px-3 py-1.5 text-sm ${status === k ? "bg-ink/10 font-semibold" : "text-ink/60 hover:bg-field"}`}>{l}{k !== "all" && counts[k] !== undefined ? ` (${counts[k]})` : ""}</button>
         ))}
         <div className="flex-1" />
+        {canPost && list.rows.some((r) => r.rule) && <button className="app-button-secondary" onClick={applyRules}>Post lines the rules suggest</button>}
         {canEdit && <button className="app-button-secondary" onClick={auto}>Match automatically</button>}
       </div>
       <div className="app-card overflow-x-auto">
@@ -256,7 +272,7 @@ function MatchTab({ account, onChanged }: { account: PayAccount; onChanged: () =
             {list.rows.map((l) => (
               <tr key={l.id}>
                 <td className="whitespace-nowrap px-4 py-2.5">{l.date}</td>
-                <td className="px-4 py-2.5">{l.description}{l.reference ? <span className="block text-xs text-ink/50">{l.reference}</span> : null}</td>
+                <td className="px-4 py-2.5">{l.description}{l.reference ? <span className="block text-xs text-ink/50">{l.reference}</span> : null}{l.status === "UNMATCHED" && l.rule ? <span className="block text-xs text-brand">Rule “{l.rule.ruleName}” → {l.rule.counterAccount}</span> : null}</td>
                 <td className={`px-4 py-2.5 text-right tabular-nums ${Number(l.amount) < 0 ? "text-red-600" : ""}`}>{money(l.amount)}</td>
                 <td className="px-4 py-2.5 text-xs">
                   {l.status === "MATCHED" && l.ledger && <>{l.ledger.reference}{l.ledger.voided && <Badge variant="danger" className="ml-1">voided</Badge>}<span className="block text-ink/50">{l.matchMethod?.toLowerCase()}</span></>}
@@ -367,6 +383,96 @@ function CreateModal({ line, onClose, onDone }: { line: Line | null; onClose: ()
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ─── rules ───────────────────────────────────────────────────────────────────
+
+type BankRule = { id: string; name: string; paymentAccountId: string | null; direction: string; contains: string; minAmount: string | null; maxAmount: string | null; counterAccount: string; priority: number; isActive: boolean };
+
+function RulesTab({ account }: { account: PayAccount }) {
+  const canEdit = useFinPermission("fin.banking.create");
+  const ledger = useLedgerAccounts(["EXPENSE", "REVENUE", "LIABILITY", "ASSET", "EQUITY"]);
+  const [rules, setRules] = useState<BankRule[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [contains, setContains] = useState("");
+  const [direction, setDirection] = useState("ANY");
+  const [thisOnly, setThisOnly] = useState(false);
+  const [counter, setCounter] = useState("");
+  const [min, setMin] = useState("");
+  const [max, setMax] = useState("");
+  const load = () => finGet<BankRule[]>("/banking/rules").then((r) => setRules(r.data)).catch((e) => setError(errMsg(e, "Could not load the rules.")));
+  useEffect(() => { load(); }, []);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    try {
+      await finSend("POST", "/banking/rules", { name, contains, direction, counterAccountId: counter, ...(thisOnly ? { paymentAccountId: account.id } : {}), ...(min.trim() ? { minAmount: min.trim() } : {}), ...(max.trim() ? { maxAmount: max.trim() } : {}) });
+      setName(""); setContains(""); setMin(""); setMax("");
+      await load();
+    } catch (err) {
+      setError(errMsg(err, "Could not save the rule."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function toggle(r: BankRule) {
+    try { await finSend("PATCH", `/banking/rules/${r.id}`, { isActive: !r.isActive }); await load(); } catch (err) { setError(errMsg(err)); }
+  }
+  async function remove(r: BankRule) {
+    if (!window.confirm(`Delete the rule "${r.name}"? Entries it already made stay.`)) return;
+    try { await finSend("DELETE", `/banking/rules/${r.id}`); await load(); } catch (err) { setError(errMsg(err)); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink/65">A rule says: a statement line containing these words goes to this account. Rules only suggest. Nothing is posted until someone presses “Post lines the rules suggest” on the Match tab. The first rule that fits wins (lowest priority number first).</p>
+      <ErrorNote message={error} />
+      {canEdit && (
+        <form onSubmit={add} className="app-card grid gap-3 p-4 md:grid-cols-3">
+          <FormField label="Rule name" required><input className={control} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder="MTN charges" /></FormField>
+          <FormField label="Line contains (commas = any of)" required><input className={control} value={contains} onChange={(e) => setContains(e.target.value)} maxLength={200} required placeholder="mtn, momo fee" /></FormField>
+          <FormField label="Goes to account" required>
+            <select className={control} value={counter} onChange={(e) => setCounter(e.target.value)} required>
+              <option value="">Choose an account…</option>
+              {ledger.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+            </select>
+          </FormField>
+          <FormField label="Money">
+            <select className={control} value={direction} onChange={(e) => setDirection(e.target.value)}>
+              <option value="ANY">In or out</option><option value="OUT">Money out only</option><option value="IN">Money in only</option>
+            </select>
+          </FormField>
+          <FormField label="Smallest amount (optional)"><input className={control} value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" /></FormField>
+          <FormField label="Largest amount (optional)"><input className={control} value={max} onChange={(e) => setMax(e.target.value)} inputMode="decimal" /></FormField>
+          <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={thisOnly} onChange={(e) => setThisOnly(e.target.checked)} /> Only for {account.name} (otherwise every account)</label>
+          <div className="flex justify-end"><button type="submit" className="app-button-primary" disabled={busy || !counter}>{busy ? <Spinner size="xs" /> : null} Add rule</button></div>
+        </form>
+      )}
+      <div className="app-card overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="border-b border-line text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-4 py-3">Rule</th><th className="px-4 py-3">When a line contains</th><th className="px-4 py-3">Goes to</th><th className="px-4 py-3">Applies to</th><th className="w-40" /></tr></thead>
+          <tbody className="divide-y divide-line">
+            {rules.map((r) => (
+              <tr key={r.id} className={r.isActive ? "" : "opacity-50"}>
+                <td className="px-4 py-2.5 font-medium">{r.name}</td>
+                <td className="px-4 py-2.5">{r.contains}{r.direction !== "ANY" ? <span className="block text-xs text-ink/50">{r.direction === "OUT" ? "money out only" : "money in only"}</span> : null}{r.minAmount || r.maxAmount ? <span className="block text-xs text-ink/50">{r.minAmount ? `from ${money(r.minAmount)} ` : ""}{r.maxAmount ? `up to ${money(r.maxAmount)}` : ""}</span> : null}</td>
+                <td className="px-4 py-2.5">{r.counterAccount}</td>
+                <td className="px-4 py-2.5 text-xs">{r.paymentAccountId ? (r.paymentAccountId === account.id ? account.name : "one account") : "every account"}</td>
+                <td className="space-x-3 px-4 py-2.5 text-right text-xs">
+                  {canEdit && <button className="text-brand hover:underline" onClick={() => toggle(r)}>{r.isActive ? "Switch off" : "Switch on"}</button>}
+                  {canEdit && <button className="text-red-600 hover:underline" onClick={() => remove(r)}>Delete</button>}
+                </td>
+              </tr>
+            ))}
+            {rules.length === 0 && <tr><td colSpan={5} className="px-4 py-10 text-center text-ink/50">No rules yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

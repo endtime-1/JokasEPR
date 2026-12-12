@@ -8,6 +8,7 @@ import { FinBankingController } from "./fin-banking.controller";
 import { FinOnlinePaymentsService, FinPaymentProviders } from "./fin-online-payments.service";
 import { FinPaymentAccountsService } from "./fin-payment-accounts.service";
 import { FinReconciliationService } from "./fin-reconciliation.service";
+import { FinBankRulesService } from "./fin-bank-rules.service";
 import { FinWebhooksController } from "./fin-webhooks.controller";
 import { FinContactsController, FinTaxController } from "./fin-contacts.controller";
 import { FinContactsService } from "./fin-contacts.service";
@@ -87,7 +88,7 @@ import { FinTaxService } from "./fin-tax.service";
     FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinPlanningService, FinGroupService, FinAssetsService, FinInboxScheduler, FinLiveService, FinProfitabilityService, FinOtherIncomeService, FinInboxService, FinPayrollService, FinBooksService, { provide: APP_INTERCEPTOR, useClass: FinBookInterceptor }, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
-    FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService,
+    FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService, FinBankRulesService,
     FinIntegrationsService, FinIntegrationsScheduler, { provide: SALES_ORDER_SOURCE, useClass: PrismaSalesOrderSource },
     FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
   ],
