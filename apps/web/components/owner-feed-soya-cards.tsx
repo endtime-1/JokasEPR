@@ -35,7 +35,6 @@ export function OwnerFeedCards({ section, filters }: { section: DashboardSection
       </div>
       <div className={line}>
         {inStock && <MetricCard card={inStock} skin={STOCK} />}
-        {inStock && section.stock?.map((feed) => <MetricCard key={feed.name} card={{ ...inStock, key: feed.name, label: feed.name, sub: "in stock", value: feed.kg }} skin={STOCK} />)}
       </div>
     </div>
   );
