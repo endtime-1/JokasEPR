@@ -599,7 +599,7 @@ maybe("finance v2 sales (real MySQL)", () => {
       expect(await ids({ search: overdue.number! })).toEqual([overdue.id]);
 
       const all = await invoices.list(c.companyId, {});
-      expect(all.totals).toEqual({ invoiced: "1000.00", paid: "500.00", credited: "0.00", outstanding: "500.00", overdue: "100.00" });
+      expect(all.totals).toEqual({ invoiced: "1000.00", paid: "500.00", credited: "0.00", outstanding: "500.00", overdue: "100.00", baseCurrency: "GHS", foreign: [] });
       // the outstanding figure agrees with the ledger's receivables account
       expect(await ledgerBalance(c, "1210")).toBe(500);
     });
