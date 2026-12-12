@@ -113,6 +113,7 @@ const NAV: NavItem[] = [
       { href: "/fin/accounting/opening", label: "Opening Balances" },
       { href: "/fin/accounting/import", label: "Import from file" },
       { href: "/fin/accounting/periods", label: "Periods" },
+      { href: "/fin/accounting/revaluation", label: "Currency Revaluation" },
       { href: "/fin/accounting/year-end", label: "Year-end Close" }
     ]
   },
@@ -144,6 +145,7 @@ const NAV: NavItem[] = [
       { href: "/fin/settings", label: "Business & Numbering" },
       { href: "/fin/settings/companies", label: "Companies" },
       { href: "/fin/settings/tax", label: "Tax" },
+      { href: "/fin/settings/currencies", label: "Currencies & Rates" },
       { href: "/fin/settings/integrations", label: "Integrations" },
       { href: "/fin/settings/audit-log", label: "Audit Log" }
     ]

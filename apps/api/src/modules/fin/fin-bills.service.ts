@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { BillLineDto, BillQueryDto, CreateBillDto, UpdateBillDto } from "./dto/fin-purchases.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
+import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
+import { openBalanceInBase, rateText, toBase } from "./fin-fx-math";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
 import { FinNumberingService } from "./fin-numbering.service";
@@ -84,19 +86,23 @@ export class FinBillsService {
       ...(q.from || q.to ? { billDate: { ...(q.from ? { gte: parseDay(q.from) } : {}), ...(q.to ? { lte: parseDay(q.to) } : {}) } } : {}),
       ...(search ? { OR: [{ number: { contains: search } }, { supplierRef: { contains: search } }, { contact: { name: { contains: search } } }] } : {})
     };
-    const posted: Prisma.FinBillWhereInput = { ...where, status: "POSTED" };
-    const [rows, total, sums, overdue] = await Promise.all([
+    // Totals are in the base currency; foreign-currency bills are totalled separately in their own currency (never added to cedis).
+    const base = await baseCurrencyOf(this.prisma, companyId);
+    const posted: Prisma.FinBillWhereInput = { ...where, status: "POSTED", currency: base };
+    const postedForeign: Prisma.FinBillWhereInput = { ...where, status: "POSTED", currency: { not: base } };
+    const [rows, total, sums, overdue, foreign] = await Promise.all([
       this.prisma.finBill.findMany({ where, include: { contact: { select: { id: true, code: true, name: true } } }, orderBy: [{ billDate: "desc" }, { createdAt: "desc" }], skip: (page - 1) * take, take }),
       this.prisma.finBill.count({ where }),
       this.prisma.finBill.aggregate({ where: posted, _sum: { total: true, paidAmount: true, debitedAmount: true, balanceDue: true } }),
-      this.prisma.finBill.aggregate({ where: { ...posted, paymentStatus: unpaid, dueDate: { lt: today } }, _sum: { balanceDue: true } })
+      this.prisma.finBill.aggregate({ where: { ...posted, paymentStatus: unpaid, dueDate: { lt: today } }, _sum: { balanceDue: true } }),
+      this.prisma.finBill.groupBy({ by: ["currency"], where: postedForeign, _sum: { total: true, balanceDue: true } })
     ]);
     return {
       rows: rows.map((r) => ({ ...presentBill(r), contact: r.contact })),
       total,
       page,
       take,
-      totals: { billed: money(sums._sum.total), paid: money(sums._sum.paidAmount), debited: money(sums._sum.debitedAmount), outstanding: money(sums._sum.balanceDue), overdue: money(overdue._sum.balanceDue) }
+      totals: { billed: money(sums._sum.total), paid: money(sums._sum.paidAmount), debited: money(sums._sum.debitedAmount), outstanding: money(sums._sum.balanceDue), overdue: money(overdue._sum.balanceDue), baseCurrency: base, foreign: foreign.map((g) => ({ currency: g.currency, billed: money(g._sum.total), outstanding: money(g._sum.balanceDue) })) }
     };
   }
 
@@ -128,7 +134,7 @@ export class FinBillsService {
     const rows = new Map<string, { contact: { id: string; code: string; name: string }; total: number } & Record<B, number>>();
     const totals: Record<B | "total", number> = { current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
     for (const b of open) {
-      const owed = decimalToPesewas(b.balanceDue);
+      const owed = openBalanceInBase({ total: decimalToPesewas(b.total), baseTotal: decimalToPesewas(b.baseTotal), balanceDue: decimalToPesewas(b.balanceDue) });
       if (owed <= 0) continue;
       const late = Math.floor((today.getTime() - b.dueDate.getTime()) / 86_400_000);
       const k: B = late <= 0 ? "current" : late <= 30 ? "d1_30" : late <= 60 ? "d31_60" : late <= 90 ? "d61_90" : "d90_plus";
@@ -152,6 +158,7 @@ export class FinBillsService {
     const dueDate = dto.dueDate ? parseDay(dto.dueDate) : addDays(billDate, contact.paymentTermsDays);
     if (dueDate.getTime() < billDate.getTime()) throw new BadRequestException("The due date cannot be before the bill date.");
     const { lines, totals } = await this.prepareLines(db, companyId, dto.lines, billDate);
+    const fx = await resolveRate(db, companyId, dto.currency, billDate, dto.exchangeRate);
     const created = await db.finBill.create({
       data: {
         companyId,
@@ -159,7 +166,8 @@ export class FinBillsService {
         supplierRef: dto.supplierRef?.trim() || null,
         billDate,
         dueDate,
-        currency: "GHS",
+        currency: fx.currency,
+        exchangeRate: fx.rate,
         subtotal: pesewasToDecimal(totals.subtotal),
         discountTotal: pesewasToDecimal(totals.discountTotal),
         taxTotal: pesewasToDecimal(totals.taxTotal),
@@ -188,6 +196,14 @@ export class FinBillsService {
       const data: Prisma.FinBillUncheckedUpdateInput = { contactId, billDate, dueDate, updatedById: userId };
       if (dto.supplierRef !== undefined) data.supplierRef = dto.supplierRef?.trim() || null;
       if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
+      // Currency and rate: re-worked when either was sent or the date moved; otherwise kept as it was.
+      if (dto.currency !== undefined || dto.exchangeRate !== undefined || dto.billDate) {
+        const currencyChanged = dto.currency !== undefined && dto.currency.toUpperCase() !== bill.currency;
+        const keepRate = dto.exchangeRate === undefined && !dto.billDate && !currencyChanged;
+        const fx = await resolveRate(tx, companyId, dto.currency ?? bill.currency, billDate, dto.exchangeRate ?? (keepRate ? bill.exchangeRate.toString() : undefined));
+        data.currency = fx.currency;
+        data.exchangeRate = fx.rate;
+      }
       const stored = dto.lines ? null : await tx.finBillLine.findMany({ where: { billId: id }, orderBy: { lineNo: "asc" } });
       const source: BillLineDto[] = dto.lines ?? stored!.map((l) => ({ description: l.description, quantity: l.quantity.toString(), unitCost: l.unitCost.toString(), discountPercent: l.discountPercent.toString(), taxCodeId: l.taxCodeId, accountId: l.accountId, itemId: l.itemId }));
       const { lines, totals } = await this.prepareLines(tx, companyId, source, billDate);
@@ -229,6 +245,11 @@ export class FinBillsService {
     if (total <= 0) throw new BadRequestException("The bill total must be above zero before it can be posted.");
     await this.ledger.assertOpenPeriod(companyId, bill.billDate, db);
 
+    // A foreign-currency bill is booked in the base currency at its rate, line by line, so the entry always balances.
+    const base = await baseCurrencyOf(db, companyId);
+    const isForeign = bill.currency !== base;
+    const conv = (n: number) => (isForeign ? toBase(n, bill.exchangeRate.toString()) : n);
+
     // Work out where each line's cost goes. Stock lines go to the item's inventory account and into stock.
     const itemIds = [...new Set(bill.lines.map((l) => l.itemId).filter((x): x is string => !!x))];
     const items = itemIds.length ? await db.finItem.findMany({ where: { id: { in: itemIds }, companyId } }) : [];
@@ -239,8 +260,8 @@ export class FinBillsService {
     for (const l of bill.lines) {
       const net = decimalToPesewas(l.lineNet);
       const tax = decimalToPesewas(l.lineTax);
-      const cost = net + (l.taxRecoverable ? 0 : tax);
-      if (l.taxRecoverable) claimable += tax;
+      const cost = conv(net + (l.taxRecoverable ? 0 : tax));
+      if (l.taxRecoverable) claimable += conv(tax);
       if (cost === 0) continue;
       const item = l.itemId ? itemById.get(l.itemId) : undefined;
       if (l.itemId && !item) throw new BadRequestException(`Line ${l.lineNo}: the item no longer exists.`);
@@ -263,6 +284,8 @@ export class FinBillsService {
         throw new BadRequestException(`This bill has tax that can be claimed back, which is booked to ${taxAccount ? `${taxAccount.code} ${taxAccount.name}` : "the VAT account"}. That account is switched off. Switch it on in the Chart of Accounts (the business must be registered for VAT), or choose a tax code that is not claimable.`);
       }
     }
+    const baseTotal = isForeign ? [...costs.values()].reduce((n, c) => n + c.cost, 0) + claimable : total;
+    if (isForeign && baseTotal <= 0) throw new BadRequestException("At this exchange rate the bill is worth nothing in the base currency. Check the rate.");
     const number = await this.numbering.next(companyId, "BILL", db, bill.billDate);
     const isOpening = isOpeningBillRef(bill.externalRef);
     const entryLines: FinPostLine[] = isOpening
@@ -273,17 +296,17 @@ export class FinBillsService {
       : [
           ...[...costs.values()].map((c) => ({ ...c.line, debit: pesewasToDecimal(c.cost) })),
           ...(claimable > 0 ? [{ role: "tax_payable", debit: pesewasToDecimal(claimable), description: "Tax claimed back on purchases" }] : []),
-          { role: "payable", credit: pesewasToDecimal(total), description: `${number} ${bill.contact.name}` }
+          { role: "payable", credit: pesewasToDecimal(baseTotal), description: `${number} ${bill.contact.name}` }
         ];
     const entry = await this.ledger.post(
-      { companyId, userId, entryDate: bill.billDate, description: isOpening ? `Opening balance ${number} - ${bill.contact.name}` : `Bill ${number} - ${bill.contact.name}`, type: isOpening ? "OPENING" : undefined, sourceModule: "FIN_BILL", sourceId: bill.id, lines: entryLines, meta },
+      { companyId, userId, entryDate: bill.billDate, description: isOpening ? `Opening balance ${number} - ${bill.contact.name}` : `Bill ${number} - ${bill.contact.name}${isForeign ? ` (${bill.currency} ${pesewasToDecimal(total)} at ${rateText(bill.exchangeRate.toString())})` : ""}`, type: isOpening ? "OPENING" : undefined, sourceModule: "FIN_BILL", sourceId: bill.id, lines: entryLines, meta },
       db
     );
     for (const s of stockLines) {
       const moved = await this.stock.move(db, { companyId, itemId: s.itemId, date: bill.billDate, type: "PURCHASE", quantityMilli: s.qtyMilli, valuePesewas: s.cost, sourceModule: "FIN_BILL_LINE", sourceId: s.lineId, reference: number, notes: s.description, userId });
       if (moved.created) await this.stock.linkJournal(db, moved.id, entry.id);
     }
-    await db.finBill.update({ where: { id }, data: { status: "POSTED", number, postedAt: new Date(), journalEntryId: entry.id, balanceDue: pesewasToDecimal(total), paymentStatus: "UNPAID", updatedById: userId } });
+    await db.finBill.update({ where: { id }, data: { status: "POSTED", number, postedAt: new Date(), journalEntryId: entry.id, baseTotal: pesewasToDecimal(baseTotal), balanceDue: pesewasToDecimal(total), paymentStatus: "UNPAID", updatedById: userId } });
     await this.audit.write({ companyId, userId, area: "purchases", action: "POST", entityType: "FinBill", entityId: id, summary: `Posted ${number} from ${bill.contact.name} for ${pesewasToDecimal(total)}`, after: { number, total: pesewasToDecimal(total), journal: entry.reference }, ...meta }, db);
     return { id, number };
   }
@@ -453,6 +476,8 @@ export function presentBill(b: HeaderRow) {
     paymentStatus: b.paymentStatus,
     displayStatus: billDisplayStatus(b),
     currency: b.currency,
+    exchangeRate: rateText(b.exchangeRate.toString()),
+    baseTotal: money(b.baseTotal),
     subtotal: money(b.subtotal),
     discountTotal: money(b.discountTotal),
     taxTotal: money(b.taxTotal),

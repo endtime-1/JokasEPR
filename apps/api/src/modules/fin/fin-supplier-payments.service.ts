@@ -5,6 +5,8 @@ import { PrismaService } from "../prisma/prisma.service";
 import { PayBillsDto } from "./dto/fin-purchases.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import { FinBillsService } from "./fin-bills.service";
+import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
+import { carryingBase, impliedRate, paymentFx, rateText, toBase } from "./fin-fx-math";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
 import { FinNumberingService } from "./fin-numbering.service";
@@ -74,30 +76,81 @@ export class FinSupplierPaymentsService {
         if (date.getTime() < b.billDate.getTime()) throw new BadRequestException(`The payment date cannot be before ${b.number} was dated (${dayString(b.billDate)}).`);
       }
 
+      // Paying bills in a foreign currency: amounts are in that currency; the money leaving the account is in the base currency.
+      // The difference between what the bills were booked at and what was actually paid is the realised exchange gain or loss.
+      const base = await baseCurrencyOf(tx, companyId);
+      const payCur = (dto.currency || base).toUpperCase();
+      const foreignBills = allocs.map((a) => byId.get(a.billId)!).filter((b) => b.currency !== base);
+      let fx: { rate: string; baseAmount: number; carrying: Map<string, number>; carryingTotal: number; diff: number } | null = null;
+      if (payCur !== base || foreignBills.length > 0) {
+        if (payCur === base) throw new BadRequestException("Some of these bills are in a foreign currency. Choose that currency on the payment.");
+        for (const a of allocs) {
+          const b = byId.get(a.billId)!;
+          if (b.currency !== payCur) throw new BadRequestException(`${b.number} is in ${b.currency}, not ${payCur}. Record a separate payment for each currency.`);
+        }
+        if (wht > 0) throw new BadRequestException("Withholding tax is not supported on foreign-currency payments yet.");
+        let baseAmount: number;
+        let rate: string;
+        if (dto.baseAmount !== undefined && dto.baseAmount !== null && dto.baseAmount !== "") {
+          baseAmount = toPesewas(dto.baseAmount, "The amount that left the account");
+          if (baseAmount <= 0) throw new BadRequestException("The amount that left the account must be above zero.");
+          rate = impliedRate(baseAmount, total) ?? "1.00000000";
+        } else {
+          const r = await resolveRate(tx, companyId, payCur, date, dto.exchangeRate);
+          rate = r.rate;
+          baseAmount = toBase(total, rate);
+        }
+        const ids = [...new Set(allocs.map((a) => a.billId))].sort();
+        for (const bid of ids) await tx.$queryRaw(Prisma.sql`SELECT id FROM fin_bills WHERE id = ${bid} AND companyId = ${companyId} FOR UPDATE`);
+        const carrying = new Map<string, number>();
+        let carryingTotal = 0;
+        for (const a of allocs) {
+          const b = byId.get(a.billId)!;
+          const done = await tx.finBillAllocation.aggregate({ where: { billId: a.billId, payment: { status: "POSTED" } }, _sum: { amount: true, baseAmount: true } });
+          const c = carryingBase(
+            { total: decimalToPesewas(b.total), baseTotal: decimalToPesewas(b.baseTotal) },
+            { foreign: decimalToPesewas(done._sum.amount ?? 0), base: decimalToPesewas(done._sum.baseAmount ?? 0) },
+            a.amount
+          );
+          carrying.set(a.billId, c);
+          carryingTotal += c;
+        }
+        const diff = paymentFx(baseAmount, carryingTotal);
+        if (diff !== 0) await ensureWhtAccount(tx, companyId, userId, "fx_gain_loss");
+        fx = { rate, baseAmount, carrying, carryingTotal, diff };
+      }
+
       const id = randomUUID();
       const number = await this.numbering.next(companyId, "PAYMENT", tx, date);
       const note = `${number} ${contact.name}`;
       const entry = await this.ledger.post(
         {
-          companyId, userId, entryDate: date, description: `Payment ${number} - ${contact.name}`, sourceModule: "FIN_SUPPLIER_PAYMENT", sourceId: id, meta,
-          lines: [
-            { role: "payable", debit: pesewasToDecimal(total), description: note },
-            { accountId: account.id, credit: pesewasToDecimal(total - wht), description: note },
-            ...(wht > 0 ? [{ role: "wht_payable", credit: pesewasToDecimal(wht), description: `${note} withholding tax` }] : [])
-          ]
+          companyId, userId, entryDate: date, description: `Payment ${number} - ${contact.name}${fx ? ` (${payCur} ${pesewasToDecimal(total)} at ${fx.rate})` : ""}`, sourceModule: "FIN_SUPPLIER_PAYMENT", sourceId: id, meta,
+          lines: fx
+            ? [
+                { role: "payable", debit: pesewasToDecimal(fx.carryingTotal), description: note },
+                { accountId: account.id, credit: pesewasToDecimal(fx.baseAmount), description: note },
+                ...(fx.diff > 0 ? [{ role: "fx_gain_loss", credit: pesewasToDecimal(fx.diff), description: `${note} exchange gain` }] : fx.diff < 0 ? [{ role: "fx_gain_loss", debit: pesewasToDecimal(-fx.diff), description: `${note} exchange loss` }] : [])
+              ]
+            : [
+                { role: "payable", debit: pesewasToDecimal(total), description: note },
+                { accountId: account.id, credit: pesewasToDecimal(total - wht), description: note },
+                ...(wht > 0 ? [{ role: "wht_payable", credit: pesewasToDecimal(wht), description: `${note} withholding tax` }] : [])
+              ]
         },
         tx
       );
       await tx.finSupplierPayment.create({
         data: {
           id, companyId, number, contactId: contact.id, paymentDate: date, amount: pesewasToDecimal(total), method: dto.method, paidFromAccountId: account.id, withholdingAmount: pesewasToDecimal(wht),
+          ...(fx ? { currency: payCur, exchangeRate: fx.rate, baseAmount: pesewasToDecimal(fx.baseAmount), fxGainLoss: pesewasToDecimal(fx.diff) } : {}),
           reference: dto.reference?.trim() || null, notes: dto.notes?.trim() || null, journalEntryId: entry.id, createdById: userId,
-          allocations: { create: allocs.map((a) => ({ billId: a.billId, amount: pesewasToDecimal(a.amount) })) }
+          allocations: { create: allocs.map((a) => ({ billId: a.billId, amount: pesewasToDecimal(a.amount), ...(fx ? { baseAmount: pesewasToDecimal(fx.carrying.get(a.billId) ?? 0) } : {}) })) }
         }
       });
       // Always lock bills in the same order so two payments for the same bills cannot deadlock.
       for (const a of [...allocs].sort((x, y) => x.billId.localeCompare(y.billId))) await this.bills.adjustBalance(tx, companyId, a.billId, { paid: a.amount });
-      await this.audit.write({ companyId, userId, area: "purchases", action: "PAY", entityType: "FinSupplierPayment", entityId: id, summary: `Payment ${number}: ${pesewasToDecimal(total)} to ${contact.name}${wht > 0 ? ` (${pesewasToDecimal(wht)} withheld as tax)` : ""}`, after: { total: pesewasToDecimal(total), withheld: pesewasToDecimal(wht), bills: allocs.length, journal: entry.reference }, ...meta }, tx);
+      await this.audit.write({ companyId, userId, area: "purchases", action: "PAY", entityType: "FinSupplierPayment", entityId: id, summary: `Payment ${number}: ${fx ? payCur + " " : ""}${pesewasToDecimal(total)} to ${contact.name}${fx ? ` (${pesewasToDecimal(fx.baseAmount)} left the account, exchange ${fx.diff >= 0 ? "gain" : "loss"} ${pesewasToDecimal(Math.abs(fx.diff))})` : ""}${wht > 0 ? ` (${pesewasToDecimal(wht)} withheld as tax)` : ""}`, after: { total: pesewasToDecimal(total), withheld: pesewasToDecimal(wht), bills: allocs.length, journal: entry.reference }, ...meta }, tx);
       return this.get(companyId, id, tx);
     });
   }
@@ -127,6 +180,10 @@ function present(p: PaymentRow) {
     paymentDate: dayString(p.paymentDate),
     amount: money(p.amount),
     withholdingAmount: money(p.withholdingAmount),
+    currency: p.currency,
+    exchangeRate: rateText(p.exchangeRate.toString()),
+    baseAmount: money(p.baseAmount),
+    fxGainLoss: money(p.fxGainLoss),
     cashPaid: pesewasToDecimal(decimalToPesewas(p.amount) - decimalToPesewas(p.withholdingAmount)),
     method: p.method,
     paidFromAccountId: p.paidFromAccountId,

@@ -12,6 +12,7 @@ import { ErrorNote, FinGuard } from "./fin-common";
 import { Invoice, SalesLine, Totals, salesGet, useSalesLookups } from "./fin-sales-api";
 import { ContactSelect, LineEditor, SalesTabs, StatusPill, control, emptyLine, fromApiLines, money, toApiLines } from "./fin-sales-parts";
 import { useFinHeader } from "./fin-shell";
+import { BaseValueNote, CurrencyRateFields, useCurrencies } from "./fin-currency-ui";
 
 const METHODS = [["CASH", "Cash"], ["MOBILE_MONEY", "Mobile money"], ["BANK_TRANSFER", "Bank transfer"], ["CHEQUE", "Cheque"], ["CARD", "Card"]] as const;
 
@@ -71,6 +72,9 @@ export function FinInvoicesPage() {
             </div>
           ))}
         </div>
+        {Array.isArray((totals as unknown as { foreign?: unknown }).foreign) && ((totals as unknown as { foreign: { currency: string; invoiced: string; outstanding: string }[] }).foreign).length > 0 && (
+          <p className="text-sm text-ink/65">In other currencies: {((totals as unknown as { foreign: { currency: string; invoiced: string; outstanding: string }[] }).foreign).map((g) => `${g.currency} ${money(g.invoiced)} invoiced, ${money(g.outstanding)} outstanding`).join(" · ")}</p>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <input className="app-control w-56" placeholder="Search number or customer" value={search} onChange={(e) => reset(setSearch)(e.target.value)} aria-label="Search invoices" />
           <select className="app-control" value={status} onChange={(e) => reset(setStatus)(e.target.value)} aria-label="Status">
@@ -107,7 +111,7 @@ export function FinInvoicesPage() {
                   <td className="px-4 py-2.5">{r.contact?.name}</td>
                   <td className="whitespace-nowrap px-4 py-2.5">{r.issueDate}</td>
                   <td className="whitespace-nowrap px-4 py-2.5">{r.dueDate}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{money(r.total)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{r.currency && r.currency !== (totals as unknown as { baseCurrency?: string }).baseCurrency && (totals as unknown as { baseCurrency?: string }).baseCurrency ? `${r.currency} ` : ""}{money(r.total)}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{r.status === "SENT" ? money(r.balanceDue) : ""}</td>
                   <td className="px-4 py-2.5"><StatusPill status={r.displayStatus} /></td>
                 </tr>
@@ -145,6 +149,9 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
   const [terms, setTerms] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [rate, setRate] = useState("");
+  const { base } = useCurrencies();
   const [lines, setLines] = useState<SalesLine[]>([emptyLine()]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -159,6 +166,8 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
     setDueDate(i.dueDate);
     setNotes(i.notes ?? "");
     setTerms(i.terms ?? "");
+    setCurrency(i.currency ?? "");
+    setRate(i.currency && i.exchangeRate ? String(Number(i.exchangeRate)) : "");
     setLines(fromApiLines(i.lines));
   }, []);
 
@@ -174,7 +183,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
   const editable = !inv || inv.status === "DRAFT";
 
   function body() {
-    return { contactId, issueDate, ...(dueDate ? { dueDate } : {}), notes: notes.trim() || null, terms: terms.trim() || null, lines: toApiLines(lines) };
+    return { contactId, issueDate, ...(dueDate ? { dueDate } : {}), notes: notes.trim() || null, terms: terms.trim() || null, ...(currency ? { currency, ...(currency !== base && rate.trim() ? { exchangeRate: rate.trim() } : {}) } : {}), lines: toApiLines(lines) };
   }
 
   async function save(thenIssue: boolean) {
@@ -247,6 +256,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
           </div>
           <FormField label="Invoice date" required><input type="date" className={control} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} disabled={!editable} required /></FormField>
           <FormField label="Due date" hint={editable ? "Blank = customer's payment terms" : undefined}><input type="date" className={control} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!editable} /></FormField>
+          <CurrencyRateFields currency={currency} rate={rate} date={issueDate} disabled={!editable} onChange={(c, r) => { setCurrency(c); setRate(r); }} />
         </div>
 
         <LineEditor lines={lines} onChange={setLines} income={income} taxCodes={taxCodes} disabled={!editable} />
@@ -259,11 +269,12 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
         {inv && inv.status !== "DRAFT" && (
           <div className="app-card p-5">
             <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Total</p><p className="text-lg font-bold tabular-nums">{money(inv.total)}</p></div>
+              <div><p className="text-xs uppercase tracking-wide text-ink/45">Total{inv.currency && inv.currency !== base ? ` (${inv.currency})` : ""}</p><p className="text-lg font-bold tabular-nums">{money(inv.total)}</p></div>
               <div><p className="text-xs uppercase tracking-wide text-ink/45">Paid</p><p className="text-lg font-bold tabular-nums">{money(inv.paidAmount)}</p></div>
               <div><p className="text-xs uppercase tracking-wide text-ink/45">Credited</p><p className="text-lg font-bold tabular-nums">{money(inv.creditedAmount)}</p></div>
               <div><p className="text-xs uppercase tracking-wide text-ink/45">Balance due</p><p className="text-lg font-bold tabular-nums text-brand">{money(inv.balanceDue)}</p></div>
             </div>
+            <div className="mt-3"><BaseValueNote currency={inv.currency} base={base} rate={inv.exchangeRate} baseTotal={inv.baseTotal} /></div>
             {(inv.allocations?.length || inv.applications?.length || inv.creditNotes?.length) ? (
               <ul className="mt-4 divide-y divide-line border-t border-line text-sm">
                 {inv.allocations?.map((a) => <li key={a.id} className="flex justify-between py-2"><span>Receipt {a.receipt.number} · {a.receipt.receiptDate}{a.receipt.status === "VOID" && " (void)"}</span><span className="tabular-nums">{money(a.amount)}</span></li>)}
@@ -358,10 +369,14 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
   const [account, setAccount] = useState("");
   const [reference, setReference] = useState("");
   const [wht, setWht] = useState("");
+  const [bankAmount, setBankAmount] = useState("");
+  const { base } = useCurrencies();
+  const foreignInv = !!inv.currency && inv.currency !== base;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
+      setBankAmount("");
       setAmount(inv.balanceDue);
       setDate(today());
       setReference("");
@@ -378,7 +393,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
     setBusy(true);
     setError("");
     try {
-      await finSend("POST", "/sales/receipts", { contactId: inv.contactId, receiptDate: date, method, paidToAccountId: account, ...(wht.trim() ? { withholdingAmount: wht.trim() } : {}), reference: reference.trim() || undefined, allocations: [{ invoiceId: inv.id, amount: amount.trim() }] });
+      await finSend("POST", "/sales/receipts", { contactId: inv.contactId, receiptDate: date, method, paidToAccountId: account, ...(foreignInv ? { currency: inv.currency, ...(bankAmount.trim() ? { baseAmount: bankAmount.trim() } : {}) } : {}), ...(!foreignInv && wht.trim() ? { withholdingAmount: wht.trim() } : {}), reference: reference.trim() || undefined, allocations: [{ invoiceId: inv.id, amount: amount.trim() }] });
       onDone();
     } catch (err) {
       setError(errMsg(err, "Could not record the payment."));
@@ -389,7 +404,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
   return (
     <Modal open={open} onClose={onClose} title={`Record payment for ${inv.number}`} size="sm">
       <form onSubmit={submit} className="grid gap-4">
-        <p className="text-sm text-ink/65">Balance due: <b>{money(inv.balanceDue)}</b>. Enter less to record a part payment.</p>
+        <p className="text-sm text-ink/65">Balance due: <b>{foreignInv ? `${inv.currency} ` : ""}{money(inv.balanceDue)}</b>. Enter less to record a part payment.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField label="Amount" required><input className={control} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required autoFocus /></FormField>
           <FormField label="Date" required><input type="date" className={control} value={date} min={inv.issueDate} onChange={(e) => setDate(e.target.value)} required /></FormField>
@@ -404,7 +419,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
           </FormField>
         </div>
         <FormField label="Reference"><input className={control} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} placeholder="MoMo ID, cheque number…" /></FormField>
-        <FormField label="Tax withheld by the customer (optional)" hint="Tax the customer held back and pays to the tax authority for you. Cash received is the amount less this."><input className={control} inputMode="decimal" value={wht} onChange={(e) => setWht(e.target.value)} placeholder="0.00" /></FormField>
+        {foreignInv ? <FormField label={`Amount that reached the bank (${base})`} hint="What your bank actually credited. Leave blank to use the saved rate. The difference from the booked value is posted as an exchange gain or loss."><input className={control} inputMode="decimal" value={bankAmount} onChange={(e) => setBankAmount(e.target.value)} placeholder="0.00" /></FormField> : <FormField label="Tax withheld by the customer (optional)" hint="Tax the customer held back and pays to the tax authority for you. Cash received is the amount less this."><input className={control} inputMode="decimal" value={wht} onChange={(e) => setWht(e.target.value)} placeholder="0.00" /></FormField>}
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <button type="button" className="app-button-secondary" onClick={onClose} disabled={busy}>Cancel</button>

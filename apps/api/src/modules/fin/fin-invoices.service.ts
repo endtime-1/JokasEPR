@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateInvoiceDto, InvoiceQueryDto, UpdateInvoiceDto } from "./dto/fin-sales.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
+import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
+import { rateText, toBase } from "./fin-fx-math";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
@@ -64,19 +66,23 @@ export class FinInvoicesService {
       ...(q.from || q.to ? { issueDate: { ...(q.from ? { gte: parseDay(q.from) } : {}), ...(q.to ? { lte: parseDay(q.to) } : {}) } } : {}),
       ...(search ? { OR: [{ number: { contains: search } }, { contact: { name: { contains: search } } }, { contact: { code: { contains: search } } }] } : {})
     };
-    const issued: Prisma.FinInvoiceWhereInput = { ...where, status: "SENT" };
-    const [rows, total, sums, overdue] = await Promise.all([
+    // Totals are in the base currency; foreign-currency invoices are totalled separately in their own currency (never added to cedis).
+    const base = await baseCurrencyOf(this.prisma, companyId);
+    const issued: Prisma.FinInvoiceWhereInput = { ...where, status: "SENT", currency: base };
+    const issuedForeign: Prisma.FinInvoiceWhereInput = { ...where, status: "SENT", currency: { not: base } };
+    const [rows, total, sums, overdue, foreign] = await Promise.all([
       this.prisma.finInvoice.findMany({ where, include: { contact: { select: { id: true, code: true, name: true } } }, orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }], skip: (page - 1) * take, take }),
       this.prisma.finInvoice.count({ where }),
       this.prisma.finInvoice.aggregate({ where: issued, _sum: { total: true, paidAmount: true, creditedAmount: true, balanceDue: true } }),
-      this.prisma.finInvoice.aggregate({ where: { ...issued, paymentStatus: unpaid, dueDate: { lt: today } }, _sum: { balanceDue: true } })
+      this.prisma.finInvoice.aggregate({ where: { ...issued, paymentStatus: unpaid, dueDate: { lt: today } }, _sum: { balanceDue: true } }),
+      this.prisma.finInvoice.groupBy({ by: ["currency"], where: issuedForeign, _sum: { total: true, balanceDue: true } })
     ]);
     return {
       rows: rows.map((r) => ({ ...presentHeader(r), contact: r.contact })),
       total,
       page,
       take,
-      totals: { invoiced: money(sums._sum.total), paid: money(sums._sum.paidAmount), credited: money(sums._sum.creditedAmount), outstanding: money(sums._sum.balanceDue), overdue: money(overdue._sum.balanceDue) }
+      totals: { invoiced: money(sums._sum.total), paid: money(sums._sum.paidAmount), credited: money(sums._sum.creditedAmount), outstanding: money(sums._sum.balanceDue), overdue: money(overdue._sum.balanceDue), baseCurrency: base, foreign: foreign.map((g) => ({ currency: g.currency, invoiced: money(g._sum.total), outstanding: money(g._sum.balanceDue) })) }
     };
   }
 
@@ -104,13 +110,15 @@ export class FinInvoicesService {
     const dueDate = dto.dueDate ? parseDay(dto.dueDate) : addDays(issueDate, contact.paymentTermsDays);
     if (dueDate.getTime() < issueDate.getTime()) throw new BadRequestException("The due date cannot be before the invoice date.");
     const { lines, totals } = await prepareLines(db, this.tax, companyId, dto.lines, issueDate);
+    const fx = await resolveRate(db, companyId, dto.currency, issueDate, dto.exchangeRate);
     const created = await db.finInvoice.create({
       data: {
         companyId,
         contactId: contact.id,
         issueDate,
         dueDate,
-        currency: "GHS",
+        currency: fx.currency,
+        exchangeRate: fx.rate,
         subtotal: pesewasToDecimal(totals.subtotal),
         discountTotal: pesewasToDecimal(totals.discountTotal),
         taxTotal: pesewasToDecimal(totals.taxTotal),
@@ -142,6 +150,14 @@ export class FinInvoicesService {
       const dueDate = dto.dueDate ? parseDay(dto.dueDate) : dto.issueDate || dto.contactId ? addDays(issueDate, contact.paymentTermsDays) : inv.dueDate;
       if (dueDate.getTime() < issueDate.getTime()) throw new BadRequestException("The due date cannot be before the invoice date.");
       const data: Prisma.FinInvoiceUncheckedUpdateInput = { contactId, issueDate, dueDate, updatedById: userId };
+      // Currency and rate: re-worked when either was sent or the date moved (the saved rate for the new date may differ); otherwise kept as it was.
+      if (dto.currency !== undefined || dto.exchangeRate !== undefined || dto.issueDate) {
+        const currencyChanged = dto.currency !== undefined && dto.currency.toUpperCase() !== inv.currency;
+        const keepRate = dto.exchangeRate === undefined && !dto.issueDate && !currencyChanged;
+        const fx = await resolveRate(tx, companyId, dto.currency ?? inv.currency, issueDate, dto.exchangeRate ?? (keepRate ? inv.exchangeRate.toString() : undefined));
+        data.currency = fx.currency;
+        data.exchangeRate = fx.rate;
+      }
       if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
       if (dto.terms !== undefined) data.terms = dto.terms?.trim() || null;
       // Re-price when the lines were sent, or when the date moved (the tax rate in force may differ).
@@ -188,17 +204,25 @@ export class FinInvoicesService {
     if (total <= 0) throw new BadRequestException("The invoice total must be above zero before it can be issued.");
     await this.ledger.assertOpenPeriod(companyId, inv.issueDate, db);
 
+    // A foreign-currency invoice is booked in the base currency at its rate, line by line, so the entry always balances.
+    const base = await baseCurrencyOf(db, companyId);
+    const isForeign = inv.currency !== base;
+    const conv = (n: number) => (isForeign ? toBase(n, inv.exchangeRate.toString()) : n);
+
     // Group the income by account so the entry stays short however many lines the invoice has.
     const revenue = new Map<string, { line: FinPostLine; net: number }>();
     for (const l of inv.lines) {
-      const net = decimalToPesewas(l.lineNet);
+      const net = conv(decimalToPesewas(l.lineNet));
       if (net === 0) continue;
       const key = l.accountId ?? "role:sales";
       const entry = revenue.get(key) ?? { line: l.accountId ? { accountId: l.accountId, description: "Sales" } : { role: "sales", description: "Sales" }, net: 0 };
       entry.net += net;
       revenue.set(key, entry);
     }
-    const taxTotal = decimalToPesewas(inv.taxTotal);
+    const taxTotal = conv(decimalToPesewas(inv.taxTotal));
+    const foreignTotal = total;
+    const baseTotal = isForeign ? [...revenue.values()].reduce((n, r) => n + r.net, 0) + taxTotal : total;
+    if (isForeign && baseTotal <= 0) throw new BadRequestException("At this exchange rate the invoice is worth nothing in the base currency. Check the rate.");
     const number = await this.numbering.next(companyId, "INVOICE", db, inv.issueDate);
     // An opening-balance invoice (made by the Opening Balances wizard) carries what a customer already owed on the
     // go-live date. It is not a sale: it credits Opening Balance Equity, never income or tax.
@@ -209,19 +233,19 @@ export class FinInvoicesService {
           { role: "opening_equity", credit: pesewasToDecimal(total), description: `Opening balance ${inv.contact.name}` }
         ]
       : [
-          { role: "receivable", debit: pesewasToDecimal(total), description: `${number} ${inv.contact.name}` },
+          { role: "receivable", debit: pesewasToDecimal(baseTotal), description: `${number} ${inv.contact.name}` },
           ...[...revenue.values()].map((r) => ({ ...r.line, credit: pesewasToDecimal(r.net) })),
           ...(taxTotal > 0 ? [{ role: "tax_payable", credit: pesewasToDecimal(taxTotal), description: "Tax on sales" }] : [])
         ];
     const entry = await this.ledger.post(
-      { companyId, userId, entryDate: inv.issueDate, description: isOpening ? `Opening balance ${number} - ${inv.contact.name}` : `Invoice ${number} - ${inv.contact.name}`, type: isOpening ? "OPENING" : undefined, sourceModule: "FIN_INVOICE", sourceId: inv.id, lines: entryLines, meta },
+      { companyId, userId, entryDate: inv.issueDate, description: isOpening ? `Opening balance ${number} - ${inv.contact.name}` : `Invoice ${number} - ${inv.contact.name}${isForeign ? ` (${inv.currency} ${pesewasToDecimal(foreignTotal)} at ${rateText(inv.exchangeRate.toString())})` : ""}`, type: isOpening ? "OPENING" : undefined, sourceModule: "FIN_INVOICE", sourceId: inv.id, lines: entryLines, meta },
       db
     );
     await db.finInvoice.update({
       where: { id },
-      data: { status: "SENT", number, sentAt: new Date(), journalEntryId: entry.id, balanceDue: pesewasToDecimal(total), paymentStatus: "UNPAID", updatedById: userId }
+      data: { status: "SENT", number, sentAt: new Date(), journalEntryId: entry.id, baseTotal: pesewasToDecimal(baseTotal), balanceDue: pesewasToDecimal(total), paymentStatus: "UNPAID", updatedById: userId }
     });
-    await this.audit.write({ companyId, userId, area: "sales", action: "SEND", entityType: "FinInvoice", entityId: id, summary: `Issued ${number} to ${inv.contact.name} for ${pesewasToDecimal(total)}`, after: { number, total: pesewasToDecimal(total), journal: entry.reference }, ...meta }, db);
+    await this.audit.write({ companyId, userId, area: "sales", action: "SEND", entityType: "FinInvoice", entityId: id, summary: `Issued ${number} to ${inv.contact.name} for ${isForeign ? inv.currency + " " : ""}${pesewasToDecimal(total)}`, after: { number, total: pesewasToDecimal(total), journal: entry.reference }, ...meta }, db);
     return { id, number };
   }
 
@@ -323,6 +347,8 @@ export function presentHeader(inv: HeaderRow) {
     paymentStatus: inv.paymentStatus,
     displayStatus: displayStatus(inv),
     currency: inv.currency,
+    exchangeRate: rateText(inv.exchangeRate.toString()),
+    baseTotal: money(inv.baseTotal),
     subtotal: money(inv.subtotal),
     discountTotal: money(inv.discountTotal),
     taxTotal: money(inv.taxTotal),

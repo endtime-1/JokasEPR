@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { baseCurrencyOf } from "./fin-currency.service";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
 
@@ -14,6 +15,8 @@ export type StatementRow = {
 };
 
 export type Statement = {
+  /** The currency every figure on the statement is in. A customer billed in several currencies gets one statement per currency. */
+  currency: string;
   contact: { id: string; code: string; name: string; email: string | null; phone: string | null; address: string[] };
   from: string;
   to: string;
@@ -33,19 +36,23 @@ type Movement = { date: Date; order: number; type: StatementRow["type"]; referen
 export class FinStatementService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async build(companyId: string, contactId: string, fromStr: string, toStr: string): Promise<Statement> {
+  async build(companyId: string, contactId: string, fromStr: string, toStr: string, currency?: string): Promise<Statement> {
     const from = parseDay(fromStr);
     const to = parseDay(toStr);
     if (from.getTime() > to.getTime()) throw new BadRequestException("The start date is after the end date.");
     const contact = await this.prisma.finContact.findFirst({ where: { id: contactId, companyId } });
     if (!contact) throw new NotFoundException("Customer not found.");
 
+    // One currency at a time: foreign-currency invoices and receipts are never added to cedis. Credit notes and deposits are in the base currency only.
+    const base = await baseCurrencyOf(this.prisma, companyId);
+    const cur = (currency || base).toUpperCase();
+    const isBase = cur === base;
     const [invoices, receipts, creditNotes, applications, deposits] = await Promise.all([
-      this.prisma.finInvoice.findMany({ where: { companyId, contactId, status: "SENT", issueDate: { lte: to } } }),
-      this.prisma.finReceipt.findMany({ where: { companyId, contactId, status: "POSTED", receiptDate: { lte: to } } }),
-      this.prisma.finCreditNote.findMany({ where: { companyId, contactId, status: "POSTED", creditDate: { lte: to } }, include: { invoice: { select: { number: true } } } }),
-      this.prisma.finDepositApplication.findMany({ where: { deposit: { companyId, contactId, status: "POSTED" }, appliedDate: { lte: to } }, include: { deposit: { select: { number: true } }, invoice: { select: { number: true } } } }),
-      this.prisma.finCustomerDeposit.findMany({ where: { companyId, contactId, status: "POSTED", depositDate: { lte: to } }, include: { applications: { where: { appliedDate: { lte: to } } } } })
+      this.prisma.finInvoice.findMany({ where: { companyId, contactId, status: "SENT", currency: cur, issueDate: { lte: to } } }),
+      this.prisma.finReceipt.findMany({ where: { companyId, contactId, status: "POSTED", currency: cur, receiptDate: { lte: to } } }),
+      !isBase ? Promise.resolve([] as never[]) : this.prisma.finCreditNote.findMany({ where: { companyId, contactId, status: "POSTED", creditDate: { lte: to } }, include: { invoice: { select: { number: true } } } }),
+      !isBase ? Promise.resolve([] as never[]) : this.prisma.finDepositApplication.findMany({ where: { deposit: { companyId, contactId, status: "POSTED" }, appliedDate: { lte: to } }, include: { deposit: { select: { number: true } }, invoice: { select: { number: true } } } }),
+      !isBase ? Promise.resolve([] as never[]) : this.prisma.finCustomerDeposit.findMany({ where: { companyId, contactId, status: "POSTED", depositDate: { lte: to } }, include: { applications: { where: { appliedDate: { lte: to } } } } })
     ]);
 
     const moves: Movement[] = [];
@@ -80,6 +87,7 @@ export class FinStatementService {
 
     const unapplied = deposits.reduce((s, d) => s + decimalToPesewas(d.amount) - d.applications.reduce((t, a) => t + decimalToPesewas(a.amount), 0), 0);
     return {
+      currency: cur,
       contact: { id: contact.id, code: contact.code, name: contact.name, email: contact.email, phone: contact.phone, address: [contact.addressLine1, contact.addressLine2, [contact.city, contact.region].filter(Boolean).join(", ")].filter((x): x is string => !!x) },
       from: dayString(from), to: dayString(to), openingBalance: pesewasToDecimal(opening), closingBalance: pesewasToDecimal(running),
       totalDebits: pesewasToDecimal(debits), totalCredits: pesewasToDecimal(credits), rows, unappliedDeposits: pesewasToDecimal(unapplied)

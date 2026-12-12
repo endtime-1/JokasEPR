@@ -63,6 +63,9 @@ export type Invoice = {
   terms: string | null;
   voidReason: string | null;
   linkEnabled: boolean;
+  currency?: string;
+  exchangeRate?: string;
+  baseTotal?: string;
   contact?: FinContact | ContactLite;
   lines?: SalesLine[];
   allocations?: { id: string; amount: string; receipt: { id: string; number: string; receiptDate: string; status: string; method: string } }[];

@@ -10,6 +10,7 @@ import {
   IsEnum,
   IsInt,
   IsOptional,
+  Matches,
   IsString,
   IsUUID,
   Max,
@@ -49,6 +50,10 @@ export class CreateInvoiceDto extends DocBase {
   @IsDateString() issueDate!: string;
   /** Blank = issue date plus the customer's payment terms. */
   @IsOptional() @IsDateString() dueDate?: string;
+  /** A currency other than the base currency (three letters). Blank = the base currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** Base currency per 1 unit of the currency. Blank = the saved rate for the document date. */
+  @IsOptional() exchangeRate?: string | number | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SalesLineDto) lines!: SalesLineDto[];
 }
 
@@ -56,6 +61,10 @@ export class UpdateInvoiceDto extends DocBase {
   @IsOptional() @IsUUID() contactId?: string;
   @IsOptional() @IsDateString() issueDate?: string;
   @IsOptional() @IsDateString() dueDate?: string;
+  /** A currency other than the base currency (three letters). Blank = the base currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** Base currency per 1 unit of the currency. Blank = the saved rate for the document date. */
+  @IsOptional() exchangeRate?: string | number | null;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SalesLineDto) lines?: SalesLineDto[];
 }
 
@@ -97,6 +106,11 @@ export class RecordReceiptDto {
   @IsOptional() amount?: string | number;
   /** Tax the customer held back and pays to the tax authority for us. Counts toward the invoices paid; it is not cash received. */
   @IsOptional() withholdingAmount?: string | number | null;
+  /** Paying invoices in a foreign currency: that currency (all invoices must be in it). Amounts are then in that currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** The base-currency money that actually reached the account. Blank = worked out from the rate. */
+  @IsOptional() baseAmount?: string | number | null;
+  @IsOptional() exchangeRate?: string | number | null;
   @IsOptional() @IsString() @MaxLength(100) reference?: string;
   @IsOptional() @IsString() @MaxLength(500) notes?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ReceiptAllocationDto) allocations?: ReceiptAllocationDto[];
@@ -187,4 +201,6 @@ export class DocListQueryDto {
 export class StatementQueryDto {
   @IsDateString() from!: string;
   @IsDateString() to!: string;
+  /** Blank = the base currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
 }

@@ -5,6 +5,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CreateCheckoutDto } from "./dto/fin-banking.dto";
 import { FinAuditService } from "./fin-audit.service";
 import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
+import { baseCurrencyOf } from "./fin-currency.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinLinksService } from "./fin-links.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
@@ -113,6 +114,7 @@ export class FinOnlinePaymentsService {
     const provider = await this.providers.forCompany(inv.companyId);
     if (!provider.isConfigured()) throw new BadRequestException("Online payment is not available.");
     if (inv.status !== "SENT" || decimalToPesewas(inv.balanceDue) <= 0) throw new BadRequestException("This invoice has nothing left to pay.");
+    if (inv.currency !== (await baseCurrencyOf(this.prisma, inv.companyId))) throw new BadRequestException(`Online payment is only available for invoices in ${await baseCurrencyOf(this.prisma, inv.companyId)}. Please pay by bank transfer and tell us the reference.`);
 
     const balance = decimalToPesewas(inv.balanceDue);
     const amount = dto.amount === undefined || dto.amount === null || dto.amount === "" ? balance : toPesewas(dto.amount, "The amount");

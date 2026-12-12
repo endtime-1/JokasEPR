@@ -32,9 +32,9 @@ export class FinSalesShareService {
     return { buffer: await this.pdf.invoice(business, doc), filename: `${doc.number ?? "draft-invoice"}.pdf` };
   }
 
-  async statementPdf(companyId: string, contactId: string, from: string, to: string) {
-    const [business, statement] = await Promise.all([this.business(companyId), this.statements.build(companyId, contactId, from, to)]);
-    return { buffer: await this.pdf.statement(business, statement), filename: `statement-${statement.contact.code}-${from}-to-${to}.pdf` };
+  async statementPdf(companyId: string, contactId: string, from: string, to: string, currency?: string) {
+    const [business, statement] = await Promise.all([this.business(companyId), this.statements.build(companyId, contactId, from, to, currency)]);
+    return { buffer: await this.pdf.statement({ ...business, currency: statement.currency }, statement), filename: `statement-${statement.contact.code}-${from}-to-${to}.pdf` };
   }
 
   // ─── share links and messages ───────────────────────────────────────────────
@@ -54,10 +54,10 @@ export class FinSalesShareService {
     };
   }
 
-  async statementShare(companyId: string, contactId: string, from: string, to: string) {
-    const [business, statement] = await Promise.all([this.business(companyId), this.statements.build(companyId, contactId, from, to)]);
+  async statementShare(companyId: string, contactId: string, from: string, to: string, currency?: string) {
+    const [business, statement] = await Promise.all([this.business(companyId), this.statements.build(companyId, contactId, from, to, currency)]);
     const link = this.links.statementLink(contactId, statement.from, statement.to);
-    const text = `Hello ${statement.contact.name}, your statement from ${business.businessName} (${statement.from} to ${statement.to}) shows a balance of ${business.currency} ${statement.closingBalance}: ${link}`;
+    const text = `Hello ${statement.contact.name}, your statement from ${business.businessName} (${statement.from} to ${statement.to}) shows a balance of ${statement.currency} ${statement.closingBalance}: ${link}`;
     return { link, whatsappUrl: this.links.whatsappUrl(statement.contact.phone, text), email: statement.contact.email, phone: statement.contact.phone };
   }
 
@@ -86,11 +86,11 @@ ${link ? `<p><a href="${esc(link)}">View or download the invoice online</a></p>`
     const [business, statement] = await Promise.all([this.business(companyId), this.statements.build(companyId, contactId, from, to)]);
     const address = dto.to?.trim() || statement.contact.email;
     if (!address) throw new BadRequestException("This customer has no email address. Enter one to send to.");
-    const buffer = await this.pdf.statement(business, statement);
+    const buffer = await this.pdf.statement({ ...business, currency: statement.currency }, statement);
     const link = this.links.statementLink(contactId, statement.from, statement.to);
     const html = `<p>Hello ${esc(statement.contact.name)},</p>
 <p>${dto.message ? esc(dto.message) : `Please find attached your statement from ${esc(business.businessName)} for ${esc(statement.from)} to ${esc(statement.to)}.`}</p>
-<p>Balance: <b>${esc(business.currency)} ${esc(statement.closingBalance)}</b></p>
+<p>Balance: <b>${esc(statement.currency)} ${esc(statement.closingBalance)}</b></p>
 <p><a href="${esc(link)}">View the statement online</a></p>
 <p>Thank you,<br>${esc(business.businessName)}</p>`;
     const ok = await this.email.sendWithAttachment(address, `Statement from ${business.businessName}`, html, { filename: `statement-${statement.contact.code}.pdf`, content: buffer });
@@ -197,7 +197,7 @@ ${link ? `<p><a href="${esc(link)}">View or download the invoice online</a></p>`
       customer: { name: r.contact.name, email: r.contact.email, phone: r.contact.phone, addressLine1: r.contact.addressLine1, addressLine2: r.contact.addressLine2, city: r.contact.city, region: r.contact.region },
       allocations: r.allocations.map((a) => ({ invoiceNumber: a.invoice.number, amount: Number(a.amount).toFixed(2) }))
     };
-    return { business, doc, phone: r.contact.phone, email: r.contact.email };
+    return { business: { ...business, currency: r.currency }, doc, phone: r.contact.phone, email: r.contact.email };
   }
 
   // ─── helpers ────────────────────────────────────────────────────────────────
@@ -218,6 +218,7 @@ ${link ? `<p><a href="${esc(link)}">View or download the invoice online</a></p>`
       contact: { name: invoice.contact.name, code: invoice.contact.code, email: invoice.contact.email, phone: invoice.contact.phone, tin: invoice.contact.tin, addressLine1: invoice.contact.addressLine1, addressLine2: invoice.contact.addressLine2, city: invoice.contact.city, region: invoice.contact.region },
       lines: invoice.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRatePercent: l.taxRatePercent, lineNet: l.lineNet, isCharge: l.isCharge }))
     };
-    return { business, invoice, doc };
+    // The document is shown in its own currency, not the business currency.
+    return { business: { ...business, currency: invoice.currency }, invoice, doc };
   }
 }

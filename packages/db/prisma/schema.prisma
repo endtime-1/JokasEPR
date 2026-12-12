@@ -8302,6 +8302,10 @@ model FinInvoice {
   status           FinInvoiceStatus @default(DRAFT)
   paymentStatus    FinPaymentStatus @default(UNPAID)
   currency         String           @default("GHS") @db.VarChar(3)
+  // Base currency per 1 unit of the invoice currency (1 for an invoice in the base currency). Frozen once issued.
+  exchangeRate     Decimal          @default(1) @db.Decimal(18, 8)
+  // What the total is worth in the base currency, set when the invoice is issued (0 on older invoices, which are all in the base currency).
+  baseTotal        Decimal          @default(0) @db.Decimal(15, 2)
   subtotal         Decimal          @default(0) @db.Decimal(15, 2)
   discountTotal    Decimal          @default(0) @db.Decimal(15, 2)
   taxTotal         Decimal          @default(0) @db.Decimal(15, 2)
@@ -8381,6 +8385,12 @@ model FinReceipt {
   paidToAccountId String
   // Tax the customer held back and pays to the tax authority for us. Part of amount, not of the cash received.
   withholdingAmount Decimal    @default(0) @db.Decimal(15, 2)
+  // A receipt for foreign-currency invoices: amount is in that currency, baseAmount is what actually reached the account in the base currency.
+  currency        String       @default("GHS") @db.VarChar(3)
+  exchangeRate    Decimal      @default(1) @db.Decimal(18, 8)
+  baseAmount      Decimal      @default(0) @db.Decimal(15, 2)
+  // Realised exchange gain (+) or loss (-) in the base currency.
+  fxGainLoss      Decimal      @default(0) @db.Decimal(15, 2)
   reference       String?      @db.VarChar(100)
   notes           String?      @db.VarChar(500)
   status          FinDocState  @default(POSTED)
@@ -8405,6 +8415,8 @@ model FinReceiptAllocation {
   receiptId String
   invoiceId String
   amount    Decimal @db.Decimal(15, 2)
+  // For a foreign-currency invoice: the base-currency value of the receivable this allocation cleared.
+  baseAmount Decimal @default(0) @db.Decimal(15, 2)
 
   receipt FinReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
   invoice FinInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
@@ -9138,6 +9150,10 @@ model FinBill {
   status         FinBillStatus    @default(DRAFT)
   paymentStatus  FinPaymentStatus @default(UNPAID)
   currency       String           @default("GHS") @db.VarChar(3)
+  // Base currency per 1 unit of the bill currency (1 in the base currency). Frozen once posted.
+  exchangeRate   Decimal          @default(1) @db.Decimal(18, 8)
+  // What the total is worth in the base currency, set when the bill is posted (0 on older bills, which are all in the base currency).
+  baseTotal      Decimal          @default(0) @db.Decimal(15, 2)
   subtotal       Decimal          @default(0) @db.Decimal(15, 2)
   discountTotal  Decimal          @default(0) @db.Decimal(15, 2)
   taxTotal       Decimal          @default(0) @db.Decimal(15, 2)
@@ -9212,6 +9228,12 @@ model FinSupplierPayment {
   paidFromAccountId String
   // Tax we held back from the supplier and owe the tax authority. Part of amount, not of the cash paid out.
   withholdingAmount Decimal      @default(0) @db.Decimal(15, 2)
+  // A payment of foreign-currency bills: amount is in that currency, baseAmount is what left the account in the base currency.
+  currency          String       @default("GHS") @db.VarChar(3)
+  exchangeRate      Decimal      @default(1) @db.Decimal(18, 8)
+  baseAmount        Decimal      @default(0) @db.Decimal(15, 2)
+  // Realised exchange gain (+) or loss (-) in the base currency.
+  fxGainLoss        Decimal      @default(0) @db.Decimal(15, 2)
   reference         String?      @db.VarChar(100)
   notes             String?      @db.VarChar(500)
   status            FinDocState  @default(POSTED)
@@ -9236,6 +9258,8 @@ model FinBillAllocation {
   paymentId String
   billId    String
   amount    Decimal @db.Decimal(15, 2)
+  // For a foreign-currency bill: the base-currency value of the payable this allocation cleared.
+  baseAmount Decimal @default(0) @db.Decimal(15, 2)
 
   payment FinSupplierPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   bill    FinBill            @relation(fields: [billId], references: [id], onDelete: Restrict)
@@ -9646,4 +9670,38 @@ model FinBankRule {
 
   @@index([companyId, isActive, priority])
   @@map("fin_bank_rules")
+}
+
+// ─── Multi-currency ───
+// The currencies a business deals in besides its base currency (the base currency is FinSettings.currency).
+model FinCurrency {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String   @db.VarChar(3)
+  name        String   @db.VarChar(80)
+  symbol      String?  @db.VarChar(8)
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, code])
+  @@map("fin_currencies")
+}
+
+// How much of the base currency one unit of a foreign currency was worth on a day. Entered by hand or imported; never changed, only added to
+// (a correction is a newer row for the same day: the latest one wins).
+model FinExchangeRate {
+  id          String   @id @default(uuid())
+  companyId   String
+  currency    String   @db.VarChar(3)
+  rateDate    DateTime @db.Date
+  rate        Decimal  @db.Decimal(18, 8)
+  source      String   @default("MANUAL") @db.VarChar(40)
+  note        String?  @db.VarChar(200)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, currency, rateDate])
+  @@map("fin_exchange_rates")
 }

@@ -112,7 +112,7 @@ export class FinReminderService {
         }
         const biz = businessCache.get(inv.companyId)!;
         const link = this.links.invoiceLink(inv.id, inv.linkVersion);
-        const balance = `${biz.currency} ${Number(inv.balanceDue).toFixed(2)}`;
+        const balance = `${inv.currency || biz.currency} ${Number(inv.balanceDue).toFixed(2)}`;
         const subject = `Reminder: invoice ${inv.number} is ${days} day${days === 1 ? "" : "s"} overdue`;
         const text = `Hello ${inv.contact.name}, invoice ${inv.number} (${balance}) was due on ${dayString(inv.dueDate)} and is still unpaid. View it here: ${link}. If you have already paid, please ignore this message. Thank you, ${biz.name}.`;
         const html = `<p>Hello ${esc(inv.contact.name)},</p><p>Invoice <b>${esc(inv.number ?? "")}</b> for <b>${esc(balance)}</b> was due on ${esc(dayString(inv.dueDate))} and is still unpaid.</p><p><a href="${esc(link)}">View or download the invoice</a></p><p>If you have already paid, please ignore this message.</p><p>Thank you,<br>${esc(biz.name)}</p>`;

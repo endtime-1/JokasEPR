@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
 
 const PAY_METHODS = ["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CHEQUE", "CARD"] as const;
 
@@ -24,6 +24,10 @@ export class CreateBillDto {
   /** The supplier's own invoice number. */
   @IsOptional() @IsString() @MaxLength(80) supplierRef?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string | null;
+  /** A currency other than the base currency (three letters). Blank = the base currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** Base currency per 1 unit of the currency. Blank = the saved rate for the document date. */
+  @IsOptional() exchangeRate?: string | number | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => BillLineDto) lines!: BillLineDto[];
 }
 
@@ -33,6 +37,10 @@ export class UpdateBillDto {
   @IsOptional() @IsDateString() dueDate?: string;
   @IsOptional() @IsString() @MaxLength(80) supplierRef?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string | null;
+  /** A currency other than the base currency (three letters). Blank = the base currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** Base currency per 1 unit of the currency. Blank = the saved rate for the document date. */
+  @IsOptional() exchangeRate?: string | number | null;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => BillLineDto) lines?: BillLineDto[];
 }
 
@@ -63,6 +71,11 @@ export class PayBillsDto {
   @IsUUID() paidFromAccountId!: string;
   /** Tax held back from this payment and owed to the tax authority. Part of the bills being paid, not extra. */
   @IsOptional() withholdingAmount?: string | number | null;
+  /** Paying bills in a foreign currency: that currency (all bills must be in it). Amounts are then in that currency. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  /** The base-currency money that actually left the account. Blank = worked out from the rate. */
+  @IsOptional() baseAmount?: string | number | null;
+  @IsOptional() exchangeRate?: string | number | null;
   @IsOptional() @IsString() @MaxLength(100) reference?: string | null;
   @IsOptional() @IsString() @MaxLength(500) notes?: string | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => BillAllocationDto) allocations!: BillAllocationDto[];

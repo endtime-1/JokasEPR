@@ -255,17 +255,17 @@ export class FinSalesController {
 
   @Get("statements/:contactId") @RequirePermissions(P.FIN_SALES_VIEW)
   async statement(@CurrentUser() u: AuthenticatedUser, @Param("contactId", ParseUUIDPipe) contactId: string, @Query() q: StatementQueryDto) {
-    return { data: await this.statements.build(u.companyId, contactId, q.from, q.to) };
+    return { data: await this.statements.build(u.companyId, contactId, q.from, q.to, q.currency) };
   }
 
   @Get("statements/:contactId/pdf") @RequirePermissions(P.FIN_SALES_VIEW)
   async statementPdf(@CurrentUser() u: AuthenticatedUser, @Param("contactId", ParseUUIDPipe) contactId: string, @Query() q: StatementQueryDto) {
-    return pdf(await this.share.statementPdf(u.companyId, contactId, q.from, q.to));
+    return pdf(await this.share.statementPdf(u.companyId, contactId, q.from, q.to, q.currency));
   }
 
   @Get("statements/:contactId/share") @RequirePermissions(P.FIN_SALES_VIEW)
   async statementShare(@CurrentUser() u: AuthenticatedUser, @Param("contactId", ParseUUIDPipe) contactId: string, @Query() q: StatementQueryDto) {
-    return { data: await this.share.statementShare(u.companyId, contactId, q.from, q.to) };
+    return { data: await this.share.statementShare(u.companyId, contactId, q.from, q.to, q.currency) };
   }
 
   @Post("statements/:contactId/email") @RequirePermissions(P.FIN_SALES_POST)

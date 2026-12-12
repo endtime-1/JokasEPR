@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateDebitNoteDto } from "./dto/fin-purchases.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
+import { baseCurrencyOf } from "./fin-currency.service";
 import { FinBillsService, isOpeningBillRef } from "./fin-bills.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
@@ -57,6 +58,7 @@ export class FinDebitNotesService {
       const bill = await tx.finBill.findFirst({ where: { id: dto.billId, companyId }, include: { lines: true, contact: { select: { name: true } } } });
       if (!bill) throw new BadRequestException("That bill does not exist.");
       if (bill.status !== "POSTED") throw new BadRequestException("A debit note can only be raised against a posted bill.");
+      if (bill.currency !== (await baseCurrencyOf(tx, companyId))) throw new BadRequestException(`${bill.number} is in ${bill.currency}. Debit notes on foreign-currency bills are not supported yet: void the bill (if nothing was paid) and post a corrected one.`);
       if (isOpeningBillRef(bill.externalRef)) throw new BadRequestException("An opening balance has no goods to send back. Correct it on the Opening Balances screen.");
       const date = parseDay(dto.debitDate);
       if (date.getTime() < bill.billDate.getTime()) throw new BadRequestException(`The debit note cannot be dated before the bill (${dayString(bill.billDate)}).`);

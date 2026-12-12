@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCreditNoteDto, DocListQueryDto } from "./dto/fin-sales.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
+import { baseCurrencyOf } from "./fin-currency.service";
 import { FinInvoicesService, presentLine } from "./fin-invoices.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
@@ -37,6 +38,7 @@ export class FinCreditNotesService {
       if (locked.length === 0) throw new NotFoundException("Invoice not found.");
       if (locked[0].status !== "SENT") throw new BadRequestException("Credit notes can only be raised against an issued invoice.");
       const inv = await tx.finInvoice.findFirstOrThrow({ where: { id: dto.invoiceId, companyId }, include: { lines: true, contact: { select: { id: true, name: true } } } });
+      if (inv.currency !== (await baseCurrencyOf(tx, companyId))) throw new BadRequestException(`${inv.number} is in ${inv.currency}. Credit notes on foreign-currency invoices are not supported yet: void the invoice (if nothing was paid) and issue a corrected one.`);
       if (creditDate.getTime() < inv.issueDate.getTime()) throw new BadRequestException(`The credit date cannot be before the invoice date (${dayString(inv.issueDate)}).`);
       await this.ledger.assertOpenPeriod(companyId, creditDate, tx);
 

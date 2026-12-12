@@ -1,3 +1,4 @@
+import { openBalanceInBase } from "./fin-fx-math";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { FinAccountType, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -319,14 +320,15 @@ export class FinFinancialReportsService {
     const today = parseDay(new Date());
     const open = await this.prisma.finInvoice.findMany({
       where: { companyId, status: "SENT", paymentStatus: { in: ["UNPAID", "PARTIAL"] } },
-      select: { balanceDue: true, dueDate: true, contactId: true, contact: { select: { id: true, code: true, name: true } } },
+      select: { balanceDue: true, total: true, baseTotal: true, dueDate: true, contactId: true, contact: { select: { id: true, code: true, name: true } } },
       orderBy: { dueDate: "asc" }
     });
     type Row = { contact: { id: string; code: string; name: string }; total: number } & Record<AgeBucket, number>;
     const rows = new Map<string, Row>();
     const totals: Record<AgeBucket | "total", number> = { current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
     for (const inv of open) {
-      const owed = decimalToPesewas(inv.balanceDue);
+      // A foreign-currency invoice is aged at its value in the base currency, so the report ties to the ledger.
+      const owed = openBalanceInBase({ total: decimalToPesewas(inv.total), baseTotal: decimalToPesewas(inv.baseTotal), balanceDue: decimalToPesewas(inv.balanceDue) });
       if (owed <= 0) continue;
       const k = ageBucket(today, inv.dueDate);
       const row = rows.get(inv.contactId) ?? { contact: inv.contact, total: 0, current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0 };
@@ -426,19 +428,19 @@ export class FinFinancialReportsService {
     const [payAccounts, allSums, invoices, bills] = await Promise.all([
       this.prisma.finPaymentAccount.findMany({ where: { companyId, isActive: true }, select: { id: true, name: true, type: true, ledgerAccountId: true }, orderBy: { name: "asc" } }),
       this.sums(companyId, { lte: today }),
-      this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", paymentStatus: { in: ["UNPAID", "PARTIAL"] } }, select: { balanceDue: true, dueDate: true } }),
-      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", paymentStatus: { in: ["UNPAID", "PARTIAL"] } }, select: { balanceDue: true, dueDate: true } })
+      this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", paymentStatus: { in: ["UNPAID", "PARTIAL"] } }, select: { balanceDue: true, total: true, baseTotal: true, dueDate: true } }),
+      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", paymentStatus: { in: ["UNPAID", "PARTIAL"] } }, select: { balanceDue: true, total: true, baseTotal: true, dueDate: true } })
     ]);
     const cash = payAccounts.map((p) => {
       const v = allSums.get(p.ledgerAccountId);
       return { id: p.id, name: p.name, type: p.type, balance: pesewasToNumber(v ? v.debit - v.credit : 0) };
     });
 
-    const open = (rows: { balanceDue: Prisma.Decimal; dueDate: Date }[]) => {
+    const open = (rows: { balanceDue: Prisma.Decimal; total: Prisma.Decimal; baseTotal: Prisma.Decimal; dueDate: Date }[]) => {
       let total = 0;
       let overdue = 0;
       for (const r of rows) {
-        const owed = decimalToPesewas(r.balanceDue);
+        const owed = openBalanceInBase({ total: decimalToPesewas(r.total), baseTotal: decimalToPesewas(r.baseTotal), balanceDue: decimalToPesewas(r.balanceDue) });
         total += owed;
         if (r.dueDate.getTime() < today.getTime()) overdue += owed;
       }

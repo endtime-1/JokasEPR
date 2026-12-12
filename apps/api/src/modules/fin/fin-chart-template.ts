@@ -41,7 +41,8 @@ export const FIN_ACCOUNT_ROLES: Record<string, { label: string; type: FinAccount
   general_expense: { label: "General expenses", type: "EXPENSE" },
   bank_charges: { label: "Bank and transfer charges", type: "EXPENSE" },
   provider_fees: { label: "Payment provider fees", type: "EXPENSE" },
-  cash_over_short: { label: "Cash over / short (till differences)", type: "EXPENSE" }
+  cash_over_short: { label: "Cash over / short (till differences)", type: "EXPENSE" },
+  fx_gain_loss: { label: "Foreign exchange gain / loss (a credit balance is a gain)", type: "EXPENSE" }
 };
 
 export type FinTemplateAccount = {
@@ -176,7 +177,7 @@ export const FIN_CHART_TEMPLATE: FinTemplateAccount[] = [
   { code: "6830", name: "Office and Stationery", type: X, parent: "6000" },
   { code: "6840", name: "Taxes and Levies", type: X, parent: "6000" },
   { code: "6900", name: "General Expenses", type: X, parent: "6000", role: "general_expense" },
-  { code: "6990", name: "Foreign Exchange Gain / Loss", type: X, parent: "6000" }
+  { code: "6990", name: "Foreign Exchange Gain / Loss", type: X, parent: "6000", role: "fx_gain_loss", description: "Exchange differences on foreign-currency receipts, payments and revaluation. A credit balance is a net gain." }
 ];
 
 // ── Other starting charts ────────────────────────────────────────────────────────────────────────
