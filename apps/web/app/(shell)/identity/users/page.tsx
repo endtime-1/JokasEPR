@@ -319,6 +319,17 @@ export default function UsersPage() {
     }
   }
 
+  async function resetTwoFactor(user: UserRow) {
+    if (!window.confirm("Switch off two-step sign-in for " + user.fullName + "? They can set it up again from their profile.")) return;
+    setError("");
+    try {
+      await apiFetch("/auth/2fa/reset/" + user.id, { method: "POST" });
+      setMessage("Two-step sign-in switched off for " + user.fullName + ".");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reset two-step sign-in.");
+    }
+  }
+
   async function confirmDelete() {
     if (!deleteConfirmId) return;
     setDeleting(true);
@@ -602,6 +613,11 @@ export default function UsersPage() {
                   <button className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-100" onClick={() => openResetPassword(row)}>
                     <KeyRound aria-hidden className="h-4 w-4" />
                     Reset pwd
+                  </button>
+                )}
+                {canManageIdentity && (
+                  <button className="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-100" onClick={() => void resetTwoFactor(row)}>
+                    Reset 2FA
                   </button>
                 )}
                 {canManageIdentity && (

@@ -9,6 +9,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ChangePasswordDto } from "./dto/change-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { withTimeout } from "../../common/with-timeout";
+import { TwoFactorService } from "./two-factor.service";
 
 type RequestContext = {
   ipAddress?: string;
@@ -40,7 +41,8 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    private readonly twoFactor: TwoFactorService
   ) {
     // Evict expired profile cache entries every 60 seconds so heap memory doesn't
     // grow indefinitely for long-running sessions with many distinct users.
@@ -99,6 +101,45 @@ export class AuthService {
       throw new UnauthorizedException("Invalid credentials.");
     }
 
+    // Two-factor: the password was right, but no session is given until the code is too. The short-lived
+    // challenge only proves the password step; it cannot be used as an access or refresh token.
+    if (user.totpEnabledAt) {
+      const challenge = await this.jwtService.signAsync(
+        { sub: user.id, org: user.companyId, typ: "2fa" },
+        { secret: this.config.getOrThrow<string>("JWT_REFRESH_SECRET"), expiresIn: "5m" }
+      );
+      return { data: { twoFactorRequired: true as const, challenge } };
+    }
+
+    return this.completeLogin(user, dto.email, context);
+  }
+
+  /** The second step of a two-factor sign-in: the challenge from the password step, plus a code from the app or a recovery code. */
+  async loginWithTwoFactor(challenge: string, code: string, context: RequestContext) {
+    let payload: { sub: string; org: string; typ: string };
+    try {
+      payload = await this.jwtService.verifyAsync(challenge, { secret: this.config.getOrThrow<string>("JWT_REFRESH_SECRET") });
+    } catch {
+      throw new UnauthorizedException("This sign-in has expired. Enter your password again.");
+    }
+    if (payload.typ !== "2fa") throw new UnauthorizedException("This sign-in has expired. Enter your password again.");
+    const user = await this.prisma.user.findFirst({ where: { id: payload.sub, companyId: payload.org, deletedAt: null } });
+    if (!user || user.status !== UserStatus.ACTIVE || !user.totpEnabledAt) throw new UnauthorizedException("Invalid credentials.");
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const remainingMin = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+      throw new UnauthorizedException(`Account is temporarily locked. Try again in ${remainingMin} minute(s).`);
+    }
+    if (!(await this.twoFactor.verifyLogin(user.id, code))) {
+      // Wrong codes count toward the same lock as wrong passwords.
+      const { failedLoginAttempts: attempts } = await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginAttempts: { increment: 1 } }, select: { failedLoginAttempts: true } });
+      if (attempts >= MAX_FAILED_ATTEMPTS) await this.prisma.user.update({ where: { id: user.id }, data: { lockedUntil: new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) } });
+      await this.auditFailedLogin(user.email, user.companyId, user.id, context, "Wrong two-factor code");
+      throw new UnauthorizedException("That code is not right. Try the newest code in your app, or use a recovery code.");
+    }
+    return this.completeLogin(user, user.email, context);
+  }
+
+  private async completeLogin(user: { id: string; companyId: string }, email: string, context: RequestContext) {
     // Successful login — reset lockout counters and in-window rate-limit record
     await this.prisma.user.update({
       where: { id: user.id },
@@ -106,7 +147,7 @@ export class AuthService {
     });
     if (context.ipAddress) {
       await this.prisma.loginRateLimit.deleteMany({
-        where: { key: `${context.ipAddress}:${dto.email.toLowerCase()}` }
+        where: { key: `${context.ipAddress}:${email.toLowerCase()}` }
       }).catch(() => undefined);
     }
 

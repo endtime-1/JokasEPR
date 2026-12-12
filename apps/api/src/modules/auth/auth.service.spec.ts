@@ -60,7 +60,8 @@ function makeService() {
     mockPrisma as never,
     mockJwt as never,
     mockConfig as ConfigService,
-    mockAudit as never
+    mockAudit as never,
+    { verifyLogin: jest.fn() } as never
   );
 }
 
@@ -78,6 +79,22 @@ describe("AuthService", () => {
   describe("login()", () => {
     const dbUser = makeDbUser();
 
+    it("asks for a second step instead of tokens when two-step sign-in is on", async () => {
+      mockPrisma.user.findMany.mockResolvedValue([{ ...dbUser, totpEnabledAt: new Date() }]);
+      mockPrisma.user.update.mockResolvedValue(dbUser);
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+      const result = (await service.login(
+        { email: "test@jokas.local", password: "Admin@12345!" },
+        CTX
+      )) as { data: { twoFactorRequired?: boolean; challenge?: string; accessToken?: string } };
+
+      expect(result.data.twoFactorRequired).toBe(true);
+      expect(result.data.challenge).toBe("signed-token");
+      expect(result.data.accessToken).toBeUndefined();
+      expect(mockPrisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
     it("succeeds with valid credentials", async () => {
       mockPrisma.user.findMany.mockResolvedValue([dbUser]);
       mockPrisma.user.update.mockResolvedValue(dbUser);
@@ -91,10 +108,10 @@ describe("AuthService", () => {
       });
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
-      const result = await service.login(
+      const result = (await service.login(
         { email: "test@jokas.local", password: "Admin@12345!" },
         CTX
-      );
+      )) as { data: { accessToken: string; refreshToken: string } };
 
       expect(result.data.accessToken).toBe("signed-token");
       expect(result.data.refreshToken).toBe("signed-token");

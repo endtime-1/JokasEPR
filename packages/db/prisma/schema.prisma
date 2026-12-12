@@ -1277,6 +1277,12 @@ model User {
   passwordChangedAt   DateTime   @default(now())
   failedLoginAttempts Int        @default(0)
   lockedUntil         DateTime?
+  // Two-factor sign-in (authenticator app). Secrets are stored encrypted; recovery codes only as hashes.
+  totpSecret          String?    @db.VarChar(255)
+  totpPending         String?    @db.VarChar(255)
+  totpEnabledAt       DateTime?
+  totpLastStep        Int?
+  totpRecovery        String?    @db.VarChar(700)
   createdById         String?
   updatedById         String?
   createdAt           DateTime   @default(now())
