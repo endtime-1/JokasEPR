@@ -9429,6 +9429,8 @@ model FinPayRate {
   employeePct   Decimal  @db.Decimal(6, 3)
   employerPct   Decimal  @db.Decimal(6, 3)
   base          String   @default("BASIC") @db.VarChar(5)
+  // Optional rules the accountant enters: bonus, overtime and pension treatment. Left out = not applied.
+  extra         Json?
   createdById   String?
   createdAt     DateTime @default(now())
 
@@ -9477,6 +9479,9 @@ model FinPayLine {
   allowances    Decimal   @default(0) @db.Decimal(15, 2)
   overtime      Decimal   @default(0) @db.Decimal(15, 2)
   deductions    Decimal   @default(0) @db.Decimal(15, 2)
+  bonus         Decimal   @default(0) @db.Decimal(15, 2)
+  nonTaxable    Decimal   @default(0) @db.Decimal(15, 2)
+  pension       Decimal   @default(0) @db.Decimal(15, 2)
   gross         Decimal   @db.Decimal(15, 2)
   ssnitEmployee Decimal   @db.Decimal(15, 2)
   ssnitEmployer Decimal   @db.Decimal(15, 2)

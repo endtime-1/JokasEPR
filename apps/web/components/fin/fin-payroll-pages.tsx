@@ -10,11 +10,12 @@ import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 
-type Totals = Record<"basic" | "allowances" | "overtime" | "deductions" | "gross" | "ssnitEmployee" | "ssnitEmployer" | "paye" | "net", number>;
+type Totals = Record<"basic" | "allowances" | "overtime" | "deductions" | "bonus" | "nonTaxable" | "pension" | "gross" | "ssnitEmployee" | "ssnitEmployer" | "paye" | "net", number>;
 type Line = Totals & { id: string; employeeCode: string; employeeName: string; bankName: string | null; bankAccount: string | null };
 type Run = { id: string; period: string; payDate: string; status: "DRAFT" | "APPROVED" | "PAID" | "VOID"; employees: number; totals: Totals; payeSent: boolean; ssnitSent: boolean; lines?: Line[]; skippedNoSalary?: string[] };
 type Band = { width: number | null; rate: number };
-type Rate = { id: string; effectiveFrom: string; bands: Band[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS" };
+type Extra = { bonusRatePercent?: number; bonusCapPctOfAnnualBasic?: number; pensionDeductibleMaxPctOfBasic?: number; overtime?: { qualifyingAnnualBasicMax: number; withinPct: number; withinCapPctOfMonthlyBasic: number; abovePct: number } };
+type Rate = { id: string; effectiveFrom: string; bands: Band[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS"; extra?: Extra };
 type PayAccount = { id: string; name: string; isActive?: boolean };
 
 const th = "px-3 py-3 text-xs uppercase tracking-wide text-ink/50";
@@ -146,7 +147,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
 
   const draft = run?.status === "DRAFT";
   const live = run?.status === "APPROVED" || run?.status === "PAID";
-  const editable = (l: Line, key: "basic" | "allowances" | "overtime" | "deductions") =>
+  const editable = (l: Line, key: "basic" | "allowances" | "overtime" | "deductions" | "bonus" | "nonTaxable" | "pension") =>
     draft && canEdit ? (
       <input
         key={`${l.id}-${key}-${l[key]}`}
@@ -184,11 +185,11 @@ export function FinPayRunPage({ runId }: { runId: string }) {
           <>
             {draft && <p className="text-sm text-ink/60 print:hidden">Change a figure and click outside the box to recalculate. Nothing is in the books until someone other than the preparer approves it.</p>}
             <div className="app-card overflow-x-auto">
-              <table className="w-full min-w-[980px] text-sm">
+              <table className="w-full min-w-[1280px] text-sm">
                 <thead className="border-b border-line text-left">
                   <tr>
                     <th className={th}>Employee</th>
-                    {["Basic", "Allowances", "Overtime", "Gross", "SSNIT", "PAYE", "Deductions", "Net pay"].map((h) => <th key={h} className={`${th} text-right`}>{h}</th>)}
+                    {["Basic", "Allowances", "Not taxed", "Overtime", "Bonus", "Gross", "SSNIT", "PAYE", "Pension", "Deductions", "Net pay"].map((h) => <th key={h} className={`${th} text-right`}>{h}</th>)}
                     <th className={`${th} print:hidden`} />
                   </tr>
                 </thead>
@@ -198,10 +199,13 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                       <td className="px-3 py-2">{l.employeeName}<span className="block font-mono text-xs text-ink/45">{l.employeeCode}</span></td>
                       <td className={num}>{editable(l, "basic")}</td>
                       <td className={num}>{editable(l, "allowances")}</td>
+                      <td className={num}>{editable(l, "nonTaxable")}</td>
                       <td className={num}>{editable(l, "overtime")}</td>
+                      <td className={num}>{editable(l, "bonus")}</td>
                       <td className={num}>{amount(l.gross)}</td>
                       <td className={num}>{amount(l.ssnitEmployee)}</td>
                       <td className={num}>{amount(l.paye)}</td>
+                      <td className={num}>{editable(l, "pension")}</td>
                       <td className={num}>{editable(l, "deductions")}</td>
                       <td className={`${num} font-semibold`}>{amount(l.net)}</td>
                       <td className="px-3 py-2 text-right print:hidden">
@@ -214,7 +218,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                 <tfoot className="border-t-2 border-line bg-field/50 font-bold">
                   <tr>
                     <td className="px-3 py-3">Total</td>
-                    {(["basic", "allowances", "overtime", "gross", "ssnitEmployee", "paye", "deductions", "net"] as const).map((k) => <td key={k} className={num}>{amount(run.totals[k])}</td>)}
+                    {(["basic", "allowances", "nonTaxable", "overtime", "bonus", "gross", "ssnitEmployee", "paye", "pension", "deductions", "net"] as const).map((k) => <td key={k} className={num}>{amount(run.totals[k])}</td>)}
                     <td className="print:hidden" />
                   </tr>
                 </tfoot>
@@ -270,7 +274,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
             <p className="text-ink/60">{monthName(run.period)}, paid {run.payDate}. Staff number {slip.employeeCode}.{draft ? " DRAFT: not yet approved." : ""}</p>
             <table className="w-full">
               <tbody>
-                {([["Basic salary", slip.basic], ["Allowances", slip.allowances], ["Overtime", slip.overtime], ["Gross pay", slip.gross], ["Less SSNIT", slip.ssnitEmployee], ["Less PAYE", slip.paye], ["Less other deductions", slip.deductions], ["Net pay", slip.net], ["Employer SSNIT (not taken from pay)", slip.ssnitEmployer]] as const).map(([label, v]) => (
+                {([["Basic salary", slip.basic], ["Allowances", slip.allowances], ["Allowances not taxed", slip.nonTaxable], ["Overtime", slip.overtime], ["Bonus", slip.bonus], ["Gross pay", slip.gross], ["Less SSNIT", slip.ssnitEmployee], ["Less PAYE", slip.paye], ["Less pension contribution", slip.pension], ["Less other deductions", slip.deductions], ["Net pay", slip.net], ["Employer SSNIT (not taken from pay)", slip.ssnitEmployer]] as const).map(([label, v]) => (
                   <tr key={label} className="border-t border-line/60"><td className="py-1.5">{label}</td><td className="py-1.5 text-right tabular-nums">{amount(v)}</td></tr>
                 ))}
               </tbody>
@@ -297,6 +301,7 @@ export function FinPayRatesPage() {
   const [employeePct, setEmployeePct] = useState(String(HR_FIGURES.employeePct));
   const [employerPct, setEmployerPct] = useState(String(HR_FIGURES.employerPct));
   const [base, setBase] = useState<"BASIC" | "GROSS">("BASIC");
+  const [x, setX] = useState({ bonusRate: "", bonusCap: "", pensionCap: "", otLimit: "", otWithin: "", otCap: "", otAbove: "" });
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -315,7 +320,8 @@ export function FinPayRatesPage() {
         bands: bands.map((b, i) => ({ width: i === bands.length - 1 ? null : Number(b.width), rate: Number(b.rate) })),
         employeePct: Number(employeePct),
         employerPct: Number(employerPct),
-        base
+        base,
+        extra: extraPayload()
       });
       setRates(r.data);
       setChecked(false);
@@ -326,6 +332,16 @@ export function FinPayRatesPage() {
     }
   }
 
+  const numOrUndef = (v: string) => (v.trim() === "" ? undefined : Number(v));
+  function extraPayload() {
+    const e: Extra = {};
+    if (numOrUndef(x.bonusRate) !== undefined) e.bonusRatePercent = numOrUndef(x.bonusRate);
+    if (numOrUndef(x.bonusCap) !== undefined) e.bonusCapPctOfAnnualBasic = numOrUndef(x.bonusCap);
+    if (numOrUndef(x.pensionCap) !== undefined) e.pensionDeductibleMaxPctOfBasic = numOrUndef(x.pensionCap);
+    if (numOrUndef(x.otLimit) !== undefined) e.overtime = { qualifyingAnnualBasicMax: numOrUndef(x.otLimit)!, withinPct: numOrUndef(x.otWithin) ?? 0, withinCapPctOfMonthlyBasic: numOrUndef(x.otCap) ?? 0, abovePct: numOrUndef(x.otAbove) ?? 0 };
+    return Object.keys(e).length ? e : undefined;
+  }
+  const setField = (k: keyof typeof x, v: string) => setX((all) => ({ ...all, [k]: v }));
   const edit = (i: number, key: "width" | "rate", v: string) => setBands((all) => all.map((b, n) => (n === i ? { ...b, [key]: v } : b)));
 
   return (
@@ -337,6 +353,7 @@ export function FinPayRatesPage() {
           <div key={r.id} className="app-card p-4 text-sm">
             <p className="font-bold">From {r.effectiveFrom}</p>
             <p className="text-ink/70">SSNIT {r.employeePct}% employee, {r.employerPct}% employer, on {r.base === "BASIC" ? "basic salary" : "gross pay"}.</p>
+            {r.extra && <p className="text-ink/70">{[r.extra.bonusRatePercent !== undefined ? `Bonus taxed at ${r.extra.bonusRatePercent}%${r.extra.bonusCapPctOfAnnualBasic !== undefined ? ` up to ${r.extra.bonusCapPctOfAnnualBasic}% of yearly basic` : ""}` : "", r.extra.overtime ? `Overtime for yearly basic up to ${amount(r.extra.overtime.qualifyingAnnualBasicMax)}: ${r.extra.overtime.withinPct}% up to ${r.extra.overtime.withinCapPctOfMonthlyBasic}% of monthly basic, then ${r.extra.overtime.abovePct}%` : "", r.extra.pensionDeductibleMaxPctOfBasic !== undefined ? `Pension lowers taxable pay up to ${r.extra.pensionDeductibleMaxPctOfBasic}% of basic` : ""].filter(Boolean).join("; ")}.</p>}
             <p className="text-ink/70">Yearly tax bands: {r.bands.map((b) => `${b.width === null ? "above" : amount(b.width)} at ${b.rate}%`).join("; ")}.</p>
           </div>
         ))}
@@ -367,6 +384,21 @@ export function FinPayRatesPage() {
                 </select>
               </label>
             </div>
+            <fieldset className="space-y-3 rounded-lg border border-line p-3">
+              <legend className="px-1 font-bold">Optional rules (leave blank if they do not apply)</legend>
+              <p className="text-xs text-ink/60">Nothing is assumed: a rule only applies when you enter it. Ask your accountant for the current figures.</p>
+              <div className="flex flex-wrap gap-3">
+                <label className="grid gap-1">Bonus tax rate %<input className="app-control w-28" inputMode="decimal" value={x.bonusRate} onChange={(e) => setField("bonusRate", e.target.value)} /></label>
+                <label className="grid gap-1">Bonus limit, % of yearly basic<input className="app-control w-28" inputMode="decimal" value={x.bonusCap} onChange={(e) => setField("bonusCap", e.target.value)} /></label>
+                <label className="grid gap-1">Pension relief limit, % of basic<input className="app-control w-28" inputMode="decimal" value={x.pensionCap} onChange={(e) => setField("pensionCap", e.target.value)} /></label>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <label className="grid gap-1">Overtime rule: yearly basic up to (cedis)<input className="app-control w-36" inputMode="decimal" value={x.otLimit} onChange={(e) => setField("otLimit", e.target.value)} /></label>
+                <label className="grid gap-1">Rate %<input className="app-control w-20" inputMode="decimal" value={x.otWithin} onChange={(e) => setField("otWithin", e.target.value)} /></label>
+                <label className="grid gap-1">up to % of monthly basic<input className="app-control w-24" inputMode="decimal" value={x.otCap} onChange={(e) => setField("otCap", e.target.value)} /></label>
+                <label className="grid gap-1">Rate above that %<input className="app-control w-24" inputMode="decimal" value={x.otAbove} onChange={(e) => setField("otAbove", e.target.value)} /></label>
+              </div>
+            </fieldset>
             <label className="flex items-center gap-2"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> The accountant has checked these figures</label>
             <button className="app-button-primary" disabled={busy || !checked}>Save rates</button>
           </form>

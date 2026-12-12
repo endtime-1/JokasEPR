@@ -1,9 +1,10 @@
 import { FinDb } from "./fin-audit.service";
 
-type WhtRole = "wht_payable" | "wht_receivable";
+type WhtRole = "wht_payable" | "wht_receivable" | "pension_payable";
 
 const SETUP: Record<WhtRole, { type: "LIABILITY" | "ASSET"; codes: string[]; parent: string; name: string; description: string }> = {
   wht_payable: { type: "LIABILITY", codes: ["2190", "2195", "2199"], parent: "2100", name: "Withholding Tax Payable", description: "Tax held back from suppliers, owed to the tax authority" },
+  pension_payable: { type: "LIABILITY", codes: ["2155", "2156", "2157"], parent: "2100", name: "Pension Payable", description: "Employee pension contributions taken from pay, owed to the pension trustee" },
   wht_receivable: { type: "ASSET", codes: ["1420", "1425", "1429"], parent: "1400", name: "Withholding Tax Receivable", description: "Tax customers held back from us; a credit against our own tax" }
 };
 

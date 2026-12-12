@@ -2,8 +2,23 @@
 
 /** A yearly tax band: `width` cedis taxed at `rate` percent. The last band has width null (everything above). */
 export type PayBand = { width: number | null; rate: number };
-export type PayRates = { bands: PayBand[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS" };
-export type PayInput = { basic: number; allowances: number; overtime: number; deductions: number };
+
+/**
+ * Optional rules the accountant switches on by entering them. Any rule left out is simply not applied:
+ *  - bonus: taxed at a flat rate, up to a share of the person's yearly basic pay (the excess is taxed as normal pay);
+ *  - overtime: for staff whose yearly basic pay is at or below a limit, overtime is taxed at one flat rate up to a share
+ *    of the monthly basic pay and another flat rate above it;
+ *  - pension: the employee's own pension contribution lowers taxable pay up to a share of basic pay.
+ */
+export type PayExtra = {
+  bonusRatePercent?: number;
+  bonusCapPctOfAnnualBasic?: number;
+  pensionDeductibleMaxPctOfBasic?: number;
+  overtime?: { qualifyingAnnualBasicMax: number; withinPct: number; withinCapPctOfMonthlyBasic: number; abovePct: number };
+};
+export type PayRates = { bands: PayBand[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS"; extra?: PayExtra };
+/** nonTaxable: allowances that count toward gross pay but are not taxed. pension: the employee's own contribution, taken from pay. */
+export type PayInput = { basic: number; allowances: number; overtime: number; deductions: number; bonus?: number; nonTaxable?: number; pension?: number };
 
 const pct = (amount: number, percent: number) => Math.round((amount * Math.round(percent * 1000)) / 100_000);
 
@@ -21,11 +36,37 @@ export function annualTax(taxable: number, bands: PayBand[]): number {
 }
 
 export function computePay(input: PayInput, rates: PayRates) {
-  const gross = input.basic + input.allowances + input.overtime;
-  const base = rates.base === "GROSS" ? gross : input.basic;
+  const bonus = input.bonus ?? 0;
+  const nonTaxable = input.nonTaxable ?? 0;
+  const pension = input.pension ?? 0;
+  const extra = rates.extra ?? {};
+  const gross = input.basic + input.allowances + input.overtime + bonus + nonTaxable;
+  const base = rates.base === "GROSS" ? gross - nonTaxable : input.basic;
   const ssnitEmployee = pct(base, rates.employeePct);
   const ssnitEmployer = pct(base, rates.employerPct);
-  const paye = Math.round(annualTax((gross - ssnitEmployee) * 12, rates.bands) / 12);
-  const net = gross - ssnitEmployee - paye - input.deductions;
+
+  // Bonus: the part inside the cap is taxed at the flat rate, the rest is ordinary pay.
+  let flatTax = 0;
+  let ordinaryBonus = bonus;
+  if (bonus > 0 && extra.bonusRatePercent !== undefined) {
+    const cap = extra.bonusCapPctOfAnnualBasic === undefined ? bonus : pct(input.basic * 12, extra.bonusCapPctOfAnnualBasic);
+    const flat = Math.min(bonus, cap);
+    flatTax += pct(flat, extra.bonusRatePercent);
+    ordinaryBonus = bonus - flat;
+  }
+  // Overtime: flat rates for staff on or below the limit, ordinary pay for everyone else.
+  let ordinaryOvertime = input.overtime;
+  const ot = extra.overtime;
+  if (input.overtime > 0 && ot && input.basic * 12 <= Math.round(ot.qualifyingAnnualBasicMax * 100)) {
+    const within = Math.min(input.overtime, pct(input.basic, ot.withinCapPctOfMonthlyBasic));
+    flatTax += pct(within, ot.withinPct) + pct(input.overtime - within, ot.abovePct);
+    ordinaryOvertime = 0;
+  }
+  // Pension: only what the accountant's cap allows is taken off before tax. With no cap entered, none is.
+  const pensionRelief = extra.pensionDeductibleMaxPctOfBasic === undefined ? 0 : Math.min(pension, pct(input.basic, extra.pensionDeductibleMaxPctOfBasic));
+
+  const taxable = Math.max(0, input.basic + input.allowances + ordinaryOvertime + ordinaryBonus - ssnitEmployee - pensionRelief);
+  const paye = Math.round(annualTax(taxable * 12, rates.bands) / 12) + flatTax;
+  const net = gross - ssnitEmployee - paye - pension - input.deductions;
   return { gross, ssnitEmployee, ssnitEmployer, paye, net };
 }

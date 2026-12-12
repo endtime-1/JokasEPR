@@ -7,12 +7,27 @@ export class PayBandDto {
   @IsNumber() rate!: number;
 }
 
+export class PayOvertimeRuleDto {
+  @IsNumber() qualifyingAnnualBasicMax!: number;
+  @IsNumber() withinPct!: number;
+  @IsNumber() withinCapPctOfMonthlyBasic!: number;
+  @IsNumber() abovePct!: number;
+}
+
+export class PayExtraDto {
+  @IsOptional() @IsNumber() bonusRatePercent?: number;
+  @IsOptional() @IsNumber() bonusCapPctOfAnnualBasic?: number;
+  @IsOptional() @IsNumber() pensionDeductibleMaxPctOfBasic?: number;
+  @IsOptional() @ValidateNested() @Type(() => PayOvertimeRuleDto) overtime?: PayOvertimeRuleDto;
+}
+
 export class PayRatesDto {
   @IsDateString() effectiveFrom!: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PayBandDto) bands!: PayBandDto[];
   @IsNumber() employeePct!: number;
   @IsNumber() employerPct!: number;
   @IsIn(["BASIC", "GROSS"]) base!: "BASIC" | "GROSS";
+  @IsOptional() @ValidateNested() @Type(() => PayExtraDto) extra?: PayExtraDto;
 }
 
 export class PayRunDto {
@@ -25,6 +40,9 @@ export class PayLineDto {
   @IsOptional() @IsString() @MaxLength(20) allowances?: string;
   @IsOptional() @IsString() @MaxLength(20) overtime?: string;
   @IsOptional() @IsString() @MaxLength(20) deductions?: string;
+  @IsOptional() @IsString() @MaxLength(20) bonus?: string;
+  @IsOptional() @IsString() @MaxLength(20) nonTaxable?: string;
+  @IsOptional() @IsString() @MaxLength(20) pension?: string;
 }
 
 export class PayRunPayDto {

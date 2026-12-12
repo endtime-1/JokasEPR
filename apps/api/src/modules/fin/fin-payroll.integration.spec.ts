@@ -109,6 +109,28 @@ maybe("finance v2 payroll (real database)", () => {
     await expect(payroll.saveRates(c.companyId, approver, { ...RATES, effectiveFrom: "2028-01-01", bands: [{ width: 100, rate: 0 }] }, meta)).rejects.toThrow(/last band/);
   });
 
+  it("handles a bonus, a tax-free allowance and a pension contribution under the rules the accountant entered", async () => {
+    const c = await build();
+    const extra = { bonusRatePercent: 5, bonusCapPctOfAnnualBasic: 15, pensionDeductibleMaxPctOfBasic: 10 };
+    await expect(payroll.saveRates(c.companyId, approver, { ...RATES, effectiveFrom: "2027-05-01", extra: { bonusRatePercent: 150 } }, meta)).rejects.toThrow(/between 0 and 100/);
+    const saved = await payroll.saveRates(c.companyId, approver, { ...RATES, effectiveFrom: "2027-06-01", extra }, meta);
+    expect(saved.find((r) => r.effectiveFrom === "2027-06-01")?.extra).toMatchObject(extra);
+    let r = await run(c.companyId, "2027-06");
+    const ama = r.lines!.find((l) => l.employeeName === "Ama")!;
+    r = { ...r, ...(await payroll.updateLine(c.companyId, preparer, r.id, ama.id, { bonus: "1000", nonTaxable: "300", pension: "100" }, meta)) };
+    // Ama: gross 2,000 + 1,000 + 300; SSNIT 100; tax on 2,000 - 100 - 100 pension = 1,800 -> 80, plus 5% of the bonus = 50, so PAYE 130
+    expect(r.lines!.find((l) => l.employeeName === "Ama")).toMatchObject({ gross: 3300, ssnitEmployee: 100, paye: 130, pension: 100, net: 2970 });
+    expect(r.totals).toMatchObject({ gross: 4100, pension: 100, bonus: 1000, nonTaxable: 300 });
+    await payroll.approve(c.companyId, approver, r.id, meta);
+    expect(await balance(c.companyId, "6200")).toBe(4100);
+    expect(await balance(c.companyId, "2140")).toBe(-130);
+    expect(await balance(c.companyId, "2155")).toBe(-100); // pension held for the trustee
+    expect(await balance(c.companyId, "2130")).toBe(-3730);
+    await payroll.voidRun(c.companyId, approver, r.id, "Test void", meta);
+    expect(await balance(c.companyId, "2155")).toBe(0);
+    expect(await balance(c.companyId, "2130")).toBe(0);
+  });
+
   it("lets a draft be edited, is approved by someone else, then paid and sent on, with the books right at each step", async () => {
     const c = await build();
     let r = await run(c.companyId);
