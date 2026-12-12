@@ -42,7 +42,7 @@ export function FinImportPage() {
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const key = useMemo(() => crypto.randomUUID().slice(0, 32), [file, asAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = useMemo(() => crypto.randomUUID().slice(0, 32), [file, asAt]);
   const input = useRef<HTMLInputElement>(null);
   const tab = TABS.find((t) => t.kind === kind)!;
 
