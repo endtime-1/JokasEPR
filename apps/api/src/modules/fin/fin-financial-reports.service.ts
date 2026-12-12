@@ -386,6 +386,28 @@ export class FinFinancialReportsService {
     };
   }
 
+  /**
+   * Withholding tax in the period: tax customers held back from what they paid us (a credit we claim from the tax authority)
+   * and tax we held back from suppliers (owed to the tax authority). Posted documents only.
+   */
+  async withholdingReport(companyId: string, q: { from?: string; to?: string }) {
+    const { from, to } = this.range(q.from, q.to);
+    const [receipts, payments] = await Promise.all([
+      this.prisma.finReceipt.findMany({ where: { companyId, status: "POSTED", withholdingAmount: { gt: 0 }, receiptDate: { gte: from, lte: to } }, orderBy: [{ receiptDate: "asc" }, { number: "asc" }], select: { id: true, number: true, receiptDate: true, amount: true, withholdingAmount: true, contact: { select: { name: true, tin: true } } } }),
+      this.prisma.finSupplierPayment.findMany({ where: { companyId, status: "POSTED", withholdingAmount: { gt: 0 }, paymentDate: { gte: from, lte: to } }, orderBy: [{ paymentDate: "asc" }, { number: "asc" }], select: { id: true, number: true, paymentDate: true, amount: true, withholdingAmount: true, contact: { select: { name: true, tin: true } } } })
+    ]);
+    const m = pesewasToNumber;
+    const sum = (rows: { withholdingAmount: Prisma.Decimal }[]) => rows.reduce((n, r) => n + decimalToPesewas(r.withholdingAmount), 0);
+    const present = (rows: { id: string; number: string; amount: Prisma.Decimal; withholdingAmount: Prisma.Decimal; contact: { name: string; tin: string | null } }[], dateOf: (r: never) => Date) =>
+      rows.map((r) => ({ id: r.id, number: r.number, date: dayString(dateOf(r as never)), party: r.contact.name, tin: r.contact.tin, settled: m(decimalToPesewas(r.amount)), withheld: m(decimalToPesewas(r.withholdingAmount)) }));
+    return {
+      from: dayString(from),
+      to: dayString(to),
+      heldByCustomers: { total: m(sum(receipts)), rows: present(receipts, (r: { receiptDate: Date }) => r.receiptDate) },
+      heldFromSuppliers: { total: m(sum(payments)), rows: present(payments, (r: { paymentDate: Date }) => r.paymentDate) }
+    };
+  }
+
   // ─── general ledger export ─────────────────────────────────────────────────────────────
 
   /** Every posted line in the period, ready to export. Stops at 20,000 lines and says so. */

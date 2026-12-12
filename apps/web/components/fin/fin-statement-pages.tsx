@@ -115,6 +115,7 @@ const REPORTS = [
   { href: "/fin/reports/product-profit", title: "Product profitability", text: "What each product sold for against what it cost to make." },
   { href: "/fin/reports/flock-costs", title: "Flock costs", text: "What each flock has cost, per bird and per crate." },
   { href: "/fin/reports/tax", title: "VAT and levies", text: "Tax charged, tax claimed back and what is payable." },
+  { href: "/fin/reports/withholding", title: "Withholding tax", text: "Tax customers held back from you and tax you held back from suppliers." },
   { href: "/fin/accounting/trial-balance", title: "Trial balance", text: "Every account's balance, to check the books agree." },
   { href: "/fin/reports/general-ledger", title: "General ledger", text: "Every line posted in a period, to export or hand to an auditor." }
 ];
@@ -583,6 +584,62 @@ export function FinTaxReportPage() {
             </table>
             <p className="px-5 py-3 text-xs text-ink/50">This is a working summary for your accountant. Rates and filing rules are set by the tax authority; check them before you file.</p>
           </Sheet>
+        )}
+      </div>
+    </FinGuard>
+  );
+}
+
+// ─── Withholding tax ──────────────────────────────────────────────────────────────────
+
+type WhtRow = { id: string; number: string; date: string; party: string; tin: string | null; settled: number; withheld: number };
+type WhtReport = { from: string; to: string; heldByCustomers: { total: number; rows: WhtRow[] }; heldFromSuppliers: { total: number; rows: WhtRow[] } };
+
+export function FinWithholdingReportPage() {
+  useFinHeader("Withholding tax", "Tax held back by customers and tax you held back from suppliers");
+  const [from, setFrom] = useState(`${today().slice(0, 7)}-01`);
+  const [to, setTo] = useState(today());
+  const { data, error, loading } = useReport<WhtReport>(`/reports/withholding?from=${from}&to=${to}`, !!from && !!to);
+
+  function csv() {
+    if (!data) return;
+    const rows = [
+      ...data.heldByCustomers.rows.map((r) => ({ direction: "Held back by customer (claim)", ...r })),
+      ...data.heldFromSuppliers.rows.map((r) => ({ direction: "Held back from supplier (owed)", ...r }))
+    ];
+    downloadRowsAsCsv(`withholding-${data.from}-to-${data.to}.csv`, [{ key: "direction", label: "Direction" }, { key: "date", label: "Date" }, { key: "number", label: "Document" }, { key: "party", label: "Name" }, { key: "tin", label: "TIN" }, { key: "settled", label: "Amount settled" }, { key: "withheld", label: "Tax withheld" }], rows);
+  }
+
+  const table = (title: string, note: string, block: { total: number; rows: WhtRow[] }) => (
+    <Sheet title={title} subtitle={note}>
+      {block.rows.length === 0 ? <p className="px-5 py-6 text-sm text-ink/55">None in this period.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead className="text-left text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-4 py-2">Date</th><th className="px-4 py-2">Document</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">TIN</th><th className="px-4 py-2 text-right">Settled</th><th className="px-4 py-2 text-right">Tax withheld</th></tr></thead>
+            <tbody>
+              {block.rows.map((r) => <tr key={r.id} className="border-t border-line/60"><td className="px-4 py-2">{r.date}</td><td className="px-4 py-2">{r.number}</td><td className="px-4 py-2">{r.party}</td><td className="px-4 py-2">{r.tin ?? ""}</td><td className={num}>{amount(r.settled)}</td><td className={num}>{amount(r.withheld)}</td></tr>)}
+              <tr className="border-t border-line bg-field/50 font-bold"><td className="px-4 py-2" colSpan={5}>Total</td><td className={num}>{amount(block.total)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Sheet>
+  );
+
+  return (
+    <FinGuard permission="fin.reports.view">
+      <div className="space-y-4">
+        <Toolbar onCsv={data ? csv : undefined}>
+          <DateField label="From" value={from} onChange={setFrom} />
+          <DateField label="To" value={to} onChange={setTo} />
+        </Toolbar>
+        <ErrorNote message={error} />
+        {loading && !data && <div className="flex justify-center py-16"><Spinner /></div>}
+        {data && (
+          <>
+            {table("Held back by customers", "Tax your customers kept from what they paid you. It is a credit you can claim from the tax authority; keep their withholding certificates.", data.heldByCustomers)}
+            {table("Held back from suppliers", "Tax you kept from what you paid suppliers. You owe it to the tax authority.", data.heldFromSuppliers)}
+          </>
         )}
       </div>
     </FinGuard>

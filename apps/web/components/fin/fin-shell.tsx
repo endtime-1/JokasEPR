@@ -133,6 +133,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/product-profit", label: "Product Profit" },
       { href: "/fin/reports/flock-costs", label: "Flock Costs" },
       { href: "/fin/reports/tax", label: "VAT and Levies" },
+      { href: "/fin/reports/withholding", label: "Withholding Tax" },
       { href: "/fin/reports/general-ledger", label: "General Ledger" }
     ]
   },

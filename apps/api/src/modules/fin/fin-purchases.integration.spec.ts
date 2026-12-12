@@ -16,6 +16,7 @@ import { FinPaymentAccountsService, ledgerBalancePesewas } from "./fin-payment-a
 import { FinStockService } from "./fin-stock.service";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
 import { FinTaxService } from "./fin-tax.service";
+import { FinFinancialReportsService } from "./fin-financial-reports.service";
 
 const URL = process.env.FIN_TEST_DATABASE_URL;
 const maybe = URL ? describe : describe.skip;
@@ -230,10 +231,16 @@ maybe("finance v2 purchases (real database)", () => {
       expect(await roleBal(c, "payable")).toBe(0);
       expect(await bal(c, c.bank.ledgerAccount.code)).toBe(-950);
       expect(await roleBal(c, "wht_payable")).toBe(-50);
+      const rep = await new FinFinancialReportsService(prisma as never).withholdingReport(c.companyId, { from: ymd(-30), to: ymd(0) });
+      expect(rep.heldFromSuppliers.total).toBe(50);
+      expect(rep.heldFromSuppliers.rows).toHaveLength(1);
+      expect(rep.heldFromSuppliers.rows[0]).toMatchObject({ number: p.number, settled: 1000, withheld: 50 });
+      expect(rep.heldByCustomers.total).toBe(0);
       await supplierPayments.voidPayment(c.companyId, user, p.id, "Entered wrongly", meta);
       expect(await roleBal(c, "payable")).toBe(-1000);
       expect(await bal(c, c.bank.ledgerAccount.code)).toBe(0);
       expect(await roleBal(c, "wht_payable")).toBe(0);
+      expect((await new FinFinancialReportsService(prisma as never).withholdingReport(c.companyId, { from: ymd(-30), to: ymd(0) })).heldFromSuppliers.total).toBe(0);
     });
 
     it("pays several bills at once, and refuses overpaying, a wrong supplier, a draft and a date before the bill", async () => {
