@@ -95,6 +95,8 @@ export class RecordReceiptDto {
    * invoices chosen at all), the extra is kept as customer credit that can pay later invoices.
    */
   @IsOptional() amount?: string | number;
+  /** Tax the customer held back and pays to the tax authority for us. Counts toward the invoices paid; it is not cash received. */
+  @IsOptional() withholdingAmount?: string | number | null;
   @IsOptional() @IsString() @MaxLength(100) reference?: string;
   @IsOptional() @IsString() @MaxLength(500) notes?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ReceiptAllocationDto) allocations?: ReceiptAllocationDto[];

@@ -8,6 +8,7 @@ import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
 import { FinNumberingService } from "./fin-numbering.service";
+import { ensureWhtAccount } from "./fin-wht";
 
 const money = (d: { toString(): string } | null | undefined) => (d === null || d === undefined ? "0.00" : pesewasToDecimal(decimalToPesewas(d)));
 
@@ -60,6 +61,11 @@ export class FinCustomerPaymentsService {
     if (total < allocated) throw new BadRequestException(`The amount received (${pesewasToDecimal(total)}) is less than the invoices being paid (${pesewasToDecimal(allocated)}).`);
     const excess = total - allocated;
     const fee = opts.fee ?? 0;
+    const wht = dto.withholdingAmount === undefined || dto.withholdingAmount === null || dto.withholdingAmount === "" ? 0 : toPesewas(dto.withholdingAmount, "The withholding tax");
+    if (wht < 0) throw new BadRequestException("The withholding tax cannot be negative.");
+    if (wht > allocated) throw new BadRequestException("The withholding tax cannot be more than the invoices being paid.");
+    if (wht + fee >= total) throw new BadRequestException("The withholding tax and fees must be less than the amount settled.");
+    if (wht > 0) await ensureWhtAccount(tx, companyId, userId, "wht_receivable");
     if (fee < 0 || fee > total) throw new BadRequestException("The provider fee cannot be more than the amount received.");
 
     const invs = await tx.finInvoice.findMany({ where: { id: { in: allocs.map((a) => a.invoiceId) }, companyId } });
@@ -79,7 +85,8 @@ export class FinCustomerPaymentsService {
       {
         companyId, userId, entryDate: date, description: `Receipt ${number} - ${contact.name}`, sourceModule: "FIN_RECEIPT", sourceId: id, meta,
         lines: [
-          { accountId: moneyAccountId, debit: pesewasToDecimal(total - fee), description: note },
+          { accountId: moneyAccountId, debit: pesewasToDecimal(total - fee - wht), description: note },
+          ...(wht > 0 ? [{ role: "wht_receivable", debit: pesewasToDecimal(wht), description: `${note} withholding tax` }] : []),
           ...(fee > 0 ? [{ role: "provider_fees", debit: pesewasToDecimal(fee), description: `${number} provider fee` }] : []),
           ...(allocated > 0 ? [{ role: "receivable", credit: pesewasToDecimal(allocated), description: note }] : []),
           ...(excess > 0 ? [{ role: "customer_credit", credit: pesewasToDecimal(excess), description: `${note} (credit)` }] : [])
@@ -89,7 +96,7 @@ export class FinCustomerPaymentsService {
     );
     await tx.finReceipt.create({
       data: {
-        id, companyId, number, contactId: contact.id, receiptDate: date, amount: pesewasToDecimal(total), method: dto.method, paidToAccountId: moneyAccountId,
+        id, companyId, number, contactId: contact.id, receiptDate: date, amount: pesewasToDecimal(total), method: dto.method, paidToAccountId: moneyAccountId, withholdingAmount: pesewasToDecimal(wht),
         reference: dto.reference?.trim() || null, notes: dto.notes?.trim() || null, journalEntryId: entry.id, createdById: userId,
         allocations: { create: allocs.map((a) => ({ invoiceId: a.invoiceId, amount: pesewasToDecimal(a.amount) })) }
       }
@@ -297,7 +304,7 @@ type ReceiptRow = Prisma.FinReceiptGetPayload<{ include: { contact: { select: { 
 
 function presentReceipt(r: ReceiptRow) {
   return {
-    id: r.id, number: r.number, contact: r.contact, receiptDate: dayString(r.receiptDate), amount: money(r.amount), method: r.method, paidToAccountId: r.paidToAccountId,
+    id: r.id, number: r.number, contact: r.contact, receiptDate: dayString(r.receiptDate), amount: money(r.amount), withholdingAmount: money(r.withholdingAmount), method: r.method, paidToAccountId: r.paidToAccountId,
     reference: r.reference, notes: r.notes, status: r.status, voidedAt: r.voidedAt, voidReason: r.voidReason, journalEntryId: r.journalEntryId, createdAt: r.createdAt,
     allocations: r.allocations.map((a) => ({ id: a.id, invoiceId: a.invoiceId, invoiceNumber: a.invoice.number, amount: money(a.amount) }))
   };

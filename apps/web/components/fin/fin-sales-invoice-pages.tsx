@@ -357,6 +357,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
   const [method, setMethod] = useState("CASH");
   const [account, setAccount] = useState("");
   const [reference, setReference] = useState("");
+  const [wht, setWht] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -364,6 +365,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
       setAmount(inv.balanceDue);
       setDate(today());
       setReference("");
+      setWht("");
       setError("");
     }
   }, [open, inv.balanceDue]);
@@ -376,7 +378,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
     setBusy(true);
     setError("");
     try {
-      await finSend("POST", "/sales/receipts", { contactId: inv.contactId, receiptDate: date, method, paidToAccountId: account, reference: reference.trim() || undefined, allocations: [{ invoiceId: inv.id, amount: amount.trim() }] });
+      await finSend("POST", "/sales/receipts", { contactId: inv.contactId, receiptDate: date, method, paidToAccountId: account, ...(wht.trim() ? { withholdingAmount: wht.trim() } : {}), reference: reference.trim() || undefined, allocations: [{ invoiceId: inv.id, amount: amount.trim() }] });
       onDone();
     } catch (err) {
       setError(errMsg(err, "Could not record the payment."));
@@ -402,6 +404,7 @@ function PaymentModal({ open, inv, accounts, onClose, onDone }: { open: boolean;
           </FormField>
         </div>
         <FormField label="Reference"><input className={control} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} placeholder="MoMo ID, cheque number…" /></FormField>
+        <FormField label="Tax withheld by the customer (optional)" hint="Tax the customer held back and pays to the tax authority for you. Cash received is the amount less this."><input className={control} inputMode="decimal" value={wht} onChange={(e) => setWht(e.target.value)} placeholder="0.00" /></FormField>
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <button type="button" className="app-button-secondary" onClick={onClose} disabled={busy}>Cancel</button>

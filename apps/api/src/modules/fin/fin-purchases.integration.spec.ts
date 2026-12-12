@@ -218,6 +218,24 @@ maybe("finance v2 purchases (real database)", () => {
       expect(now).toMatchObject({ paidAmount: "1000.00", balanceDue: "0.00", paymentStatus: "PAID", displayStatus: "PAID" });
       expect(await roleBal(c, "payable")).toBe(0);
     });
+    it("holds back withholding tax: the bill is cleared in full, the bank pays less, the rest is owed to the tax authority, and voiding undoes it all", async () => {
+      const c = await setup();
+      const b = await post(c, [line("Maize bran", 10, "100")]);
+      const base = { contactId: c.supplier.id, paymentDate: ymd(-5), method: "BANK_TRANSFER", paidFromAccountId: c.bank.ledgerAccount.id, allocations: [{ billId: b.id, amount: "1000" }] };
+      await expect(supplierPayments.pay(c.companyId, user, { ...base, withholdingAmount: "1000" } as never, meta)).rejects.toThrow(/less than the amount being paid/);
+      await expect(supplierPayments.pay(c.companyId, user, { ...base, withholdingAmount: "-5" } as never, meta)).rejects.toThrow(/cannot be negative/);
+      const p = await supplierPayments.pay(c.companyId, user, { ...base, withholdingAmount: "50" } as never, meta);
+      expect(p).toMatchObject({ amount: "1000.00", withholdingAmount: "50.00", cashPaid: "950.00" });
+      expect(await bills.get(c.companyId, b.id)).toMatchObject({ paymentStatus: "PAID", balanceDue: "0.00" });
+      expect(await roleBal(c, "payable")).toBe(0);
+      expect(await bal(c, c.bank.ledgerAccount.code)).toBe(-950);
+      expect(await roleBal(c, "wht_payable")).toBe(-50);
+      await supplierPayments.voidPayment(c.companyId, user, p.id, "Entered wrongly", meta);
+      expect(await roleBal(c, "payable")).toBe(-1000);
+      expect(await bal(c, c.bank.ledgerAccount.code)).toBe(0);
+      expect(await roleBal(c, "wht_payable")).toBe(0);
+    });
+
     it("pays several bills at once, and refuses overpaying, a wrong supplier, a draft and a date before the bill", async () => {
       const c = await setup();
       const a = await post(c, [line("Feed", 1, "300")]);

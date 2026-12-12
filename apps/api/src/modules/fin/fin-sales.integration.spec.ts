@@ -233,6 +233,25 @@ maybe("finance v2 sales (real MySQL)", () => {
       expect(tomorrow.taxTotal).toBe("200.00"); // a new invoice dated after the change uses the new rate
     });
 
+    it("a composite tax code charges its parts as one rate, keeps them on record, and cannot be flattened by a later rate", async () => {
+      const c = await setup();
+      const made = await tax.create(c.companyId, user, {
+        code: "VATC", name: "VAT and levies", effectiveFrom: "2026-01-01",
+        parts: [{ name: "NHIL", ratePercent: "2.5" }, { name: "GETFund", ratePercent: "2.5" }, { name: "COVID-19 levy", ratePercent: "1" }, { name: "VAT", ratePercent: "15", onTop: true }]
+      } as never, meta);
+      const code = (await tax.list(c.companyId)).find((t) => t.id === made.id)!;
+      expect(code).toMatchObject({ isComposite: true, currentRate: "21.9000" });
+      expect(code.currentParts!.map((p) => p.name)).toEqual(["NHIL", "GETFund", "COVID-19 levy", "VAT"]);
+      const inv = await issue(c, [line("Feed", 10, "100", { taxCodeId: made.id })]);
+      expect(inv).toMatchObject({ taxTotal: "219.00", total: "1219.00" });
+      await expect(tax.addRate(c.companyId, user, made.id, { ratePercent: "20", effectiveFrom: ymd(1) }, meta)).rejects.toThrow(/composite code/);
+      await expect(tax.create(c.companyId, user, { code: "ONE", name: "One part", effectiveFrom: "2026-01-01", parts: [{ name: "VAT", ratePercent: "15" }] } as never, meta)).rejects.toThrow(/at least two parts/);
+      await tax.addRate(c.companyId, user, made.id, { effectiveFrom: ymd(1), parts: [{ name: "VAT", ratePercent: "15" }, { name: "NHIL", ratePercent: "2.5" }, { name: "GETFund", ratePercent: "2.5" }] } as never, meta);
+      const next = (await tax.list(c.companyId)).find((t) => t.id === made.id)!;
+      expect(next.rates[0]).toMatchObject({ ratePercent: "20.0000" });
+      expect(inv.taxTotal).toBe("219.00"); // the invoice already issued keeps the rate it was issued with
+    });
+
     it("two people pressing Send at once issue the invoice exactly once", async () => {
       const c = await setup();
       const d = await invoices.createDraft(c.companyId, user, { contactId: c.customer.id, issueDate: ymd(0), lines: [line("A", 1, "100")] }, meta);

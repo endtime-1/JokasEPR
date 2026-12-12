@@ -205,6 +205,13 @@ export class ImportCsvDto {
 
 // ─── Tax ─────────────────────────────────────────────────────────────────────
 
+/** One part of a composite tax code, e.g. NHIL 2.5%. onTop = charged on the net amount plus the parts before it. */
+export class TaxPartDto {
+  @IsString() @MinLength(1) @MaxLength(40) name!: string;
+  @IsDefined() ratePercent!: string | number;
+  @IsOptional() @IsBoolean() onTop?: boolean;
+}
+
 export class CreateTaxCodeDto {
   @IsString() @Matches(/^[A-Z0-9_-]{1,20}$/, { message: "code: capital letters, digits, dash, underscore (max 20)" }) code!: string;
   @IsString() @MinLength(2) @MaxLength(100) name!: string;
@@ -213,6 +220,8 @@ export class CreateTaxCodeDto {
   @IsOptional() @IsString() @MaxLength(240) description?: string | null;
   /** The first rate, in percent (e.g. "15" or "2.5"), and the date it applies from. */
   @IsOptional() ratePercent?: string | number;
+  /** A composite code (VAT plus levies): give the parts instead of ratePercent. The total is worked out for you. */
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => TaxPartDto) parts?: TaxPartDto[];
   @IsOptional() @IsDateString() effectiveFrom?: string;
 }
 
@@ -223,7 +232,8 @@ export class UpdateTaxCodeDto {
 }
 
 export class AddTaxRateDto {
-  @IsDefined() ratePercent!: string | number;
+  @IsOptional() ratePercent?: string | number;
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => TaxPartDto) parts?: TaxPartDto[];
   @IsDateString() effectiveFrom!: string;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }

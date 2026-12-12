@@ -61,6 +61,8 @@ export class PayBillsDto {
   @IsEnum(PAY_METHODS) method!: (typeof PAY_METHODS)[number];
   /** The cash, bank or mobile money account the money leaves from. */
   @IsUUID() paidFromAccountId!: string;
+  /** Tax held back from this payment and owed to the tax authority. Part of the bills being paid, not extra. */
+  @IsOptional() withholdingAmount?: string | number | null;
   @IsOptional() @IsString() @MaxLength(100) reference?: string | null;
   @IsOptional() @IsString() @MaxLength(500) notes?: string | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => BillAllocationDto) allocations!: BillAllocationDto[];

@@ -512,6 +512,7 @@ export function PayBillsModal({ open, contactId, contactName, presetBillId, acco
   const [method, setMethod] = useState<string>("CASH");
   const [account, setAccount] = useState("");
   const [reference, setReference] = useState("");
+  const [wht, setWht] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -519,6 +520,7 @@ export function PayBillsModal({ open, contactId, contactName, presetBillId, acco
     if (!open || !contactId) return;
     setError("");
     setReference("");
+    setWht("");
     setPaymentDate(today());
     finGet<Bill[]>(`/purchases/bills?contactId=${contactId}&status=open&take=200`)
       .then((r) => {
@@ -539,7 +541,7 @@ export function PayBillsModal({ open, contactId, contactName, presetBillId, acco
     setError("");
     try {
       const allocations = bills.filter((b) => cents(amounts[b.id]) > 0).map((b) => ({ billId: b.id, amount: String(amounts[b.id]).trim() }));
-      await finSend("POST", "/purchases/payments", { contactId, paymentDate, method, paidFromAccountId: account, reference: reference.trim() || null, allocations });
+      await finSend("POST", "/purchases/payments", { contactId, paymentDate, method, paidFromAccountId: account, ...(wht.trim() ? { withholdingAmount: wht.trim() } : {}), reference: reference.trim() || null, allocations });
       onDone();
     } catch (err) {
       setError(errMsg(err, "Could not record the payment."));
@@ -585,6 +587,7 @@ export function PayBillsModal({ open, contactId, contactName, presetBillId, acco
           </FormField>
         </div>
         <FormField label="Reference" hint="Cheque number, transfer reference, MoMo transaction ID"><input className={control} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} /></FormField>
+        <FormField label="Withholding tax held back (optional)" hint="Tax you hold back from the supplier and owe to the tax authority. The supplier receives the amount less this, and the bills are still cleared in full."><input className={control} inputMode="decimal" value={wht} onChange={(e) => setWht(e.target.value)} placeholder="0.00" /></FormField>
         {overpaying && <p className="text-sm text-red-600">One of the amounts is more than that bill still owes.</p>}
         <ErrorNote message={error} />
         <div className="flex items-center justify-between gap-2">

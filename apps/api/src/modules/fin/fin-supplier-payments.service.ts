@@ -8,6 +8,7 @@ import { FinBillsService } from "./fin-bills.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
 import { FinNumberingService } from "./fin-numbering.service";
+import { ensureWhtAccount } from "./fin-wht";
 
 const money = (d: { toString(): string } | null | undefined) => (d === null || d === undefined ? "0.00" : pesewasToDecimal(decimalToPesewas(d)));
 
@@ -59,6 +60,10 @@ export class FinSupplierPaymentsService {
         return { billId: a.billId, amount };
       });
       const total = allocs.reduce((s, a) => s + a.amount, 0);
+      const wht = dto.withholdingAmount === undefined || dto.withholdingAmount === null || dto.withholdingAmount === "" ? 0 : toPesewas(dto.withholdingAmount, "The withholding tax");
+      if (wht < 0) throw new BadRequestException("The withholding tax cannot be negative.");
+      if (wht >= total) throw new BadRequestException("The withholding tax must be less than the amount being paid.");
+      if (wht > 0) await ensureWhtAccount(tx, companyId, userId, "wht_payable");
       const rows = await tx.finBill.findMany({ where: { id: { in: allocs.map((a) => a.billId) }, companyId } });
       const byId = new Map(rows.map((b) => [b.id, b]));
       for (const a of allocs) {
@@ -77,21 +82,22 @@ export class FinSupplierPaymentsService {
           companyId, userId, entryDate: date, description: `Payment ${number} - ${contact.name}`, sourceModule: "FIN_SUPPLIER_PAYMENT", sourceId: id, meta,
           lines: [
             { role: "payable", debit: pesewasToDecimal(total), description: note },
-            { accountId: account.id, credit: pesewasToDecimal(total), description: note }
+            { accountId: account.id, credit: pesewasToDecimal(total - wht), description: note },
+            ...(wht > 0 ? [{ role: "wht_payable", credit: pesewasToDecimal(wht), description: `${note} withholding tax` }] : [])
           ]
         },
         tx
       );
       await tx.finSupplierPayment.create({
         data: {
-          id, companyId, number, contactId: contact.id, paymentDate: date, amount: pesewasToDecimal(total), method: dto.method, paidFromAccountId: account.id,
+          id, companyId, number, contactId: contact.id, paymentDate: date, amount: pesewasToDecimal(total), method: dto.method, paidFromAccountId: account.id, withholdingAmount: pesewasToDecimal(wht),
           reference: dto.reference?.trim() || null, notes: dto.notes?.trim() || null, journalEntryId: entry.id, createdById: userId,
           allocations: { create: allocs.map((a) => ({ billId: a.billId, amount: pesewasToDecimal(a.amount) })) }
         }
       });
       // Always lock bills in the same order so two payments for the same bills cannot deadlock.
       for (const a of [...allocs].sort((x, y) => x.billId.localeCompare(y.billId))) await this.bills.adjustBalance(tx, companyId, a.billId, { paid: a.amount });
-      await this.audit.write({ companyId, userId, area: "purchases", action: "PAY", entityType: "FinSupplierPayment", entityId: id, summary: `Payment ${number}: ${pesewasToDecimal(total)} to ${contact.name}`, after: { total: pesewasToDecimal(total), bills: allocs.length, journal: entry.reference }, ...meta }, tx);
+      await this.audit.write({ companyId, userId, area: "purchases", action: "PAY", entityType: "FinSupplierPayment", entityId: id, summary: `Payment ${number}: ${pesewasToDecimal(total)} to ${contact.name}${wht > 0 ? ` (${pesewasToDecimal(wht)} withheld as tax)` : ""}`, after: { total: pesewasToDecimal(total), withheld: pesewasToDecimal(wht), bills: allocs.length, journal: entry.reference }, ...meta }, tx);
       return this.get(companyId, id, tx);
     });
   }
@@ -120,6 +126,8 @@ function present(p: PaymentRow) {
     contact: p.contact,
     paymentDate: dayString(p.paymentDate),
     amount: money(p.amount),
+    withholdingAmount: money(p.withholdingAmount),
+    cashPaid: pesewasToDecimal(decimalToPesewas(p.amount) - decimalToPesewas(p.withholdingAmount)),
     method: p.method,
     paidFromAccountId: p.paidFromAccountId,
     reference: p.reference,

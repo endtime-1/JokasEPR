@@ -8173,6 +8173,8 @@ model FinTaxRate {
   ratePercent   Decimal  @db.Decimal(7, 4)
   effectiveFrom DateTime @db.Date
   note          String?  @db.VarChar(200)
+  // For a composite code: [{ name, ratePercent, onTop }]. ratePercent above is then the worked-out total.
+  parts         Json?
   createdById   String?
   createdAt     DateTime @default(now())
 
@@ -8371,6 +8373,8 @@ model FinReceipt {
   amount          Decimal      @db.Decimal(15, 2)
   method          FinPayMethod
   paidToAccountId String
+  // Tax the customer held back and pays to the tax authority for us. Part of amount, not of the cash received.
+  withholdingAmount Decimal    @default(0) @db.Decimal(15, 2)
   reference       String?      @db.VarChar(100)
   notes           String?      @db.VarChar(500)
   status          FinDocState  @default(POSTED)
@@ -9200,6 +9204,8 @@ model FinSupplierPayment {
   amount            Decimal      @db.Decimal(15, 2)
   method            FinPayMethod
   paidFromAccountId String
+  // Tax we held back from the supplier and owe the tax authority. Part of amount, not of the cash paid out.
+  withholdingAmount Decimal      @default(0) @db.Decimal(15, 2)
   reference         String?      @db.VarChar(100)
   notes             String?      @db.VarChar(500)
   status            FinDocState  @default(POSTED)

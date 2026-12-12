@@ -47,3 +47,48 @@ export function rateOn<T extends { effectiveFrom: Date; ratePercent: { toString(
   }
   return best;
 }
+
+// ─── composite tax: a code made of parts (for example VAT plus NHIL plus GETFund) ───────────────
+
+export type TaxPart = { name: string; ratePercent: string; onTop: boolean };
+
+/**
+ * The single percentage a composite code charges, in basis points of a percent (1/10000 %).
+ * A part with onTop = true is worked out on the net amount PLUS the parts before it (VAT charged on top of the levies);
+ * otherwise it is worked out on the net amount alone. Each part is rounded to 4 decimals of a percent.
+ */
+export function partContributions(parts: { ratePercent: number | string; onTop?: boolean }[]): number[] {
+  let accumulated = 0;
+  return parts.map((p) => {
+    const rate = rateToBasisPoints(p.ratePercent);
+    const share = p.onTop ? Math.round((rate * (1_000_000 + accumulated)) / 1_000_000) : rate;
+    accumulated += share;
+    return share;
+  });
+}
+
+export function effectiveBasisPoints(parts: { ratePercent: number | string; onTop?: boolean }[]): number {
+  return partContributions(parts).reduce((s, x) => s + x, 0);
+}
+
+/**
+ * Splits a line's total tax across its parts in proportion to what each contributes, to the pesewa:
+ * the pieces always add up to exactly the tax charged (the largest remainders take the odd pesewas).
+ */
+export function splitTaxByParts(taxPesewas: number, parts: { ratePercent: number | string; onTop?: boolean }[]): number[] {
+  const weights = partContributions(parts);
+  const total = weights.reduce((s, x) => s + x, 0);
+  if (total === 0 || taxPesewas === 0) return parts.map(() => 0);
+  const sign = taxPesewas < 0 ? -1 : 1;
+  const abs = Math.abs(taxPesewas);
+  const exact = weights.map((w) => (abs * w) / total);
+  const floors = exact.map(Math.floor);
+  let left = abs - floors.reduce((s, x) => s + x, 0);
+  const order = exact.map((x, i) => ({ i, frac: x - Math.floor(x) })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const o of order) {
+    if (left <= 0) break;
+    floors[o.i] += 1;
+    left -= 1;
+  }
+  return floors.map((x) => x * sign);
+}

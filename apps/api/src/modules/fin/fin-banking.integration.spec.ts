@@ -809,6 +809,22 @@ maybe("finance v2 banking (real MySQL)", () => {
     });
 
 
+    it("a customer that withholds tax pays less cash: the invoice clears in full and the withheld tax becomes a credit for us", async () => {
+      const c = await setup();
+      const inv = await issue(c, [line("Feed", 1, "1000")]);
+      const base = { paymentAccountId: c.bank.id, method: "BANK_TRANSFER", receiptDate: ymd(0), allocations: [{ invoiceId: inv.id, amount: "1000" }] };
+      await expect(receive(c, { ...base, withholdingAmount: "1200" })).rejects.toThrow(/more than the invoices/);
+      const r = await receive(c, { ...base, withholdingAmount: "50" });
+      expect(r).toMatchObject({ amount: "1000.00", withholdingAmount: "50.00" });
+      expect(await invoices.get(c.companyId, inv.id)).toMatchObject({ balanceDue: "0.00" });
+      expect(await paBalance(c, c.bank.id)).toBe(950);
+      expect(await balance(c, "1420")).toBe(50);
+      await payments.voidReceipt(c.companyId, user, r.id, "Wrong customer", meta);
+      expect(await paBalance(c, c.bank.id)).toBe(0);
+      expect(await balance(c, "1420")).toBe(0);
+      await trialBalanced(c);
+    });
+
     it("refuses to create a transaction against the bank's own account, a heading or a closed period", async () => {
       const { c } = await bankWithBooks();
       await importCsv(c, c.bank.id, [[dmy(-1), "FEE", "", "15.00", "", "0.00"]]);

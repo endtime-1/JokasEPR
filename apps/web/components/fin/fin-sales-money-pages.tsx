@@ -188,6 +188,7 @@ function ReceiptModal({ open, onClose, onDone }: { open: boolean; onClose: () =>
   const [method, setMethod] = useState("CASH");
   const [account, setAccount] = useState("");
   const [reference, setReference] = useState("");
+  const [wht, setWht] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -198,6 +199,7 @@ function ReceiptModal({ open, onClose, onDone }: { open: boolean; onClose: () =>
       setAmounts({});
       setDate(today());
       setReference("");
+      setWht("");
       setTotal("");
       setError("");
     }
@@ -218,7 +220,7 @@ function ReceiptModal({ open, onClose, onDone }: { open: boolean; onClose: () =>
     setBusy(true);
     setError("");
     try {
-      await finSend("POST", "/sales/receipts", { contactId, receiptDate: date, method, paymentAccountId: account, ...(total.trim() ? { amount: total.trim() } : {}), reference: reference.trim() || undefined, allocations: entries.map((i) => ({ invoiceId: i.id, amount: amounts[i.id].trim() })) });
+      await finSend("POST", "/sales/receipts", { contactId, receiptDate: date, method, paymentAccountId: account, ...(total.trim() ? { amount: total.trim() } : {}), ...(wht.trim() ? { withholdingAmount: wht.trim() } : {}), reference: reference.trim() || undefined, allocations: entries.map((i) => ({ invoiceId: i.id, amount: amounts[i.id].trim() })) });
       onDone();
     } catch (err) {
       setError(errMsg(err, "Could not record the receipt."));
@@ -263,6 +265,7 @@ function ReceiptModal({ open, onClose, onDone }: { open: boolean; onClose: () =>
           <FormField label="Total received (optional)" hint="Leave blank if it equals the invoices above. A larger amount keeps the extra as customer credit."><input className={`${control} text-right tabular-nums`} inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder={money(totalPesewas / 100)} /></FormField>
           <p className="self-end text-sm text-ink/60">Paying invoices: <b className="tabular-nums text-ink">{money(totalPesewas / 100)}</b>{total.trim() && Math.round(Number(total) * 100) > totalPesewas ? <> · kept as credit: <b className="tabular-nums text-ink">{money((Math.round(Number(total) * 100) - totalPesewas) / 100)}</b></> : null}</p>
         </div>
+        <FormField label="Tax withheld by the customer (optional)" hint="Tax the customer held back and pays to the tax authority for you. Cash received is the amount less this."><input className={`${control} text-right tabular-nums`} inputMode="decimal" value={wht} onChange={(e) => setWht(e.target.value)} placeholder="0.00" /></FormField>
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <button type="button" className="app-button-secondary" onClick={onClose} disabled={busy}>Cancel</button>
