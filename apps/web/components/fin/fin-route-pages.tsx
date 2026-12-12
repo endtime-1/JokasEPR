@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { BookOpen, Calculator, ChartBar, Landmark, ListTree, Lock, Receipt, ShoppingCart, Store } from "lucide-react";
+import { BookOpen, Calculator, ChartBar, FileUp, Landmark, ListTree, Lock, Receipt, ShoppingCart, Store } from "lucide-react";
 import { FinGuard, FinPlaceholder } from "./fin-common";
 import { FinJournalDetailPage } from "./fin-journal-pages";
 import { FinAccountPage } from "./fin-account-page";
@@ -40,6 +40,7 @@ const CARDS = [
   { href: "/fin/accounting/chart-of-accounts", title: "Chart of Accounts", text: "The accounts every transaction is posted to. Start from the poultry & feed template.", icon: ListTree },
   { href: "/fin/accounting/journals", title: "Journals", text: "Create manual journals and see everything posted to the ledger.", icon: BookOpen },
   { href: "/fin/accounting/trial-balance", title: "Trial Balance", text: "Check that total debits equal total credits, and drill into any account.", icon: Calculator },
+  { href: "/fin/accounting/import", title: "Import from file", text: "Bring in customers, suppliers, items and opening balances from QuickBooks, Sage or Excel.", icon: FileUp },
   { href: "/fin/accounting/opening", title: "Opening Balances", text: "Start the new books: what the business owned and owed on the day before go-live.", icon: Landmark },
   { href: "/fin/accounting/periods", title: "Periods", text: "Close finished periods so their numbers can no longer change.", icon: Lock }
 ];

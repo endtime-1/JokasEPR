@@ -6,6 +6,7 @@ import { FormField } from "../form-field";
 import { Badge, EmptyState, Modal, Spinner } from "../ui";
 import { FinContact, amount, downloadText, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
+import { pickedToCsv } from "./fin-import-file";
 import { useFinHeader } from "./fin-shell";
 
 const control = "app-control w-full";
@@ -346,12 +347,11 @@ function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
     setError("");
     setPreview(null);
     setResult(null);
-    if (file.size > 2_000_000) return setError("That file is larger than 2 MB. Split it into smaller files.");
-    const text = await file.text();
     setFileName(file.name);
-    setCsv(text);
     setBusy(true);
     try {
+      const text = await pickedToCsv(file);
+      setCsv(text);
       const r = await finSend<Preview>("POST", "/contacts/import/preview", { csv: text, fileName: file.name });
       setPreview(r.data);
     } catch (e) {
@@ -396,7 +396,7 @@ function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
               Upload a CSV file with one contact per row. You will see a preview first and nothing is saved until you confirm. Rows match an existing contact by code, external reference, or name and phone, and update it; blank cells never erase existing details.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <input ref={fileRef} type="file" accept=".csv,text/csv" className="sr-only" aria-label="Choose a CSV file" onChange={(e) => void pick(e.target.files?.[0])} />
+              <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,text/csv" className="sr-only" aria-label="Choose a CSV or Excel file" onChange={(e) => void pick(e.target.files?.[0])} />
               <button className="app-button-primary" onClick={() => fileRef.current?.click()} disabled={busy}><FileUp className="h-4 w-4" aria-hidden /> {fileName ? "Choose another file" : "Choose a CSV file"}</button>
               <button className="app-button-secondary" onClick={template}><Download className="h-4 w-4" aria-hidden /> Download template</button>
               {fileName && <span className="text-sm text-ink/60">{fileName}</span>}

@@ -69,7 +69,11 @@ const CSV_ALIASES: Record<string, string> = {
   tax_id: "tin", tin_number: "tin", tax_number: "tin",
   address: "address_line1", address_1: "address_line1", address1: "address_line1", address_2: "address_line2", address2: "address_line2",
   town: "city", terms: "payment_terms_days", payment_terms: "payment_terms_days", credit: "credit_limit",
-  reference: "external_ref", ref: "external_ref", customer_code: "code", supplier_code: "code"
+  reference: "external_ref", ref: "external_ref", customer_code: "code", supplier_code: "code",
+  // QuickBooks and similar exports
+  customer: "name", vendor: "name", vendor_name: "name", customer_full_name: "name", display_name: "name", vendor_display_name: "name", full_name: "name",
+  main_email: "email", phone_numbers: "phone", main_phone: "phone", billing_address: "address_line1", bill_street: "address_line1", street: "address_line1",
+  tax_registration_number: "tin", tax_registration_no: "tin", tax_id_number: "tin", account_no: "external_ref", account_number: "external_ref", account: "external_ref"
 };
 
 type ImportPlan = {

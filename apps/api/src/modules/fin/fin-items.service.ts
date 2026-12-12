@@ -13,7 +13,10 @@ import { costToTenThousandths, milliToString, qtyToMilli, valueOfStockIn } from 
 import { mulDivHalfUp } from "./fin-tax-math";
 
 const CSV_HEADERS = ["sku", "name", "barcode", "type", "unit", "category", "sell_price", "price_includes_tax", "tax_code", "track_stock", "reorder_level", "opening_qty", "opening_unit_cost", "external_ref"];
-const CSV_ALIASES: Record<string, string> = { price: "sell_price", selling_price: "sell_price", cost: "opening_unit_cost", opening_cost: "opening_unit_cost", qty: "opening_qty", quantity: "opening_qty", opening_quantity: "opening_qty", code: "sku", item_code: "sku", item: "name", item_name: "name", uom: "unit", group: "category", kind: "type" };
+const CSV_ALIASES: Record<string, string> = { price: "sell_price", selling_price: "sell_price", cost: "opening_unit_cost", opening_cost: "opening_unit_cost", qty: "opening_qty", quantity: "opening_qty", opening_quantity: "opening_qty", code: "sku", item_code: "sku", item: "name", item_name: "name", uom: "unit", group: "category", kind: "type",
+  // QuickBooks and similar exports
+  product_service: "name", product_service_name: "name", product: "name", product_name: "name", sales_price: "sell_price", sales_price_rate: "sell_price", rate: "sell_price", sales_price_per_unit: "sell_price",
+  qty_on_hand: "opening_qty", quantity_on_hand: "opening_qty", on_hand: "opening_qty", purchase_cost: "opening_unit_cost", unit_cost: "opening_unit_cost", item_type: "type", unit_of_measure: "unit", category_name: "category", barcode_number: "barcode" };
 
 const yes = (v: string | undefined, fallback: boolean) => {
   const s = (v ?? "").trim().toLowerCase();

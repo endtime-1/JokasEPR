@@ -111,6 +111,7 @@ const NAV: NavItem[] = [
       { href: "/fin/accounting/assets", label: "Fixed Assets" },
       { href: "/fin/accounting/trial-balance", label: "Trial Balance" },
       { href: "/fin/accounting/opening", label: "Opening Balances" },
+      { href: "/fin/accounting/import", label: "Import from file" },
       { href: "/fin/accounting/periods", label: "Periods" },
       { href: "/fin/accounting/year-end", label: "Year-end Close" }
     ]

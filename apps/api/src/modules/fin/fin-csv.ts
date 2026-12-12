@@ -80,9 +80,15 @@ export function parseCsvObjects(text: string, aliases: Record<string, string> = 
   const grid = parseCsv(text);
   if (grid.length === 0) throw new BadRequestException("The CSV file is empty.");
   if (grid.length - 1 > MAX_CSV_ROWS) throw new BadRequestException(`The CSV file has more than ${MAX_CSV_ROWS} rows. Split it into smaller files.`);
+  // A nickname is only used when it does not clash with a column already there (a file with both "Customer" and
+  // "Company" keeps the first as the name), so exports from other software do not fail on a harmless extra column.
+  const taken = new Set<string>();
   const headers = grid[0].map((h) => {
     const key = h.trim().toLowerCase().replace(/[\s-]+/g, "_");
-    return aliases[key] ?? key;
+    let target = aliases[key] ?? key;
+    if (target !== key && taken.has(target)) target = key;
+    taken.add(target);
+    return target;
   });
   const seen = new Set<string>();
   for (const h of headers) {

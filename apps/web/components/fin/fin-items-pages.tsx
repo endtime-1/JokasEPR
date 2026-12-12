@@ -7,6 +7,7 @@ import { FormField } from "../form-field";
 import { Badge, Modal, Spinner } from "../ui";
 import { downloadText, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
+import { pickedToCsv } from "./fin-import-file";
 import { Pager, usePaged } from "./fin-banking-parts";
 import { FinItem, cedi, qty } from "./fin-pos-api";
 import { useSalesLookups } from "./fin-sales-api";
@@ -291,9 +292,11 @@ function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
     const file = e.target.files?.[0];
     if (!file) return;
     setError(""); setPreview(null); setResult("");
-    const text = await file.text();
-    setCsv(text); setName(file.name);
-    try { setPreview((await finSend<Preview>("POST", "/items/import/preview", { csv: text })).data); } catch (err) { setError(errMsg(err, "Could not read that file.")); }
+    setName(file.name);
+    try {
+    const text = await pickedToCsv(file);
+    setCsv(text);
+    setPreview((await finSend<Preview>("POST", "/items/import/preview", { csv: text })).data); } catch (err) { setError(errMsg(err, "Could not read that file.")); }
   }
   async function commit() {
     setBusy(true); setError("");
@@ -315,7 +318,7 @@ function ImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => 
     <Modal open={open} onClose={onClose} title="Import items from a CSV" size="lg">
       <div className="grid gap-4">
         <p className="text-sm text-ink/65">One row per item. Columns: sku, name, barcode, type (goods or service), unit, category, price, price_includes_tax, tax_code, track_stock, reorder_level, opening_qty, opening_unit_cost. Existing SKUs are updated (their stock is never changed). <button type="button" className="font-semibold text-brand hover:underline" onClick={template}>Download a template</button></p>
-        <input type="file" accept=".csv,.txt" onChange={pick} aria-label="CSV file" className="text-sm" />
+        <input type="file" accept=".csv,.txt,.xlsx" onChange={pick} aria-label="CSV or Excel file" className="text-sm" />
         <ErrorNote message={error} />
         {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{result}</p>}
         {preview && (
