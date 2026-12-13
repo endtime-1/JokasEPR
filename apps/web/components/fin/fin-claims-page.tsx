@@ -8,12 +8,13 @@ import { FinAccount, amount, errMsg, finGet, finSend, today, useFinPermission } 
 import { useAuth } from "../auth-context";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { CostCentreCell, useCostCentres } from "./fin-cost-centre-ui";
+import { AttachmentsPanel } from "./fin-purchases-extras";
 import { useFinHeader } from "./fin-shell";
 
 const control = "app-control w-full";
 
 type ClaimLine = { id: string; lineNo: number; expenseDate: string; description: string; accountId: string; account: string; amount: number; costCentreId: string | null };
-type Claim = { id: string; number: string; claimant: string; description: string; status: "DRAFT" | "SUBMITTED" | "REJECTED" | "APPROVED" | "PAID" | "VOID"; total: number; rejectedReason: string | null; paidAt: string | null; paymentReference: string | null; createdById: string | null; lines: ClaimLine[] };
+type Claim = { receipts: number; id: string; number: string; claimant: string; description: string; status: "DRAFT" | "SUBMITTED" | "REJECTED" | "APPROVED" | "PAID" | "VOID"; total: number; rejectedReason: string | null; paidAt: string | null; paymentReference: string | null; createdById: string | null; lines: ClaimLine[] };
 type Row = { expenseDate: string; description: string; accountId: string; amount: string; costCentreId: string };
 
 const LABEL: Record<Claim["status"], string> = { DRAFT: "Draft", SUBMITTED: "Waiting for approval", REJECTED: "Sent back", APPROVED: "Approved: to be paid", PAID: "Paid", VOID: "Void" };
@@ -43,6 +44,8 @@ function Body() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string | null; claimant: string; description: string; rows: Row[] } | null>(null);
   const [paying, setPaying] = useState<Claim | null>(null);
+  const [showReceipts, setShowReceipts] = useState<string>("");
+  const [needReceipt, setNeedReceipt] = useState(false);
   const [payFrom, setPayFrom] = useState("");
   const [payDate, setPayDate] = useState(today());
   const [payRef, setPayRef] = useState("");
@@ -57,6 +60,9 @@ function Body() {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    finGet<{ requireReceipt: boolean }>("/purchases/claims/rules").then((r) => setNeedReceipt(r.data.requireReceipt)).catch(() => undefined);
+  }, []);
   useEffect(() => {
     finGet<FinAccount[]>("/accounting/accounts").then((r) => setAccounts(r.data.filter((a) => a.isPostable && a.isActive))).catch(() => undefined);
   }, []);
@@ -109,6 +115,7 @@ function Body() {
           <option value="REJECTED">Sent back</option>
           <option value="PAID">Paid</option>
         </select>
+        {canApprove && <label className="flex items-center gap-2 text-xs text-ink/70"><input type="checkbox" checked={needReceipt} onChange={(e) => { const v = e.target.checked; void run(async () => { await finSend("PUT", "/purchases/claims/rules", { requireReceipt: v }); setNeedReceipt(v); }); }} /> Claims must have a receipt before they can be submitted</label>}
         {canCreate && <button className="app-button-primary" onClick={() => setEditing({ id: null, claimant: "", description: "", rows: [emptyRow()] })}><Plus className="h-4 w-4" aria-hidden /> New claim</button>}
       </div>
 
@@ -127,7 +134,9 @@ function Body() {
               {c.lines.map((l) => <tr key={l.id}><td className="py-1 text-ink/55">{l.expenseDate}</td><td>{l.description}</td><td className="text-ink/55">{l.account}</td><td className="text-right tabular-nums">{amount(l.amount)}</td></tr>)}
             </tbody>
           </table>
+          {showReceipts === c.id && <div className="mt-3"><AttachmentsPanel type="CLAIM" entityId={c.id} compact readOnly={!(mine(c) && ["DRAFT", "REJECTED", "SUBMITTED"].includes(c.status))} onChange={() => void load()} /></div>}
           <div className="mt-3 flex flex-wrap justify-end gap-3">
+            <button className="text-xs font-semibold text-brand hover:underline" onClick={() => setShowReceipts(showReceipts === c.id ? "" : c.id)}>{showReceipts === c.id ? "Hide receipts" : `Receipts (${c.receipts})`}</button>
             {canCreate && mine(c) && (c.status === "DRAFT" || c.status === "REJECTED") && <button className="text-xs font-semibold text-brand hover:underline" onClick={() => setEditing({ id: c.id, claimant: c.claimant, description: c.description, rows: c.lines.map((l) => ({ expenseDate: l.expenseDate, description: l.description, accountId: l.accountId, amount: String(l.amount), costCentreId: l.costCentreId ?? "" })) })}>Edit</button>}
             {canCreate && mine(c) && c.status === "DRAFT" && <button className="app-button-primary" disabled={busy} onClick={() => void act(c, "submit")}>Submit for approval</button>}
             {canCreate && mine(c) && ["DRAFT", "REJECTED", "SUBMITTED"].includes(c.status) && <button className="text-xs font-semibold text-red-600 hover:underline" disabled={busy} onClick={() => void run(() => finSend("DELETE", `/purchases/claims/${c.id}`))}>Delete</button>}

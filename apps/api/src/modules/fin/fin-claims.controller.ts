@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequirePermissions } from "../../common/decorators/permissions.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { mayApproveOwnWork } from "../../common/utils/own-work";
-import { CreateClaimDto, PayClaimDto, RejectClaimDto, UpdateClaimDto } from "./dto/fin-claim.dto";
+import { ClaimRulesDto, CreateClaimDto, PayClaimDto, RejectClaimDto, UpdateClaimDto } from "./dto/fin-claim.dto";
 import { VoidDto } from "./dto/fin-purchases.dto";
 import { FinClaimsService } from "./fin-claims.service";
 
@@ -16,6 +16,17 @@ const P = PERMISSIONS;
 @Controller("fin/purchases/claims")
 export class FinClaimsController {
   constructor(private readonly claims: FinClaimsService) {}
+
+  // The fixed "rules" routes come before ":id" so the word is never read as a claim id.
+  @Get("rules") @RequirePermissions(P.FIN_PURCHASES_VIEW)
+  async rules(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.claims.getRules(u.companyId) };
+  }
+
+  @Put("rules") @RequirePermissions(P.FIN_PURCHASES_APPROVE)
+  async setRules(@CurrentUser() u: AuthenticatedUser, @Body() dto: ClaimRulesDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return { data: await this.claims.setRules(u.companyId, u.id, dto.requireReceipt, { ipAddress, userAgent }) };
+  }
 
   @Get() @RequirePermissions(P.FIN_PURCHASES_VIEW)
   async list(@CurrentUser() u: AuthenticatedUser, @Query("status") status?: string) {

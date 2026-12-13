@@ -21,9 +21,9 @@ type ClaimWithLines = { id: string; number: string; claimant: string; descriptio
 export class FinClaimsService {
   constructor(private readonly prisma: PrismaService, private readonly ledger: FinLedgerService, private readonly numbering: FinNumberingService, private readonly audit: FinAuditService) {}
 
-  private present(c: ClaimWithLines, accounts: Map<string, string>) {
+  private present(c: ClaimWithLines, accounts: Map<string, string>, receipts = 0) {
     return {
-      id: c.id, number: c.number, claimant: c.claimant, description: c.description, status: c.status, total: decimalToPesewas(c.total as never) / 100,
+      receipts, id: c.id, number: c.number, claimant: c.claimant, description: c.description, status: c.status, total: decimalToPesewas(c.total as never) / 100,
       rejectedReason: c.rejectedReason, submittedAt: c.submittedAt, approvedAt: c.approvedAt, paidAt: c.paidAt ? dayString(c.paidAt) : null, paymentReference: c.paymentReference, createdById: c.createdById,
       lines: c.lines.map((l) => ({ id: l.id, lineNo: l.lineNo, expenseDate: dayString(l.expenseDate), description: l.description, accountId: l.accountId, account: accounts.get(l.accountId) ?? "", amount: decimalToPesewas(l.amount as never) / 100, costCentreId: l.costCentreId }))
     };
@@ -37,7 +37,22 @@ export class FinClaimsService {
   async list(companyId: string, status?: string) {
     const rows = await this.prisma.finExpenseClaim.findMany({ where: { companyId, ...(status && status !== "all" ? { status } : {}) }, orderBy: { createdAt: "desc" }, take: 200, include: { lines: { orderBy: { lineNo: "asc" } } } });
     const names = await this.names(companyId, rows);
-    return rows.map((r) => this.present(r, names));
+    const counts = rows.length ? await this.prisma.finAttachment.groupBy({ by: ["entityId"], where: { companyId, entityType: "CLAIM", entityId: { in: rows.map((r) => r.id) } }, _count: { _all: true } }) : [];
+    const receipts = new Map(counts.map((g) => [g.entityId, g._count._all]));
+    return rows.map((r) => this.present(r, names, receipts.get(r.id) ?? 0));
+  }
+
+  async getRules(companyId: string) {
+    const s = await this.prisma.finPurchaseSettings.findUnique({ where: { companyId }, select: { claimsRequireReceipt: true } });
+    return { requireReceipt: s?.claimsRequireReceipt ?? false };
+  }
+
+  async setRules(companyId: string, userId: string, requireReceipt: boolean, meta: RequestMeta) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.finPurchaseSettings.upsert({ where: { companyId }, update: { claimsRequireReceipt: requireReceipt, updatedById: userId }, create: { companyId, claimsRequireReceipt: requireReceipt, updatedById: userId } });
+      await this.audit.write({ companyId, userId, area: "purchases", action: "SET_CLAIM_RULES", entityType: "FinPurchaseSettings", entityId: companyId, summary: `Claims ${requireReceipt ? "now need" : "no longer need"} a receipt before they can be submitted`, ...meta }, tx);
+    });
+    return this.getRules(companyId);
   }
 
   private async get(companyId: string, id: string, db: FinDb | PrismaService = this.prisma) {
@@ -47,7 +62,8 @@ export class FinClaimsService {
   }
   async getOne(companyId: string, id: string) {
     const c = await this.get(companyId, id);
-    return this.present(c, await this.names(companyId, [c]));
+    const receipts = await this.prisma.finAttachment.count({ where: { companyId, entityType: "CLAIM", entityId: id } });
+    return this.present(c, await this.names(companyId, [c]), receipts);
   }
 
   /** Checks the lines and returns them ready to store, plus the total in pesewas. */
@@ -109,6 +125,7 @@ export class FinClaimsService {
     const c = await this.get(companyId, id);
     if (c.status !== "DRAFT") throw new ConflictException("Only a draft can be submitted.");
     if (c.createdById !== userId) throw new ForbiddenException("Only the person who entered a claim can submit it.");
+    if ((await this.getRules(companyId)).requireReceipt && (await this.prisma.finAttachment.count({ where: { companyId, entityType: "CLAIM", entityId: id } })) === 0) throw new BadRequestException("Attach at least one receipt before submitting this claim (a photo or PDF of what was bought).");
     await this.prisma.finExpenseClaim.updateMany({ where: { id, companyId, status: "DRAFT" }, data: { status: "SUBMITTED", submittedAt: new Date() } });
     await this.audit.write({ companyId, userId, area: "purchases", action: "SUBMIT", entityType: "FinExpenseClaim", entityId: id, summary: `Submitted claim ${c.number} for approval`, ...meta });
     return { ok: true };
@@ -118,7 +135,7 @@ export class FinClaimsService {
     const c = await this.get(companyId, id);
     if (!["DRAFT", "REJECTED", "SUBMITTED"].includes(c.status)) throw new ConflictException("An approved claim has been booked. Void it instead.");
     if (c.createdById !== userId) throw new ForbiddenException("Only the person who entered a claim can delete it.");
-    await this.prisma.finExpenseClaim.delete({ where: { id } });
+    await this.prisma.$transaction([this.prisma.finAttachment.deleteMany({ where: { companyId, entityType: "CLAIM", entityId: id } }), this.prisma.finExpenseClaim.delete({ where: { id } })]);
     await this.audit.write({ companyId, userId, area: "purchases", action: "DELETE", entityType: "FinExpenseClaim", entityId: id, summary: `Deleted claim ${c.number}`, ...meta });
     return { deleted: true };
   }

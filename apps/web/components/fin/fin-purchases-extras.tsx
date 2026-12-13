@@ -14,8 +14,8 @@ import { control, money } from "./fin-sales-parts";
 type Attachment = { id: string; fileName: string; mimeType: string; size: number; createdAt: string };
 
 /** Scans and photos kept with a bill, an expense or a debit note (PDF, PNG or JPG, up to 5 MB, five per document). */
-export function AttachmentsPanel({ type, entityId }: { type: "BILL" | "EXPENSE" | "DEBIT_NOTE"; entityId: string }) {
-  const canEdit = useFinPermission("fin.purchases.create");
+export function AttachmentsPanel({ type, entityId, readOnly, onChange, compact }: { type: "BILL" | "EXPENSE" | "DEBIT_NOTE" | "CLAIM"; entityId: string; readOnly?: boolean; onChange?: () => void; compact?: boolean }) {
+  const canEdit = useFinPermission("fin.purchases.create") && !readOnly;
   const [rows, setRows] = useState<Attachment[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,8 +23,9 @@ export function AttachmentsPanel({ type, entityId }: { type: "BILL" | "EXPENSE" 
 
   const load = useCallback(() => {
     finGet<Attachment[]>(`/purchases/attachments/${type}/${entityId}`)
-      .then((r) => setRows(r.data))
+      .then((r) => { setRows(r.data); onChange?.(); })
       .catch((e) => setError(errMsg(e, "Could not load the attachments.")));
+    // eslint-disable-next-line
   }, [type, entityId]);
   useEffect(() => load(), [load]);
 
@@ -69,9 +70,9 @@ export function AttachmentsPanel({ type, entityId }: { type: "BILL" | "EXPENSE" 
   }
 
   return (
-    <div className="app-card p-5">
+    <div className={compact ? "rounded-lg border border-line p-3" : "app-card p-5"}>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Paperclip className="h-4 w-4" aria-hidden /> Attachments</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Paperclip className="h-4 w-4" aria-hidden /> {type === "CLAIM" ? "Receipts" : "Attachments"}</h3>
         {canEdit && rows.length < 5 && (
           <>
             <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg" className="hidden" onChange={(e) => void upload(e.target.files?.[0])} aria-label="Choose a file to attach" />

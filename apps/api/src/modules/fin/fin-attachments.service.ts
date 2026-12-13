@@ -1,10 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 
 export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const ATTACHMENT_MAX_PER_ENTITY = 5;
-export const ATTACHMENT_ENTITY_TYPES = ["BILL", "EXPENSE", "DEBIT_NOTE"] as const;
+export const ATTACHMENT_ENTITY_TYPES = ["BILL", "EXPENSE", "DEBIT_NOTE", "CLAIM"] as const;
 export type AttachmentEntityType = (typeof ATTACHMENT_ENTITY_TYPES)[number];
 
 /** What the file really is, from its first bytes (the name and the browser's claim can be anything). */
@@ -21,12 +21,24 @@ export class FinAttachmentsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: FinAuditService) {}
 
   private async requireEntity(db: FinDb | PrismaService, companyId: string, type: string, id: string) {
-    if (!(ATTACHMENT_ENTITY_TYPES as readonly string[]).includes(type)) throw new BadRequestException("Attachments can be added to bills, expenses and debit notes.");
+    if (!(ATTACHMENT_ENTITY_TYPES as readonly string[]).includes(type)) throw new BadRequestException("Attachments can be added to bills, expenses, debit notes and staff claims.");
     const found =
       type === "BILL" ? await db.finBill.findFirst({ where: { id, companyId }, select: { id: true } })
       : type === "EXPENSE" ? await db.finExpense.findFirst({ where: { id, companyId }, select: { id: true } })
+      : type === "CLAIM" ? await db.finExpenseClaim.findFirst({ where: { id, companyId }, select: { id: true } })
       : await db.finDebitNote.findFirst({ where: { id, companyId }, select: { id: true } });
     if (!found) throw new NotFoundException("That document does not exist.");
+  }
+
+  /**
+   * A receipt is evidence for a claim, so only the person who entered the claim can add or remove one, and only while it can still
+   * change. Once the claim is approved its receipts are frozen.
+   */
+  private async assertClaimEditable(db: FinDb | PrismaService, companyId: string, claimId: string, userId: string) {
+    const c = await db.finExpenseClaim.findFirst({ where: { id: claimId, companyId }, select: { status: true, createdById: true, number: true } });
+    if (!c) throw new NotFoundException("That claim does not exist.");
+    if (c.createdById !== userId) throw new ForbiddenException("Only the person who entered a claim can add or remove its receipts.");
+    if (!["DRAFT", "REJECTED", "SUBMITTED"].includes(c.status)) throw new ConflictException(`Claim ${c.number} has been approved, so its receipts can no longer change.`);
   }
 
   async list(companyId: string, type: string, entityId: string) {
@@ -43,6 +55,7 @@ export class FinAttachmentsService {
     if (!kind) throw new BadRequestException("Only PDF, PNG and JPG files can be attached.");
     return this.prisma.$transaction(async (tx) => {
       await this.requireEntity(tx, companyId, type, entityId);
+      if (type === "CLAIM") await this.assertClaimEditable(tx, companyId, entityId, userId);
       const count = await tx.finAttachment.count({ where: { companyId, entityType: type, entityId } });
       if (count >= ATTACHMENT_MAX_PER_ENTITY) throw new BadRequestException(`A document can have at most ${ATTACHMENT_MAX_PER_ENTITY} attachments.`);
       // Keep only a safe file name: no folders, no odd characters; the extension always matches the real type.
@@ -63,6 +76,7 @@ export class FinAttachmentsService {
     return this.prisma.$transaction(async (tx) => {
       const a = await tx.finAttachment.findFirst({ where: { id, companyId }, select: { id: true, fileName: true, entityType: true, entityId: true } });
       if (!a) throw new NotFoundException("Attachment not found.");
+      if (a.entityType === "CLAIM") await this.assertClaimEditable(tx, companyId, a.entityId, userId);
       await tx.finAttachment.delete({ where: { id } });
       await this.audit.write({ companyId, userId, area: "purchases", action: "DETACH", entityType: a.entityType, entityId: a.entityId, summary: `Removed attachment ${a.fileName}`, ...meta }, tx);
       return { deleted: true };

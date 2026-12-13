@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsDefined, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsDefined, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from "class-validator";
 
 export class ClaimLineDto {
   @IsDateString() expenseDate!: string;
@@ -21,6 +21,10 @@ export class UpdateClaimDto {
   @IsOptional() @IsString() @MaxLength(160) claimant?: string;
   @IsOptional() @IsString() @MinLength(2) @MaxLength(300) description?: string;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ClaimLineDto) lines?: ClaimLineDto[];
+}
+
+export class ClaimRulesDto {
+  @IsBoolean() requireReceipt!: boolean;
 }
 
 export class RejectClaimDto {

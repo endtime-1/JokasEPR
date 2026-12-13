@@ -5,6 +5,7 @@
 import { randomUUID } from "crypto";
 import { PrismaClient } from "@prisma/client";
 import { FinAccountsService } from "./fin-accounts.service";
+import { FinAttachmentsService } from "./fin-attachments.service";
 import { FinAuditService } from "./fin-audit.service";
 import { FinClaimsService } from "./fin-claims.service";
 import { FinCostCentresService } from "./fin-cost-centres.service";
@@ -20,6 +21,7 @@ maybe("expense claims (real database)", () => {
   let chart: FinAccountsService;
   let claims: FinClaimsService;
   let centres: FinCostCentresService;
+  let attachments: FinAttachmentsService;
   const staff = "user-staff";
   const boss = "user-boss";
   const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
@@ -33,6 +35,7 @@ maybe("expense claims (real database)", () => {
     const numbering = new FinNumberingService(p, audit);
     chart = new FinAccountsService(p, audit);
     centres = new FinCostCentresService(p, audit);
+    attachments = new FinAttachmentsService(p, audit);
     claims = new FinClaimsService(p, new FinLedgerService(p, numbering, audit), numbering, audit);
   });
   afterAll(async () => { await prisma.$disconnect(); });
@@ -103,5 +106,38 @@ maybe("expense claims (real database)", () => {
     await expect(claims.remove(c.companyId, boss, draft.id, meta)).rejects.toThrow(/person who entered/);
     await claims.remove(c.companyId, staff, draft.id, meta);
     await expect(claims.getOne(c.companyId, draft.id)).rejects.toThrow(/not found/);
+  });
+
+  const png = { originalname: "taxi receipt.png", buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]) };
+
+  it("can require a receipt before a claim is submitted, and keeps receipts frozen once approved", async () => {
+    const c = await setup();
+    expect(await claims.getRules(c.companyId)).toEqual({ requireReceipt: false });
+    const made = await claims.create(c.companyId, staff, "Ama", body(c), meta);
+    await claims.setRules(c.companyId, boss, true, meta);
+    expect(await claims.getRules(c.companyId)).toEqual({ requireReceipt: true });
+    await expect(claims.submit(c.companyId, staff, made.id, meta)).rejects.toThrow(/receipt/);
+    // only the person who entered the claim can add its receipts, and only real PDF/PNG/JPG files
+    await expect(attachments.add(c.companyId, boss, "CLAIM", made.id, png, meta)).rejects.toThrow(/person who entered/);
+    await expect(attachments.add(c.companyId, staff, "CLAIM", made.id, { originalname: "x.png", buffer: Buffer.from("not an image") }, meta)).rejects.toThrow(/PDF, PNG and JPG/);
+    const file = await attachments.add(c.companyId, staff, "CLAIM", made.id, png, meta);
+    expect((await claims.list(c.companyId))[0].receipts).toBe(1);
+    await claims.submit(c.companyId, staff, made.id, meta);
+    await claims.approve(c.companyId, boss, made.id, meta);
+    await expect(attachments.add(c.companyId, staff, "CLAIM", made.id, png, meta)).rejects.toThrow(/approved/);
+    await expect(attachments.remove(c.companyId, staff, file.id, meta)).rejects.toThrow(/approved/);
+    expect((await attachments.list(c.companyId, "CLAIM", made.id)).length).toBe(1);
+    // switched off again, a claim needs no receipt
+    await claims.setRules(c.companyId, boss, false, meta);
+    const second = await claims.create(c.companyId, staff, "Ama", body(c), meta);
+    await claims.submit(c.companyId, staff, second.id, meta);
+  });
+
+  it("deletes a claim's receipts with the claim", async () => {
+    const c = await setup();
+    const made = await claims.create(c.companyId, staff, "Ama", body(c), meta);
+    await attachments.add(c.companyId, staff, "CLAIM", made.id, png, meta);
+    await claims.remove(c.companyId, staff, made.id, meta);
+    expect(await prisma.finAttachment.count({ where: { companyId: c.companyId, entityType: "CLAIM" } })).toBe(0);
   });
 });

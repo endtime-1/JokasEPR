@@ -9279,6 +9279,8 @@ model FinPurchaseSettings {
   id                   String   @id @default(uuid())
   companyId            String   @unique
   expenseApprovalLimit Decimal  @default(500) @db.Decimal(15, 2)
+  // When on, a staff expense claim cannot be submitted without at least one receipt attached.
+  claimsRequireReceipt Boolean  @default(false)
   updatedById          String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
