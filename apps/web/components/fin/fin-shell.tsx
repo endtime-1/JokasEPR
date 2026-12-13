@@ -53,7 +53,6 @@ const NAV: NavItem[] = [
     label: "Sell",
     icon: Receipt,
     permission: "fin.sales.view",
-    match: ["/fin/contacts"],
     children: [
       { href: "/fin/sales/invoices", label: "Invoices" },
       { href: "/fin/sales/quotes", label: "Quotes" },
@@ -62,8 +61,7 @@ const NAV: NavItem[] = [
       { href: "/fin/sales/deposits", label: "Deposits" },
       { href: "/fin/sales/recurring", label: "Recurring invoices" },
       { href: "/fin/sales/statements", label: "Statements" },
-      { href: "/fin/sales/incoming", label: "Orders from other modules" },
-      { href: "/fin/contacts", label: "Customers & suppliers", permission: "fin.contacts.view" }
+      { href: "/fin/sales/incoming", label: "Orders from other modules" }
     ]
   },
   {
@@ -108,7 +106,17 @@ const NAV: NavItem[] = [
       { href: "/fin/items/valuation", label: "Stock valuation" }
     ]
   },
-  { href: "/fin/payroll", label: "People", icon: Users, permission: "fin.payroll.view" },
+  {
+    href: "/fin/contacts",
+    label: "People",
+    icon: Users,
+    permission: "fin.contacts.view",
+    match: ["/fin/payroll"],
+    children: [
+      { href: "/fin/contacts", label: "Customers & suppliers" },
+      { href: "/fin/payroll", label: "Payroll", permission: "fin.payroll.view" }
+    ]
+  },
   {
     href: "/fin/accounting",
     label: "Books",
