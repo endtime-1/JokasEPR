@@ -17,6 +17,23 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SHARED_UPLOADS="/opt/jokas/shared/uploads"
 cd "$REPO_DIR"
 
+# ─── One deploy at a time ────────────────────────────────────────────────────
+# Two deploys at once wipe each other's build folders (the API's dist/ and Next's .next/): on 2026-12-13 a second
+# deploy left the API without its files and the whole system answered "Server error" until it was rebuilt by hand.
+# flock releases by itself when this script ends, however it ends, so there is never a stale lock to clean up.
+# (PM2 is run with this lock's file descriptor closed, below, so a freshly started PM2 daemon cannot hold it.)
+LOCK_FILE="/opt/jokas/shared/deploy.lock"
+mkdir -p "$(dirname "$LOCK_FILE")" 2>/dev/null || true
+exec 9>"$LOCK_FILE"
+if command -v flock >/dev/null 2>&1; then
+  if ! flock -n 9; then
+    echo "ERROR: another deploy is already running. Wait for it to finish (check with: pgrep -af deploy.sh), then run this again."
+    exit 1
+  fi
+else
+  echo "WARNING: flock is not installed, so nothing stops two deploys running at once. Check with pgrep -af deploy.sh before deploying."
+fi
+
 log() { echo -e "\n\033[1;34m==>\033[0m $*"; }
 
 [ -f .env ] || { echo "ERROR: $REPO_DIR/.env missing — copy infra/vps/.env.production.template"; exit 1; }
@@ -180,9 +197,9 @@ log "Restart PM2 processes (clean)"
 PM2_USER="deploy"
 pm2_as_user() {
   if [ "$(id -un)" = "$PM2_USER" ]; then
-    pm2 "$@"
+    pm2 "$@" 9>&-
   elif [ "$(id -u)" = "0" ]; then
-    su -s /bin/bash "$PM2_USER" -c "cd '$REPO_DIR' && pm2 $*"
+    su -s /bin/bash "$PM2_USER" -c "cd '$REPO_DIR' && pm2 $* 9>&-"
   else
     echo "ERROR: PM2 processes are owned by '$PM2_USER' — run this script as root or as $PM2_USER (currently: $(id -un))."
     exit 1
