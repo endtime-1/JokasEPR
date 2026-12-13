@@ -5,7 +5,7 @@ import { FinAuditService, RequestMeta } from "./fin-audit.service";
 import { bookScope } from "./fin-book-scope";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, pesewasToNumber, toPesewas } from "./fin-money";
-import { PayBand, PayExtra, PayInput, PayRates, computePay } from "./fin-payroll-math";
+import { PayBand, PayExtra, PayInput, PayRates, computePay, employerContributions } from "./fin-payroll-math";
 import { ensureWhtAccount } from "./fin-wht";
 
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -104,9 +104,10 @@ export class FinPayrollService {
     const last = new Map(previous.map((l) => [l.employeeId, l]));
 
     const rates = this.toRates(rate);
+    const ytd = await this.bonusYtd(todo.map((e) => e.id), period);
     const lines = todo.map((e) => {
       const before = last.get(e.id);
-      const input = { basic: decimalToPesewas(e.basicSalary), allowances: decimalToPesewas(before?.allowances), overtime: 0, deductions: decimalToPesewas(before?.deductions), bonus: 0, nonTaxable: decimalToPesewas(before?.nonTaxable), pension: decimalToPesewas(before?.pension) };
+      const input = { basic: decimalToPesewas(e.basicSalary), allowances: decimalToPesewas(before?.allowances), overtime: 0, deductions: decimalToPesewas(before?.deductions), bonus: 0, nonTaxable: decimalToPesewas(before?.nonTaxable), pension: decimalToPesewas(before?.pension), bonusYtdBefore: ytd.get(e.id) ?? 0 };
       return { employeeId: e.id, periodKey: period, employeeCode: e.code, employeeName: e.fullName, bankName: e.bankName, bankAccount: e.bankAccount, ...this.money(input, rates, e.fullName) };
     });
     const run = await this.prisma.finPayRun.create({ data: { companyId, period, periodKey: period, payDate: date, rateId: rate.id, createdById: userId, lines: { create: lines } } });
@@ -116,9 +117,18 @@ export class FinPayrollService {
 
   private money(input: PayInput, rates: PayRates, who: string) {
     const c = computePay(input, rates);
+    const eo = employerContributions(input, rates);
     if (c.net < 0) throw new BadRequestException(`${who}: deductions are larger than the pay that is left.`);
     const d = pesewasToDecimal;
-    return { basic: d(input.basic), allowances: d(input.allowances), overtime: d(input.overtime), deductions: d(input.deductions), bonus: d(input.bonus ?? 0), nonTaxable: d(input.nonTaxable ?? 0), pension: d(input.pension ?? 0), gross: d(c.gross), ssnitEmployee: d(c.ssnitEmployee), ssnitEmployer: d(c.ssnitEmployer), paye: d(c.paye), net: d(c.net) };
+    return { basic: d(input.basic), allowances: d(input.allowances), overtime: d(input.overtime), deductions: d(input.deductions), bonus: d(input.bonus ?? 0), nonTaxable: d(input.nonTaxable ?? 0), pension: d(input.pension ?? 0), gross: d(c.gross), ssnitEmployee: d(c.ssnitEmployee), ssnitEmployer: d(c.ssnitEmployer), paye: d(c.paye), net: d(c.net), employerOther: d(eo.total), employerDetail: eo.detail.map((x) => ({ name: x.name, amount: d(x.amount) })) as unknown as Prisma.InputJsonValue };
+  }
+
+  /** Bonus already paid to each person earlier in the same calendar year (it has used up part of the yearly limit). */
+  private async bonusYtd(employeeIds: string[], period: string) {
+    const rows = await this.prisma.finPayLine.findMany({ where: { employeeId: { in: employeeIds }, periodKey: { gte: `${period.slice(0, 4)}-01`, lt: period } }, select: { employeeId: true, bonus: true } });
+    const out = new Map<string, number>();
+    for (const r of rows) out.set(r.employeeId, (out.get(r.employeeId) ?? 0) + decimalToPesewas(r.bonus));
+    return out;
   }
 
   async updateLine(companyId: string, userId: string, runId: string, lineId: string, dto: { basic?: Money; allowances?: Money; overtime?: Money; deductions?: Money; bonus?: Money; nonTaxable?: Money; pension?: Money }, meta: RequestMeta) {
@@ -132,7 +142,7 @@ export class FinPayrollService {
       if (n < 0) throw new BadRequestException(`${label} cannot be negative.`);
       return n;
     };
-    const input = { basic: pick(dto.basic, line.basic, "Basic"), allowances: pick(dto.allowances, line.allowances, "Allowances"), overtime: pick(dto.overtime, line.overtime, "Overtime"), deductions: pick(dto.deductions, line.deductions, "Deductions"), bonus: pick(dto.bonus, line.bonus, "Bonus"), nonTaxable: pick(dto.nonTaxable, line.nonTaxable, "Non-taxable allowances"), pension: pick(dto.pension, line.pension, "Pension") };
+    const input = { basic: pick(dto.basic, line.basic, "Basic"), allowances: pick(dto.allowances, line.allowances, "Allowances"), overtime: pick(dto.overtime, line.overtime, "Overtime"), deductions: pick(dto.deductions, line.deductions, "Deductions"), bonus: pick(dto.bonus, line.bonus, "Bonus"), nonTaxable: pick(dto.nonTaxable, line.nonTaxable, "Non-taxable allowances"), pension: pick(dto.pension, line.pension, "Pension"), bonusYtdBefore: (await this.bonusYtd([line.employeeId], run.period)).get(line.employeeId) ?? 0 };
     const data = this.money(input, this.toRates(rate), line.employeeName);
     await this.prisma.finPayLine.update({ where: { id: line.id }, data });
     await this.audit.write({ companyId, userId, area: "payroll", action: "UPDATE", entityType: "FinPayRun", entityId: runId, summary: `Changed ${line.employeeName}'s pay for ${run.period}`, after: data, ...meta });
@@ -177,12 +187,12 @@ export class FinPayrollService {
     const d = pesewasToDecimal;
     const lines: FinPostLine[] = [{ role: "salaries_expense", debit: d(t.gross), description: "Gross pay" }];
     if (t.ssnitEmployer > 0) lines.push({ ...(employerExpense ? { accountId: employerExpense.id } : { role: "salaries_expense" }), debit: d(t.ssnitEmployer), description: "Employer SSNIT" });
+    if (t.employerOther > 0) lines.push({ ...(employerExpense ? { accountId: employerExpense.id } : { role: "salaries_expense" }), debit: d(t.employerOther), description: "Employer pension and other contributions" });
     if (t.paye > 0) lines.push({ role: "paye_payable", credit: d(t.paye), description: "PAYE" });
     if (t.ssnitEmployee + t.ssnitEmployer > 0) lines.push({ role: "ssnit_payable", credit: d(t.ssnitEmployee + t.ssnitEmployer), description: "SSNIT, employee and employer" });
-    if (t.pension > 0) {
-      await ensureWhtAccount(this.prisma as never, companyId, userId, "pension_payable");
-      lines.push({ role: "pension_payable", credit: d(t.pension), description: "Employee pension contributions" });
-    }
+    if (t.pension > 0 || t.employerOther > 0) await ensureWhtAccount(this.prisma as never, companyId, userId, "pension_payable");
+    if (t.pension > 0) lines.push({ role: "pension_payable", credit: d(t.pension), description: "Employee pension contributions" });
+    if (t.employerOther > 0) lines.push({ role: "pension_payable", credit: d(t.employerOther), description: "Employer pension and other contributions" });
     if (advances) lines.push({ accountId: advances.id, credit: d(t.deductions), description: "Deductions from pay" });
     if (t.net > 0) lines.push({ role: "salaries_payable", credit: d(t.net), description: "Net pay owed to staff" });
 
@@ -261,7 +271,7 @@ export class FinPayrollService {
   }
 
   private totals(lines: Prisma.FinPayLineGetPayload<object>[]) {
-    const keys = ["basic", "allowances", "overtime", "deductions", "bonus", "nonTaxable", "pension", "gross", "ssnitEmployee", "ssnitEmployer", "paye", "net"] as const;
+    const keys = ["basic", "allowances", "overtime", "deductions", "bonus", "nonTaxable", "pension", "gross", "ssnitEmployee", "ssnitEmployer", "employerOther", "paye", "net"] as const;
     return Object.fromEntries(keys.map((k) => [k, lines.reduce((n, l) => n + decimalToPesewas(l[k]), 0)])) as Record<(typeof keys)[number], number>;
   }
 
@@ -279,7 +289,7 @@ export class FinPayrollService {
       payeSent: !!run.payeEntryId,
       ssnitSent: !!run.ssnitEntryId,
       lines: withLines
-        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: l.bankAccount, basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), paye: num(l.paye), net: num(l.net) }))
+        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: l.bankAccount, basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), employerOther: num(l.employerOther), paye: num(l.paye), net: num(l.net) }))
         : undefined
     };
   }
@@ -301,6 +311,21 @@ function cleanExtra(extra: PayExtra | undefined): PayExtra | undefined {
   if (bonusRate !== undefined) out.bonusRatePercent = bonusRate;
   if (bonusCap !== undefined) out.bonusCapPctOfAnnualBasic = bonusCap;
   if (pensionCap !== undefined) out.pensionDeductibleMaxPctOfBasic = pensionCap;
+  if (extra.bonusCapScope !== undefined) {
+    if (extra.bonusCapScope !== "YEAR" && extra.bonusCapScope !== "PAYMENT") throw new BadRequestException("The bonus limit applies either across the year or to each payment.");
+    if (bonusCap !== undefined) out.bonusCapScope = extra.bonusCapScope;
+  }
+  if (extra.employerContributions?.length) {
+    if (extra.employerContributions.length > 8) throw new BadRequestException("At most 8 employer contributions can be set up.");
+    out.employerContributions = extra.employerContributions.map((c, i) => {
+      const name = String(c.name ?? "").trim();
+      if (name.length < 2 || name.length > 60) throw new BadRequestException(`Employer contribution ${i + 1}: give it a name (2 to 60 letters).`);
+      if (c.base !== "BASIC" && c.base !== "GROSS") throw new BadRequestException(`${name}: choose basic or gross pay.`);
+      const pctValue = pctOf(c.pct, `${name} rate`);
+      if (pctValue === undefined) throw new BadRequestException(`${name}: enter the rate.`);
+      return { name, pct: pctValue, base: c.base };
+    });
+  }
   const ot = extra.overtime;
   if (ot) {
     const max = Number(ot.qualifyingAnnualBasicMax);

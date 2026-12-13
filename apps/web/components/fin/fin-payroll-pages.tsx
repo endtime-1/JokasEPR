@@ -10,11 +10,12 @@ import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 
-type Totals = Record<"basic" | "allowances" | "overtime" | "deductions" | "bonus" | "nonTaxable" | "pension" | "gross" | "ssnitEmployee" | "ssnitEmployer" | "paye" | "net", number>;
+type Totals = Record<"basic" | "allowances" | "overtime" | "deductions" | "bonus" | "nonTaxable" | "pension" | "gross" | "ssnitEmployee" | "ssnitEmployer" | "employerOther" | "paye" | "net", number>;
 type Line = Totals & { id: string; employeeCode: string; employeeName: string; bankName: string | null; bankAccount: string | null };
 type Run = { id: string; period: string; payDate: string; status: "DRAFT" | "APPROVED" | "PAID" | "VOID"; employees: number; totals: Totals; payeSent: boolean; ssnitSent: boolean; lines?: Line[]; skippedNoSalary?: string[] };
 type Band = { width: number | null; rate: number };
-type Extra = { bonusRatePercent?: number; bonusCapPctOfAnnualBasic?: number; pensionDeductibleMaxPctOfBasic?: number; overtime?: { qualifyingAnnualBasicMax: number; withinPct: number; withinCapPctOfMonthlyBasic: number; abovePct: number } };
+type Contribution = { name: string; pct: number; base: "BASIC" | "GROSS" };
+type Extra = { bonusRatePercent?: number; bonusCapPctOfAnnualBasic?: number; bonusCapScope?: "YEAR" | "PAYMENT"; employerContributions?: Contribution[]; pensionDeductibleMaxPctOfBasic?: number; overtime?: { qualifyingAnnualBasicMax: number; withinPct: number; withinCapPctOfMonthlyBasic: number; abovePct: number } };
 type Rate = { id: string; effectiveFrom: string; bands: Band[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS"; extra?: Extra };
 type PayAccount = { id: string; name: string; isActive?: boolean };
 
@@ -224,7 +225,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                 </tfoot>
               </table>
             </div>
-            <p className="text-sm text-ink/60">Employer SSNIT on top of gross pay: {amount(run.totals.ssnitEmployer)}. Total SSNIT to send: {amount(run.totals.ssnitEmployee + run.totals.ssnitEmployer)}{run.ssnitSent ? " (sent)" : ""}. PAYE to send: {amount(run.totals.paye)}{run.payeSent ? " (sent)" : ""}.</p>
+            <p className="text-sm text-ink/60">Employer SSNIT on top of gross pay: {amount(run.totals.ssnitEmployer)}.{run.totals.employerOther > 0 ? ` Other employer contributions (pension and similar): ${amount(run.totals.employerOther)}.` : ""} Total SSNIT to send: {amount(run.totals.ssnitEmployee + run.totals.ssnitEmployer)}{run.ssnitSent ? " (sent)" : ""}. PAYE to send: {amount(run.totals.paye)}{run.payeSent ? " (sent)" : ""}.</p>
           </>
         )}
       </div>
@@ -274,7 +275,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
             <p className="text-ink/60">{monthName(run.period)}, paid {run.payDate}. Staff number {slip.employeeCode}.{draft ? " DRAFT: not yet approved." : ""}</p>
             <table className="w-full">
               <tbody>
-                {([["Basic salary", slip.basic], ["Allowances", slip.allowances], ["Allowances not taxed", slip.nonTaxable], ["Overtime", slip.overtime], ["Bonus", slip.bonus], ["Gross pay", slip.gross], ["Less SSNIT", slip.ssnitEmployee], ["Less PAYE", slip.paye], ["Less pension contribution", slip.pension], ["Less other deductions", slip.deductions], ["Net pay", slip.net], ["Employer SSNIT (not taken from pay)", slip.ssnitEmployer]] as const).map(([label, v]) => (
+                {([["Basic salary", slip.basic], ["Allowances", slip.allowances], ["Allowances not taxed", slip.nonTaxable], ["Overtime", slip.overtime], ["Bonus", slip.bonus], ["Gross pay", slip.gross], ["Less SSNIT", slip.ssnitEmployee], ["Less PAYE", slip.paye], ["Less pension contribution", slip.pension], ["Less other deductions", slip.deductions], ["Net pay", slip.net], ["Employer SSNIT (not taken from pay)", slip.ssnitEmployer], ...(slip.employerOther > 0 ? ([["Employer pension and other (not taken from pay)", slip.employerOther]] as const) : [])] as const).map(([label, v]) => (
                   <tr key={label} className="border-t border-line/60"><td className="py-1.5">{label}</td><td className="py-1.5 text-right tabular-nums">{amount(v)}</td></tr>
                 ))}
               </tbody>
@@ -302,13 +303,42 @@ export function FinPayRatesPage() {
   const [employerPct, setEmployerPct] = useState(String(HR_FIGURES.employerPct));
   const [base, setBase] = useState<"BASIC" | "GROSS">("BASIC");
   const [x, setX] = useState({ bonusRate: "", bonusCap: "", pensionCap: "", otLimit: "", otWithin: "", otCap: "", otAbove: "" });
+  const [bonusScope, setBonusScope] = useState<"YEAR" | "PAYMENT">("YEAR");
+  const [contribs, setContribs] = useState<{ name: string; pct: string; base: "BASIC" | "GROSS" }[]>([]);
+  const [preset, setPreset] = useState<"GHANA" | "BLANK" | "LATEST">("GHANA");
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    finGet<Rate[]>("/payroll/rates").then((r) => setRates(r.data)).catch((e) => setError(errMsg(e)));
+    finGet<Rate[]>("/payroll/rates").then((r) => { setRates(r.data); if (r.data[0]) fill(r.data[0]); }).catch((e) => setError(errMsg(e)));
+    // eslint-disable-next-line
   }, []);
+
+  /** Start the form from a saved set of rates (the newest), so a change is one edit, not a re-type. */
+  function fill(r: Rate) {
+    setPreset("LATEST");
+    setBands(r.bands.map((b) => ({ width: b.width === null ? "" : String(b.width), rate: String(b.rate) })));
+    setEmployeePct(String(r.employeePct));
+    setEmployerPct(String(r.employerPct));
+    setBase(r.base);
+    const e = r.extra ?? {};
+    setX({ bonusRate: e.bonusRatePercent === undefined ? "" : String(e.bonusRatePercent), bonusCap: e.bonusCapPctOfAnnualBasic === undefined ? "" : String(e.bonusCapPctOfAnnualBasic), pensionCap: e.pensionDeductibleMaxPctOfBasic === undefined ? "" : String(e.pensionDeductibleMaxPctOfBasic), otLimit: e.overtime ? String(e.overtime.qualifyingAnnualBasicMax) : "", otWithin: e.overtime ? String(e.overtime.withinPct) : "", otCap: e.overtime ? String(e.overtime.withinCapPctOfMonthlyBasic) : "", otAbove: e.overtime ? String(e.overtime.abovePct) : "" });
+    setBonusScope(e.bonusCapScope ?? "YEAR");
+    setContribs((e.employerContributions ?? []).map((c) => ({ name: c.name, pct: String(c.pct), base: c.base })));
+    setFrom(today());
+  }
+  function choosePreset(p: "GHANA" | "BLANK" | "LATEST") {
+    if (p === "LATEST") { if (rates[0]) fill(rates[0]); return; }
+    setPreset(p);
+    setBands(p === "GHANA" ? HR_FIGURES.bands.map(([w, r]) => ({ width: w === null ? "" : String(w), rate: String(r) })) : [{ width: "", rate: "0" }]);
+    setEmployeePct(p === "GHANA" ? String(HR_FIGURES.employeePct) : "0");
+    setEmployerPct(p === "GHANA" ? String(HR_FIGURES.employerPct) : "0");
+    setBase("BASIC");
+    setX({ bonusRate: "", bonusCap: "", pensionCap: "", otLimit: "", otWithin: "", otCap: "", otAbove: "" });
+    setBonusScope("YEAR");
+    setContribs([]);
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -338,6 +368,9 @@ export function FinPayRatesPage() {
     if (numOrUndef(x.bonusRate) !== undefined) e.bonusRatePercent = numOrUndef(x.bonusRate);
     if (numOrUndef(x.bonusCap) !== undefined) e.bonusCapPctOfAnnualBasic = numOrUndef(x.bonusCap);
     if (numOrUndef(x.pensionCap) !== undefined) e.pensionDeductibleMaxPctOfBasic = numOrUndef(x.pensionCap);
+    if (e.bonusCapPctOfAnnualBasic !== undefined) e.bonusCapScope = bonusScope;
+    const cs = contribs.filter((c) => c.name.trim() || c.pct.trim());
+    if (cs.length) e.employerContributions = cs.map((c) => ({ name: c.name.trim(), pct: Number(c.pct), base: c.base }));
     if (numOrUndef(x.otLimit) !== undefined) e.overtime = { qualifyingAnnualBasicMax: numOrUndef(x.otLimit)!, withinPct: numOrUndef(x.otWithin) ?? 0, withinCapPctOfMonthlyBasic: numOrUndef(x.otCap) ?? 0, abovePct: numOrUndef(x.otAbove) ?? 0 };
     return Object.keys(e).length ? e : undefined;
   }
@@ -353,13 +386,20 @@ export function FinPayRatesPage() {
           <div key={r.id} className="app-card p-4 text-sm">
             <p className="font-bold">From {r.effectiveFrom}</p>
             <p className="text-ink/70">SSNIT {r.employeePct}% employee, {r.employerPct}% employer, on {r.base === "BASIC" ? "basic salary" : "gross pay"}.</p>
-            {r.extra && <p className="text-ink/70">{[r.extra.bonusRatePercent !== undefined ? `Bonus taxed at ${r.extra.bonusRatePercent}%${r.extra.bonusCapPctOfAnnualBasic !== undefined ? ` up to ${r.extra.bonusCapPctOfAnnualBasic}% of yearly basic` : ""}` : "", r.extra.overtime ? `Overtime for yearly basic up to ${amount(r.extra.overtime.qualifyingAnnualBasicMax)}: ${r.extra.overtime.withinPct}% up to ${r.extra.overtime.withinCapPctOfMonthlyBasic}% of monthly basic, then ${r.extra.overtime.abovePct}%` : "", r.extra.pensionDeductibleMaxPctOfBasic !== undefined ? `Pension lowers taxable pay up to ${r.extra.pensionDeductibleMaxPctOfBasic}% of basic` : ""].filter(Boolean).join("; ")}.</p>}
+            {r.extra && <p className="text-ink/70">{[r.extra.bonusRatePercent !== undefined ? `Bonus taxed at ${r.extra.bonusRatePercent}%${r.extra.bonusCapPctOfAnnualBasic !== undefined ? ` up to ${r.extra.bonusCapPctOfAnnualBasic}% of yearly basic` : ""}` : "", r.extra.overtime ? `Overtime for yearly basic up to ${amount(r.extra.overtime.qualifyingAnnualBasicMax)}: ${r.extra.overtime.withinPct}% up to ${r.extra.overtime.withinCapPctOfMonthlyBasic}% of monthly basic, then ${r.extra.overtime.abovePct}%` : "", r.extra.bonusCapPctOfAnnualBasic !== undefined ? `Bonus limit counted ${r.extra.bonusCapScope === "PAYMENT" ? "for each payment" : "across the year"}` : "", r.extra.employerContributions?.length ? `Employer pays ${r.extra.employerContributions.map((c) => `${c.name} ${c.pct}% of ${c.base === "BASIC" ? "basic" : "gross"}`).join(", ")}` : "", r.extra.pensionDeductibleMaxPctOfBasic !== undefined ? `Pension lowers taxable pay up to ${r.extra.pensionDeductibleMaxPctOfBasic}% of basic` : ""].filter(Boolean).join("; ")}.</p>}
             <p className="text-ink/70">Yearly tax bands: {r.bands.map((b) => `${b.width === null ? "above" : amount(b.width)} at ${b.rate}%`).join("; ")}.</p>
           </div>
         ))}
         {canEdit && (
           <form onSubmit={save} className="app-card space-y-4 p-5 text-sm">
-            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">The figures filled in below come from the HR module and are dated 2024. Have your accountant check them against the current GRA and SSNIT rates before saving.</p>
+            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">Every figure on this page is yours to set, and a new set of rates starts on the date you choose; saved rates are never changed. Tax rules differ by country and change over time, so have them checked against the current rules before saving.</p>
+            <label className="grid gap-1">Start the form from
+              <select className="app-control w-72" value={preset} onChange={(e) => choosePreset(e.target.value as "GHANA" | "BLANK" | "LATEST")}>
+                {rates[0] && <option value="LATEST">My latest saved rates (from {rates[0].effectiveFrom})</option>}
+                <option value="GHANA">Ghana, 2024 figures (check them)</option>
+                <option value="BLANK">A blank form: I will enter my own</option>
+              </select>
+            </label>
             <label className="grid gap-1">These rates start on<input type="date" className="app-control w-48" value={from} onChange={(e) => setFrom(e.target.value)} required /></label>
             <fieldset className="space-y-2">
               <legend className="font-bold">Yearly PAYE bands</legend>
@@ -390,7 +430,30 @@ export function FinPayRatesPage() {
               <div className="flex flex-wrap gap-3">
                 <label className="grid gap-1">Bonus tax rate %<input className="app-control w-28" inputMode="decimal" value={x.bonusRate} onChange={(e) => setField("bonusRate", e.target.value)} /></label>
                 <label className="grid gap-1">Bonus limit, % of yearly basic<input className="app-control w-28" inputMode="decimal" value={x.bonusCap} onChange={(e) => setField("bonusCap", e.target.value)} /></label>
+                <label className="grid gap-1">Bonus limit counts
+                  <select className="app-control" value={bonusScope} onChange={(e) => setBonusScope(e.target.value as "YEAR" | "PAYMENT")}>
+                    <option value="YEAR">Across the whole year</option>
+                    <option value="PAYMENT">Each payment on its own</option>
+                  </select>
+                </label>
                 <label className="grid gap-1">Pension relief limit, % of basic<input className="app-control w-28" inputMode="decimal" value={x.pensionCap} onChange={(e) => setField("pensionCap", e.target.value)} /></label>
+              </div>
+              <div className="space-y-2 rounded-lg border border-line p-3">
+                <p className="font-semibold">Contributions the employer pays on top of pay</p>
+                <p className="text-xs text-ink/60">For example a tier-3 pension, a provident fund or health cover. They are a cost to the business, not taken from the employee, and are held as owed to the scheme until paid.</p>
+                {contribs.map((c, i) => (
+                  <div key={i} className="flex flex-wrap items-center gap-2">
+                    <input className="app-control w-52" aria-label={`Contribution ${i + 1} name`} placeholder="Name" maxLength={60} value={c.name} onChange={(e) => setContribs((all) => all.map((z, n) => (n === i ? { ...z, name: e.target.value } : z)))} />
+                    <input className="app-control w-20" aria-label={`Contribution ${i + 1} rate`} inputMode="decimal" placeholder="%" value={c.pct} onChange={(e) => setContribs((all) => all.map((z, n) => (n === i ? { ...z, pct: e.target.value } : z)))} />
+                    <span>% of</span>
+                    <select className="app-control" aria-label={`Contribution ${i + 1} base`} value={c.base} onChange={(e) => setContribs((all) => all.map((z, n) => (n === i ? { ...z, base: e.target.value as "BASIC" | "GROSS" } : z)))}>
+                      <option value="BASIC">basic pay</option>
+                      <option value="GROSS">gross pay</option>
+                    </select>
+                    <button type="button" aria-label={`Remove contribution ${i + 1}`} onClick={() => setContribs((all) => all.filter((_, n) => n !== i))}><Trash2 className="h-4 w-4 text-ink/40" /></button>
+                  </div>
+                ))}
+                {contribs.length < 8 && <button type="button" className="text-xs underline" onClick={() => setContribs((all) => [...all, { name: "", pct: "", base: "BASIC" }])}>Add a contribution</button>}
               </div>
               <div className="flex flex-wrap gap-3">
                 <label className="grid gap-1">Overtime rule: yearly basic up to (cedis)<input className="app-control w-36" inputMode="decimal" value={x.otLimit} onChange={(e) => setField("otLimit", e.target.value)} /></label>

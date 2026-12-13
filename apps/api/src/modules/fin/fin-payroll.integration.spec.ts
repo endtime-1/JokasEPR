@@ -131,6 +131,31 @@ maybe("finance v2 payroll (real database)", () => {
     expect(await balance(c.companyId, "2130")).toBe(0);
   });
 
+  it("keeps the bonus limit across the year and books employer contributions beyond SSNIT", async () => {
+    const c = await build();
+    const extra = { bonusRatePercent: 5, bonusCapPctOfAnnualBasic: 15, employerContributions: [{ name: "Tier 3 employer", pct: 5, base: "BASIC" as const }] };
+    await expect(payroll.saveRates(c.companyId, approver, { ...RATES, effectiveFrom: "2027-06-01", extra: { employerContributions: [{ name: "x", pct: 5, base: "BASIC" as const }] } }, meta)).rejects.toThrow(/name/);
+    await payroll.saveRates(c.companyId, approver, { ...RATES, effectiveFrom: "2027-06-01", extra }, meta);
+    // July: Ama gets a 3,000 bonus, inside her yearly limit (15% of 24,000 = 3,600), so all of it is taxed at the flat rate
+    let july = await run(c.companyId, "2027-07");
+    const amaJuly = july.lines!.find((l) => l.employeeName === "Ama")!;
+    july = { ...july, ...(await payroll.updateLine(c.companyId, preparer, july.id, amaJuly.id, { bonus: "3000" }, meta)) };
+    const julyAma = july.lines!.find((l) => l.employeeName === "Ama")!;
+    expect(julyAma.paye).toBe(computePay({ basic: 200_000, allowances: 0, overtime: 0, deductions: 0, bonus: 300_000 }, { ...RATES, extra }).paye / 100);
+    expect(july.totals.employerOther).toBe(140); // Ama 100 + Kofi 40
+    await payroll.approve(c.companyId, approver, july.id, meta);
+    expect(await balance(c.companyId, "2155")).toBe(-140); // held for the pension trustee
+    // August: a further 1,000 bonus. Only 600 of the yearly limit is left, so 400 is ordinary pay.
+    let aug = await run(c.companyId, "2027-08");
+    const amaAug = aug.lines!.find((l) => l.employeeName === "Ama")!;
+    aug = { ...aug, ...(await payroll.updateLine(c.companyId, preparer, aug.id, amaAug.id, { bonus: "1000" }, meta)) };
+    const augAma = aug.lines!.find((l) => l.employeeName === "Ama")!;
+    const expected = computePay({ basic: 200_000, allowances: 0, overtime: 0, deductions: 0, bonus: 100_000, bonusYtdBefore: 300_000 }, { ...RATES, extra }).paye / 100;
+    const eachPayment = computePay({ basic: 200_000, allowances: 0, overtime: 0, deductions: 0, bonus: 100_000 }, { ...RATES, extra }).paye / 100;
+    expect(augAma.paye).toBe(expected);
+    expect(augAma.paye).toBeGreaterThan(eachPayment);
+  });
+
   it("lets a draft be edited, is approved by someone else, then paid and sent on, with the books right at each step", async () => {
     const c = await build();
     let r = await run(c.companyId);

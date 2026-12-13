@@ -8,17 +8,22 @@ export type PayBand = { width: number | null; rate: number };
  *  - bonus: taxed at a flat rate, up to a share of the person's yearly basic pay (the excess is taxed as normal pay);
  *  - overtime: for staff whose yearly basic pay is at or below a limit, overtime is taxed at one flat rate up to a share
  *    of the monthly basic pay and another flat rate above it;
- *  - pension: the employee's own pension contribution lowers taxable pay up to a share of basic pay.
+ *  - pension: the employee's own pension contribution lowers taxable pay up to a share of basic pay;
+ *  - employer contributions: any number of named contributions the employer pays on top of pay (a provident fund, a tier-3
+ *    scheme, health cover...), each a share of basic or gross pay. They are an employer cost, not taken from the employee.
+ * The bonus limit applies across the tax year (the calendar year) unless the rule is set to apply to each payment on its own.
  */
 export type PayExtra = {
   bonusRatePercent?: number;
   bonusCapPctOfAnnualBasic?: number;
   pensionDeductibleMaxPctOfBasic?: number;
+  bonusCapScope?: "YEAR" | "PAYMENT";
+  employerContributions?: { name: string; pct: number; base: "BASIC" | "GROSS" }[];
   overtime?: { qualifyingAnnualBasicMax: number; withinPct: number; withinCapPctOfMonthlyBasic: number; abovePct: number };
 };
 export type PayRates = { bands: PayBand[]; employeePct: number; employerPct: number; base: "BASIC" | "GROSS"; extra?: PayExtra };
 /** nonTaxable: allowances that count toward gross pay but are not taxed. pension: the employee's own contribution, taken from pay. */
-export type PayInput = { basic: number; allowances: number; overtime: number; deductions: number; bonus?: number; nonTaxable?: number; pension?: number };
+export type PayInput = { basic: number; allowances: number; overtime: number; deductions: number; bonus?: number; nonTaxable?: number; pension?: number; bonusYtdBefore?: number };
 
 const pct = (amount: number, percent: number) => Math.round((amount * Math.round(percent * 1000)) / 100_000);
 
@@ -49,7 +54,9 @@ export function computePay(input: PayInput, rates: PayRates) {
   let flatTax = 0;
   let ordinaryBonus = bonus;
   if (bonus > 0 && extra.bonusRatePercent !== undefined) {
-    const cap = extra.bonusCapPctOfAnnualBasic === undefined ? bonus : pct(input.basic * 12, extra.bonusCapPctOfAnnualBasic);
+    const capTotal = extra.bonusCapPctOfAnnualBasic === undefined ? bonus : pct(input.basic * 12, extra.bonusCapPctOfAnnualBasic);
+    // Across the year, bonuses already given earlier in the year have used up part of the limit.
+    const cap = extra.bonusCapScope === "PAYMENT" || extra.bonusCapPctOfAnnualBasic === undefined ? capTotal : Math.max(0, capTotal - (input.bonusYtdBefore ?? 0));
     const flat = Math.min(bonus, cap);
     flatTax += pct(flat, extra.bonusRatePercent);
     ordinaryBonus = bonus - flat;
@@ -69,4 +76,12 @@ export function computePay(input: PayInput, rates: PayRates) {
   const paye = Math.round(annualTax(taxable * 12, rates.bands) / 12) + flatTax;
   const net = gross - ssnitEmployee - paye - pension - input.deductions;
   return { gross, ssnitEmployee, ssnitEmployer, paye, net };
+}
+
+/** What the employer pays on top of pay under the named contribution rules, in total and by name. Empty when none are set. */
+export function employerContributions(input: PayInput, rates: PayRates): { total: number; detail: { name: string; amount: number }[] } {
+  const list = rates.extra?.employerContributions ?? [];
+  const gross = input.basic + input.allowances + input.overtime + (input.bonus ?? 0) + (input.nonTaxable ?? 0);
+  const detail = list.map((c) => ({ name: c.name, amount: pct(c.base === "GROSS" ? gross - (input.nonTaxable ?? 0) : input.basic, c.pct) })).filter((d) => d.amount > 0);
+  return { total: detail.reduce((n, d) => n + d.amount, 0), detail };
 }

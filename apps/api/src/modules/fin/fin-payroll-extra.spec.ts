@@ -1,4 +1,4 @@
-import { computePay } from "./fin-payroll-math";
+import { computePay, employerContributions } from "./fin-payroll-math";
 
 // Round test figures, not Ghana's: yearly first 12,000 free then 10%; employee 5%, employer 10% on basic.
 const RATES = { bands: [{ width: 12000, rate: 0 }, { width: null, rate: 10 }], employeePct: 5, employerPct: 10, base: "BASIC" as const };
@@ -43,5 +43,27 @@ describe("payroll with the optional rules", () => {
     const capped = computePay({ ...plain, pension: 20_000 }, { ...RATES, extra: { pensionDeductibleMaxPctOfBasic: 5 } }); // cap 100.00 of 200.00 paid in
     expect(capped.paye).toBeLessThan(14_000);
     expect(capped.net).toBe(250_000 - 10_000 - capped.paye - 20_000 - 10_000);
+  });
+  it("applies the bonus limit across the year: earlier bonuses use it up", () => {
+    const rates = { ...RATES, extra: { bonusRatePercent: 5, bonusCapPctOfAnnualBasic: 15 } };
+    // yearly limit 3,600; 3,000 already given this year leaves 600 at the flat rate, the other 400 is ordinary pay
+    const second = computePay({ ...plain, bonus: 100_000, bonusYtdBefore: 300_000 }, rates);
+    const split = computePay({ ...plain, bonus: 40_000 }, RATES).paye + 3_000; // 400 ordinary + 5% of 600
+    expect(second.paye).toBe(split);
+    // once the limit is used up the whole bonus is ordinary pay
+    expect(computePay({ ...plain, bonus: 100_000, bonusYtdBefore: 360_000 }, rates).paye).toBe(computePay({ ...plain, bonus: 100_000 }, RATES).paye);
+    // set to apply to each payment on its own, earlier bonuses do not count
+    const each = { ...RATES, extra: { bonusRatePercent: 5, bonusCapPctOfAnnualBasic: 15, bonusCapScope: "PAYMENT" as const } };
+    expect(computePay({ ...plain, bonus: 100_000, bonusYtdBefore: 360_000 }, each).paye).toBe(computePay({ ...plain, bonus: 100_000 }, rates).paye);
+  });
+  it("works out any named employer contributions on basic or gross pay", () => {
+    const rates = { ...RATES, extra: { employerContributions: [{ name: "Tier 3", pct: 5, base: "BASIC" as const }, { name: "Provident fund", pct: 2, base: "GROSS" as const }] } };
+    // basic 2,000, allowances 500, a 300 tax-free allowance: gross for the rule excludes the tax-free part
+    const r = employerContributions({ ...plain, nonTaxable: 30_000 }, rates);
+    expect(r.detail).toEqual([{ name: "Tier 3", amount: 10_000 }, { name: "Provident fund", amount: 5_000 }]);
+    expect(r.total).toBe(15_000);
+    expect(employerContributions(plain, RATES)).toEqual({ total: 0, detail: [] });
+    // it is an employer cost: the employee's pay does not change
+    expect(computePay(plain, rates)).toEqual(computePay(plain, RATES));
   });
 });

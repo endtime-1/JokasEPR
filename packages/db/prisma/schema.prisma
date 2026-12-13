@@ -9519,6 +9519,9 @@ model FinPayLine {
   gross         Decimal   @db.Decimal(15, 2)
   ssnitEmployee Decimal   @db.Decimal(15, 2)
   ssnitEmployer Decimal   @db.Decimal(15, 2)
+  // What the employer pays on top under the named contribution rules, in total and by name.
+  employerOther  Decimal  @default(0) @db.Decimal(15, 2)
+  employerDetail Json?
   paye          Decimal   @db.Decimal(15, 2)
   net           Decimal   @db.Decimal(15, 2)
   run           FinPayRun @relation(fields: [runId], references: [id], onDelete: Cascade)
