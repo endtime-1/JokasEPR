@@ -130,7 +130,7 @@ function HeldStock({ stock, loading }: { stock: MainStock | null; loading: boole
       </div>
       <div className="app-card max-h-[28rem] overflow-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="sticky top-0 border-b border-line bg-white text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Store</th><th className="px-4 py-3 text-right">In stock</th><th className="px-4 py-3 text-right">Cost each</th><th className="px-4 py-3 text-right">Value</th></tr></thead>
+          <thead className="sticky top-0 border-b border-line bg-surface text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Store</th><th className="px-4 py-3 text-right">In stock</th><th className="px-4 py-3 text-right">Cost each</th><th className="px-4 py-3 text-right">Value</th></tr></thead>
           <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={`${r.productId} ${r.store}`}>

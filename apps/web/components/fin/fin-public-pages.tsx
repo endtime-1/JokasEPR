@@ -47,7 +47,7 @@ const n = (v: string | number) => nf.format(Number(v));
 const STATUS_STYLE: Record<string, string> = {
   PAID: "bg-emerald-50 text-emerald-700 border-emerald-200",
   OVERDUE: "bg-red-50 text-red-700 border-red-200",
-  VOID: "bg-gray-100 text-gray-600 border-gray-200",
+  VOID: "bg-field text-muted border-line",
   PARTIALLY_PAID: "bg-amber-50 text-amber-700 border-amber-200",
   SENT: "bg-blue-50 text-blue-700 border-blue-200"
 };
@@ -293,7 +293,7 @@ export function PublicReceiptPage() {
           <div className="text-right">
             <p className="text-2xl font-extrabold tracking-tight">RECEIPT</p>
             <p className="font-mono text-sm font-semibold">{r.number}</p>
-            {voided && <span className="mt-1 inline-block rounded-full border border-gray-200 bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-600">Void</span>}
+            {voided && <span className="mt-1 inline-block rounded-full border border-line bg-field px-2.5 py-0.5 text-xs font-semibold text-gray-600">Void</span>}
           </div>
         </div>
         <div className="mt-6 grid gap-6 sm:grid-cols-2">

@@ -232,7 +232,7 @@ function Body() {
         {rates.length === 0 ? <p className="mt-2 text-sm text-ink/55">No rates saved yet.</p> : (
           <div className="mt-3 max-h-96 overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-white text-xs uppercase tracking-wide text-ink/50"><tr><th className="py-2">Date</th><th>Currency</th><th className="text-right">Rate</th><th>Source</th></tr></thead>
+              <thead className="sticky top-0 bg-surface text-xs uppercase tracking-wide text-ink/50"><tr><th className="py-2">Date</th><th>Currency</th><th className="text-right">Rate</th><th>Source</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {rates.map((r) => <tr key={r.id}><td className="py-1.5">{r.rateDate}</td><td>{r.currency}</td><td className="text-right tabular-nums">{Number(r.rate)}</td><td className="text-ink/55">{r.source}</td></tr>)}
               </tbody>
