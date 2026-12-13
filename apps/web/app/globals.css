@@ -212,6 +212,7 @@ textarea::placeholder {
   --c-muted: 102 112 133;
   --c-brand-dark: 191 82 9;
   --c-brand-tint: 253 240 230;
+  --c-sidebar: 255 255 255;
   --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow-soft: 0 6px 16px rgba(16, 24, 40, 0.08);
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 0 0 1px rgb(230 232 236);
@@ -227,6 +228,7 @@ textarea::placeholder {
   --c-muted: 152 162 179;
   --c-brand-dark: 255 158 94;
   --c-brand-tint: 58 36 18;
+  --c-sidebar: 17 20 27;
   --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-soft: 0 6px 16px rgba(0, 0, 0, 0.35);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgb(40 45 58);

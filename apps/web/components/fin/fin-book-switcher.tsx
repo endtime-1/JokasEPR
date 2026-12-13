@@ -7,7 +7,7 @@ import { finGet } from "./fin-api";
 export type FinBook = { id: string; name: string; isDefault: boolean; branchIds: string[]; userIds: string[] };
 
 /** The company whose books are open. Changing it reloads the finance portal so nothing from the other company stays on screen. */
-export function FinBookSwitcher() {
+export function FinBookSwitcher({ compact }: { compact?: boolean } = {}) {
   const [books, setBooks] = useState<FinBook[]>([]);
   const [current, setCurrent] = useState("");
 
@@ -29,12 +29,17 @@ export function FinBookSwitcher() {
   }, []);
 
   if (books.length === 0) return null;
-  if (books.length === 1) return <p className="mb-3 truncate px-1 text-xs font-semibold text-white/70">{books[0].name}</p>;
+  if (books.length === 1) {
+    return compact
+      ? <span className="flex h-10 max-w-[220px] items-center truncate rounded-[10px] border border-[rgb(var(--c-control-line))] bg-surface px-3 text-sm font-semibold text-ink">{books[0].name}</span>
+      : <p className="truncate px-1 text-xs font-semibold text-muted">{books[0].name}</p>;
+  }
   return (
-    <label className="mb-4 block px-1">
-      <span className="mb-1 block text-[10px] uppercase tracking-widest text-white/40">Company</span>
+    <label className={compact ? "block" : "block px-1"}>
+      {!compact && <span className="mb-1 block text-[10px] font-semibold uppercase tracking-widest text-muted">Company</span>}
       <select
-        className="w-full rounded-lg border border-white/15 bg-white/10 px-2 py-2 text-sm font-semibold text-white [&>option]:text-black"
+        aria-label="Company"
+        className={`rounded-[10px] border border-[rgb(var(--c-control-line))] bg-surface px-3 text-sm font-semibold text-ink ${compact ? "h-10 max-w-[220px]" : "h-10 w-full"}`}
         value={current}
         onChange={(e) => {
           const next = books.find((b) => b.id === e.target.value);

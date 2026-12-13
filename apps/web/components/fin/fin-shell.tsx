@@ -3,12 +3,11 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FinBookSwitcher } from "./fin-book-switcher";
-import { BackToTop, MobileBar, QuickJump, SectionTabs } from "./fin-nav";
+import { BackToTop, MobileBar, NewMenu, QuickJump, SectionTabs, activeChild, sectionOf } from "./fin-nav";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
-  BookUser,
   Boxes,
   Calculator,
   Inbox,
@@ -30,69 +29,78 @@ import { NotificationBell } from "../notification-bell";
 import { ThemeToggle } from "../theme-toggle";
 import { hasFinPermission } from "./fin-api";
 
+type Child = { href: string; label: string; permission?: string };
 type NavItem = {
   href: string;
   label: string;
   icon: React.ElementType;
   permission: string;
-  children?: { href: string; label: string }[];
+  /** Other paths that belong to this place, so its tabs show there. */
+  match?: string[];
+  /** Shown as tabs across the top of the page. */
+  children?: Child[];
+  /** Found with Go to page, but not shown as tabs. */
+  more?: Child[];
 };
 
-// The nine areas of the finance module. Each is hidden unless the user holds its view permission.
+// The places of the finance portal, named for the job being done. Each is hidden unless the person may use it; a page inside can
+// also have its own permission. Every page of the portal is in here once (as a tab or under "more").
 const NAV: NavItem[] = [
-  { href: "/fin", label: "Dashboard", icon: LayoutDashboard, permission: "fin.dashboard.view" },
+  { href: "/fin", label: "Home", icon: LayoutDashboard, permission: "fin.dashboard.view" },
+  { href: "/fin/inbox", label: "Approvals", icon: Inbox, permission: "fin.accounting.view" },
   {
     href: "/fin/sales",
-    label: "Sales",
+    label: "Sell",
     icon: Receipt,
     permission: "fin.sales.view",
+    match: ["/fin/contacts"],
     children: [
       { href: "/fin/sales/invoices", label: "Invoices" },
       { href: "/fin/sales/quotes", label: "Quotes" },
       { href: "/fin/sales/receipts", label: "Receipts" },
+      { href: "/fin/sales/credit-notes", label: "Credit notes" },
       { href: "/fin/sales/deposits", label: "Deposits" },
-      { href: "/fin/sales/credit-notes", label: "Credit Notes" },
-      { href: "/fin/sales/recurring", label: "Recurring" },
+      { href: "/fin/sales/recurring", label: "Recurring invoices" },
       { href: "/fin/sales/statements", label: "Statements" },
-      { href: "/fin/sales/incoming", label: "From other modules" }
+      { href: "/fin/sales/incoming", label: "Orders from other modules" },
+      { href: "/fin/contacts", label: "Customers & suppliers", permission: "fin.contacts.view" }
     ]
   },
   {
     href: "/fin/purchases",
-    label: "Purchases",
+    label: "Buy",
     icon: ShoppingCart,
     permission: "fin.purchases.view",
     children: [
       { href: "/fin/purchases", label: "Bills" },
       { href: "/fin/purchases/orders", label: "Purchase orders" },
       { href: "/fin/purchases/expenses", label: "Expenses" },
-      { href: "/fin/purchases/payment-run", label: "Pay Suppliers" },
-      { href: "/fin/purchases/claims", label: "Staff Claims" },
-      { href: "/fin/purchases/recurring", label: "Recurring Bills" },
-      { href: "/fin/purchases/payments", label: "Payments" },
+      { href: "/fin/purchases/claims", label: "Staff claims" },
+      { href: "/fin/purchases/recurring", label: "Recurring bills" },
+      { href: "/fin/purchases/payment-run", label: "Pay suppliers" },
+      { href: "/fin/purchases/payments", label: "Payments made" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
       { href: "/fin/purchases/payables", label: "Aged payables" }
     ]
   },
-  { href: "/fin/contacts", label: "Contacts", icon: BookUser, permission: "fin.contacts.view" },
   {
     href: "/fin/banking",
-    label: "Banking",
+    label: "Money",
     icon: Landmark,
     permission: "fin.banking.view",
     children: [
       { href: "/fin/banking", label: "Accounts" },
-      { href: "/fin/banking/petty-cash", label: "Petty Cash" },
-      { href: "/fin/banking/other-income", label: "Other Income" },
-      { href: "/fin/banking/payments", label: "Payments" },
+      { href: "/fin/banking/reconcile", label: "Reconcile" },
       { href: "/fin/banking/transfers", label: "Transfers" },
-      { href: "/fin/banking/online", label: "Online payments" },
-      { href: "/fin/banking/reconcile", label: "Reconcile" }
+      { href: "/fin/banking/petty-cash", label: "Petty cash" },
+      { href: "/fin/banking/other-income", label: "Other income" },
+      { href: "/fin/banking/payments", label: "Other payments" },
+      { href: "/fin/banking/online", label: "Online payments" }
     ]
   },
   {
     href: "/fin/items",
-    label: "Items & Stock",
+    label: "Stock",
     icon: Boxes,
     permission: "fin.items.view",
     children: [
@@ -100,26 +108,24 @@ const NAV: NavItem[] = [
       { href: "/fin/items/valuation", label: "Stock valuation" }
     ]
   },
-  { href: "/fin/payroll", label: "Payroll", icon: Users, permission: "fin.payroll.view" },
-  { href: "/fin/live", label: "Live: Debtors & Creditors", icon: Inbox, permission: "fin.reports.view" },
-  { href: "/fin/inbox", label: "Approval Inbox", icon: Inbox, permission: "fin.accounting.view" },
+  { href: "/fin/payroll", label: "People", icon: Users, permission: "fin.payroll.view" },
   {
     href: "/fin/accounting",
-    label: "Accounting",
+    label: "Books",
     icon: Calculator,
     permission: "fin.accounting.view",
     children: [
-      { href: "/fin/accounting/chart-of-accounts", label: "Chart of Accounts" },
+      { href: "/fin/accounting/chart-of-accounts", label: "Chart of accounts" },
       { href: "/fin/accounting/journals", label: "Journals" },
-      { href: "/fin/accounting/assets", label: "Fixed Assets" },
-      { href: "/fin/accounting/trial-balance", label: "Trial Balance" },
-      { href: "/fin/accounting/opening", label: "Opening Balances" },
-      { href: "/fin/accounting/import", label: "Import from file" },
-      { href: "/fin/accounting/periods", label: "Periods" },
-      { href: "/fin/accounting/deferrals", label: "Prepayments & Accruals" },
+      { href: "/fin/accounting/trial-balance", label: "Trial balance" },
+      { href: "/fin/accounting/assets", label: "Fixed assets" },
       { href: "/fin/accounting/loans", label: "Loans" },
-      { href: "/fin/accounting/revaluation", label: "Currency Revaluation" },
-      { href: "/fin/accounting/year-end", label: "Year-end Close" }
+      { href: "/fin/accounting/deferrals", label: "Prepayments & accruals" },
+      { href: "/fin/accounting/revaluation", label: "Currency revaluation" },
+      { href: "/fin/accounting/periods", label: "Periods" },
+      { href: "/fin/accounting/year-end", label: "Year-end close" },
+      { href: "/fin/accounting/opening", label: "Opening balances" },
+      { href: "/fin/accounting/import", label: "Import from file" }
     ]
   },
   {
@@ -127,20 +133,24 @@ const NAV: NavItem[] = [
     label: "Reports",
     icon: ChartBar,
     permission: "fin.reports.view",
+    match: ["/fin/live"],
     children: [
       { href: "/fin/reports", label: "All reports" },
-      { href: "/fin/reports/profit-loss", label: "Profit and Loss" },
-      { href: "/fin/reports/balance-sheet", label: "Balance Sheet" },
-      { href: "/fin/reports/cash-flow", label: "Cash Flow" },
-      { href: "/fin/reports/aged-receivables", label: "Aged Receivables" },
+      { href: "/fin/reports/profit-loss", label: "Profit and loss" },
+      { href: "/fin/reports/balance-sheet", label: "Balance sheet" },
+      { href: "/fin/reports/cash-flow", label: "Cash flow" },
+      { href: "/fin/reports/aged-receivables", label: "Aged receivables" },
+      { href: "/fin/reports/tax", label: "VAT and levies" },
+      { href: "/fin/reports/general-ledger", label: "General ledger" }
+    ],
+    more: [
       { href: "/fin/reports/budgets", label: "Budgets" },
-      { href: "/fin/reports/combined", label: "Combined (Group)" },
-      { href: "/fin/reports/product-profit", label: "Product Profit" },
-      { href: "/fin/reports/flock-costs", label: "Flock Costs" },
-      { href: "/fin/reports/tax", label: "VAT and Levies" },
-      { href: "/fin/reports/withholding", label: "Withholding Tax" },
-      { href: "/fin/reports/cost-centres", label: "Profit by Cost Centre" },
-      { href: "/fin/reports/general-ledger", label: "General Ledger" }
+      { href: "/fin/reports/combined", label: "Combined (group)" },
+      { href: "/fin/reports/product-profit", label: "Product profit" },
+      { href: "/fin/reports/flock-costs", label: "Flock costs" },
+      { href: "/fin/reports/withholding", label: "Withholding tax" },
+      { href: "/fin/reports/cost-centres", label: "Profit by cost centre" },
+      { href: "/fin/live", label: "Debtors & creditors (live)" }
     ]
   },
   {
@@ -149,18 +159,44 @@ const NAV: NavItem[] = [
     icon: Settings,
     permission: "fin.settings.view",
     children: [
-      { href: "/fin/settings", label: "Business & Numbering" },
+      { href: "/fin/settings", label: "Business & numbering" },
       { href: "/fin/settings/companies", label: "Companies" },
       { href: "/fin/settings/tax", label: "Tax" },
-      { href: "/fin/settings/currencies", label: "Currencies & Rates" },
-      { href: "/fin/settings/cost-centres", label: "Cost Centres" },
+      { href: "/fin/settings/currencies", label: "Currencies & rates" },
+      { href: "/fin/settings/cost-centres", label: "Cost centres" },
       { href: "/fin/settings/integrations", label: "Integrations" },
-      { href: "/fin/settings/audit-log", label: "Audit Log" }
+      { href: "/fin/settings/audit-log", label: "Audit log" }
     ]
   }
 ];
 
-// ─── page header context ─────────────────────────────────────────────────────
+/** What the "New" button offers, each shown only to people allowed to do it. */
+const NEW_ITEMS = [
+  { href: "/fin/sales/invoices/new", label: "Invoice", permission: "fin.sales.create" },
+  { href: "/fin/sales/quotes/new", label: "Quote", permission: "fin.sales.create" },
+  { href: "/fin/purchases/bills/new", label: "Bill from a supplier", permission: "fin.purchases.create" },
+  { href: "/fin/purchases/expenses", label: "Expense", permission: "fin.purchases.create" },
+  { href: "/fin/purchases/claims", label: "Staff claim", permission: "fin.purchases.create" },
+  { href: "/fin/purchases/payment-run", label: "Pay suppliers", permission: "fin.purchases.post" },
+  { href: "/fin/accounting/journals/new", label: "Journal entry", permission: "fin.accounting.post" }
+];
+
+type Who = Parameters<typeof hasFinPermission>[0];
+
+/** The places this person may open, with only the pages they may open inside. A place they cannot open as a whole still shows if a page inside is theirs. */
+function visibleNav(profile: Who): NavItem[] {
+  const out: NavItem[] = [];
+  for (const g of NAV) {
+    const can = (c: Child) => hasFinPermission(profile, c.permission ?? g.permission);
+    const children = g.children?.filter(can);
+    const more = g.more?.filter(can);
+    if (hasFinPermission(profile, g.permission)) out.push({ ...g, children, more });
+    else if (children?.length) out.push({ ...g, href: children[0].href, children, more });
+  }
+  return out;
+}
+
+// ─── page header context ─────────────────────────────────────────────
 
 type Header = { title?: string; subtitle?: string };
 const HeaderContext = createContext<(h: Header) => void>(() => {});
@@ -174,13 +210,12 @@ export function useFinHeader(title?: string, subtitle?: string) {
   }, [setHeader, title, subtitle]);
 }
 
-// ─── sidebar ─────────────────────────────────────────────────────────────────
+// ─── sidebar ───────────────────────────────────────────────────────────────
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
-  const items = NAV.filter((n) => hasFinPermission(profile, n.permission));
-  // One section open at a time keeps the menu short; null means "follow the page I am on".
+  // null means "follow the page I am on"; a place can also be opened or closed by hand.
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const activeLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
@@ -193,62 +228,66 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     }
   }, [pathname]);
 
-  const isActive = (item: NavItem) => (item.href === "/fin" ? pathname === "/fin" : pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const section = sectionOf(items, pathname);
+  const here = activeChild(section, pathname);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center gap-3 px-1">
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand shadow-lg">
-          <BookOpen className="h-5 w-5 text-white" aria-hidden />
+      <div className="mb-5 flex items-center gap-3 px-2">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-brand">
+          <BookOpen className="h-[18px] w-[18px] text-white" aria-hidden />
         </div>
         <div>
-          <p className="text-sm font-bold text-white">Finance</p>
-          <p className="text-[10px] uppercase tracking-widest text-white/35">Books &amp; accounts</p>
+          <p className="text-[15px] font-bold leading-tight tracking-tight text-ink">Finance</p>
+          <p className="text-[11px] text-muted">Books &amp; accounts</p>
         </div>
       </div>
 
-      <FinBookSwitcher />
-
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-color:rgba(255,255,255,0.25)_transparent] [scrollbar-width:thin]" aria-label="Finance">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]" aria-label="Finance">
         {items.map((item) => {
-          const active = isActive(item);
+          const active = section?.href === item.href;
           const Icon = item.icon;
-          const expanded = !!item.children && openGroup === item.href;
+          const hasPages = !!item.children?.length;
+          const expanded = hasPages && (openGroup === null ? active : openGroup === item.href);
           return (
             <div key={item.href}>
               <div className="flex items-center">
                 <Link
-                  ref={active ? activeLink : undefined}
+                  ref={active && !hasPages ? activeLink : undefined}
                   href={item.href}
                   onClick={onNavigate}
-                  className={`flex flex-1 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
-                    active ? "border-l-[3px] border-brand bg-white/10 pl-[9px] text-white" : "text-white/60 hover:bg-white/[0.06] hover:text-white"
+                  aria-current={active && !hasPages ? "page" : undefined}
+                  className={`flex flex-1 items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm transition ${
+                    active ? "bg-brandTint font-semibold text-ink" : "font-medium text-ink/75 hover:bg-field hover:text-ink"
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-brand" : "text-white/45"}`} aria-hidden />
+                  <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-brandDark" : "text-muted"}`} aria-hidden />
                   {item.label}
                 </Link>
-                {item.children && (
+                {hasPages && (
                   <button
                     type="button"
                     aria-label={`${expanded ? "Collapse" : "Expand"} ${item.label}`}
+                    aria-expanded={expanded}
                     onClick={() => setOpenGroup(expanded ? "" : item.href)}
-                    className="ml-1 rounded-md p-1.5 text-white/35 hover:bg-white/10 hover:text-white"
+                    className="ml-1 rounded-md p-1.5 text-muted hover:bg-field hover:text-ink"
                   >
                     {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                   </button>
                 )}
               </div>
-              {item.children && expanded && (
-                <div className="mb-1 ml-5 space-y-0.5 border-l border-white/10 pl-2">
-                  {item.children.map((c) => {
-                    const childActive = pathname === c.href || (c.href !== item.href && pathname.startsWith(`${c.href}/`));
+              {hasPages && expanded && (
+                <div className="mb-1 ml-[21px] space-y-0.5 border-l border-line pl-2">
+                  {item.children!.map((c) => {
+                    const on = active && here?.href === c.href;
                     return (
                       <Link
                         key={c.href}
+                        ref={on ? activeLink : undefined}
                         href={c.href}
                         onClick={onNavigate}
-                        className={`block rounded-md px-3 py-2 text-[13px] transition ${childActive ? "bg-white/10 font-semibold text-white" : "text-white/55 hover:bg-white/[0.06] hover:text-white"}`}
+                        aria-current={on ? "page" : undefined}
+                        className={`block rounded-lg px-3 py-1.5 text-[13px] transition ${on ? "bg-field font-semibold text-brandDark" : "font-medium text-muted hover:bg-field hover:text-ink"}`}
                       >
                         {c.label}
                       </Link>
@@ -259,25 +298,25 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </div>
           );
         })}
-        {items.length === 0 && <p className="px-3 py-2 text-xs text-white/45">You do not have access to any finance area yet.</p>}
+        {items.length === 0 && <p className="px-3 py-2 text-xs text-muted">You do not have access to any finance area yet.</p>}
       </nav>
 
-      <div className="mt-3 h-px bg-white/[0.08]" />
+      <div className="mt-3 h-px bg-line" />
       <div className="mt-3 space-y-0.5">
-        <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/45 transition hover:bg-white/[0.06] hover:text-white">
+        <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:bg-field hover:text-ink">
           <ArrowLeft className="h-4 w-4 shrink-0" />
           Back to Main App
         </Link>
         {profile && (
           <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
-            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-brandDark text-[11px] font-bold text-white shadow-md">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-surface">
               {profile.fullName.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-white/75">{profile.fullName}</p>
-              <p className="truncate text-[10px] text-white/35">{profile.email}</p>
+              <p className="truncate text-xs font-semibold text-ink">{profile.fullName}</p>
+              <p className="truncate text-[11px] text-muted">{profile.email}</p>
             </div>
-            <button onClick={signOut} title="Sign out" className="shrink-0 rounded-md p-1 text-white/35 transition hover:bg-red-500/20 hover:text-red-400">
+            <button onClick={signOut} title="Sign out" aria-label="Sign out" className="shrink-0 rounded-md p-1.5 text-muted transition hover:bg-red-50 hover:text-red-600">
               <LogOut className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -287,7 +326,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-// ─── shell ───────────────────────────────────────────────────────────────────
+// ─── shell ───────────────────────────────────────────────────────────────
 
 export function FinShell({ children }: { children: React.ReactNode }) {
   const { ready, profile } = useAuth();
@@ -312,7 +351,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
   if (!ready || !profile) {
     return (
       <div data-surface="fin" className="flex h-screen overflow-hidden bg-canvas text-ink">
-        <aside className="hidden h-full w-60 shrink-0 bg-sidebar lg:block xl:w-64" />
+        <aside className="hidden h-full w-60 shrink-0 border-r border-line bg-sidebar lg:block xl:w-64" />
         <main className="flex-1 px-5 py-6 lg:px-8">
           <div className="h-6 w-48 animate-pulse rounded-md bg-ink/10" />
         </main>
@@ -320,28 +359,30 @@ export function FinShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const items = NAV.filter((n) => hasFinPermission(profile, n.permission));
+  const items = visibleNav(profile);
+  const newItems = NEW_ITEMS.filter((n) => hasFinPermission(profile, n.permission));
 
   return (
     <div data-surface="fin" className="flex h-screen h-[100dvh] overflow-hidden bg-canvas text-ink">
-      <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden bg-sidebar lg:flex xl:w-64 print:hidden">
+      <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar lg:flex xl:w-64 print:hidden">
         <div className="flex h-full min-h-0 flex-col px-3 py-5">
-          <Sidebar />
+          <Sidebar items={items} />
         </div>
       </aside>
 
       {mobileOpen && (
         <>
           <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} aria-hidden />
-          <aside className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-sidebar shadow-2xl lg:hidden">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-              <span className="text-sm font-bold text-white">Finance</span>
-              <button onClick={() => setMobileOpen(false)} className="rounded-md p-1 text-white/40 hover:bg-white/10 hover:text-white" aria-label="Close menu">
+          <aside className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-line bg-sidebar shadow-2xl lg:hidden">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+              <span className="text-sm font-bold text-ink">Finance</span>
+              <button onClick={() => setMobileOpen(false)} className="rounded-md p-2 text-muted hover:bg-field hover:text-ink" aria-label="Close menu">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="min-h-0 flex-1 px-3 py-4">
-              <Sidebar onNavigate={() => setMobileOpen(false)} />
+              <div className="mb-3"><FinBookSwitcher /></div>
+              <Sidebar items={items} onNavigate={() => setMobileOpen(false)} />
             </div>
           </aside>
         </>
@@ -351,7 +392,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
         <div ref={scroller} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 400)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain print:overflow-visible">
         <div className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md print:hidden">
         <header className="flex items-center gap-3 px-4 py-3 lg:px-8">
-          <button className="flex items-center justify-center rounded-lg border border-line p-2 text-muted hover:bg-field lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open finance menu">
+          <button className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line text-muted hover:bg-field lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open finance menu">
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
             </svg>
@@ -361,12 +402,14 @@ export function FinShell({ children }: { children: React.ReactNode }) {
           </Link>
           {header.title && (
             <div className="min-w-0">
-              <h1 className="truncate text-base font-bold text-ink lg:text-lg">{header.title}</h1>
+              <h1 className="truncate text-base font-bold tracking-tight text-ink lg:text-lg">{header.title}</h1>
               {header.subtitle && <p className="hidden truncate text-xs text-muted lg:block">{header.subtitle}</p>}
             </div>
           )}
           <div className="flex-1" />
+          <div className="hidden lg:block"><FinBookSwitcher compact /></div>
           <QuickJump items={items} />
+          <NewMenu items={newItems} />
           <ThemeToggle />
           <NotificationBell />
         </header>
@@ -377,7 +420,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
         </main>
         </div>
         <BackToTop show={scrolled} onClick={() => scroller.current?.scrollTo({ top: 0, behavior: "smooth" })} />
-        <MobileBar onMenu={() => setMobileOpen(true)} />
+        <MobileBar onMenu={() => setMobileOpen(true)} newItems={newItems} />
       </div>
     </div>
   );
