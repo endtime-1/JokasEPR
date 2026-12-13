@@ -26,6 +26,8 @@ import { FinRevaluationService } from "./fin-revaluation.service";
 import { FinCostCentresController } from "./fin-cost-centres.controller";
 import { FinCostCentresService } from "./fin-cost-centres.service";
 import { FinDeferralsController } from "./fin-deferrals.controller";
+import { FinLoansController } from "./fin-loans.controller";
+import { FinLoansService } from "./fin-loans.service";
 import { FinDeferralsService } from "./fin-deferrals.service";
 import { FinImportController } from "./fin-import.controller";
 import { FinImportService } from "./fin-import.service";
@@ -92,14 +94,14 @@ import { FinTaxService } from "./fin-tax.service";
  */
 @Module({
   imports: [NotificationsModule],
-  controllers: [FinPlanningController, FinAssetsController, FinLiveController, FinOtherIncomeController, FinInboxController, FinPayrollController, FinBooksController, FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinImportController, FinCurrencyController, FinRevaluationController, FinDeferralsController, FinCostCentresController, FinPurchasesController],
+  controllers: [FinPlanningController, FinAssetsController, FinLiveController, FinOtherIncomeController, FinInboxController, FinPayrollController, FinBooksController, FinSettingsController, FinYearEndController, FinFinancialReportsController, FinAccountingController, FinContactsController, FinTaxController, FinSalesController, FinPublicController, FinBankingController, FinWebhooksController, FinIntegrationsController, FinItemsController, FinPosController, FinOpeningController, FinImportController, FinCurrencyController, FinRevaluationController, FinDeferralsController, FinLoansController, FinCostCentresController, FinPurchasesController],
   providers: [
     FinAuditService, FinNumberingService, FinSettingsService, FinSetupService, FinPlanningService, FinGroupService, FinAssetsService, FinInboxScheduler, FinLiveService, FinProfitabilityService, FinOtherIncomeService, FinInboxService, FinPayrollService, FinBooksService, { provide: APP_INTERCEPTOR, useClass: FinBookInterceptor }, FinYearEndService, FinFinancialReportsService, FinProviderSettingsService, FinAccountsService, FinLedgerService, FinReportsService, FinContactsService, FinTaxService,
     FinInvoicesService, FinQuotesService, FinCustomerPaymentsService, FinCreditNotesService, FinRecurringService, FinStatementService,
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService, FinBankRulesService,
     FinIntegrationsService, FinIntegrationsScheduler, { provide: SALES_ORDER_SOURCE, useClass: PrismaSalesOrderSource },
-    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinImportService, FinCurrencyService, FinRevaluationService, FinDeferralsService, FinCostCentresService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
+    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinImportService, FinCurrencyService, FinRevaluationService, FinDeferralsService, FinLoansService, FinCostCentresService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
   ],
   exports: [FinStockService, FinItemsService, FinLedgerService, FinNumberingService, FinAuditService, FinContactsService, FinTaxService, FinInvoicesService]
 })

@@ -9761,3 +9761,47 @@ model FinCostCentre {
   @@unique([companyId, code])
   @@map("fin_cost_centres")
 }
+
+// Money the business has borrowed. Drawdown is booked when the loan is entered; each repayment is split into principal and interest.
+model FinLoan {
+  id                 String   @id @default(uuid())
+  companyId          String
+  lender             String   @db.VarChar(160)
+  description        String   @db.VarChar(200)
+  principal          Decimal  @db.Decimal(15, 2)
+  annualRatePercent  Decimal  @db.Decimal(7, 4)
+  startDate          DateTime @db.Date
+  termMonths         Int
+  liabilityAccountId String
+  interestAccountId  String
+  status             String   @default("ACTIVE") @db.VarChar(12)
+  drawdownEntryId    String?
+  createdById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  payments FinLoanPayment[]
+
+  @@index([companyId, status])
+  @@map("fin_loans")
+}
+
+model FinLoanPayment {
+  id              String   @id @default(uuid())
+  loanId          String
+  paymentDate     DateTime @db.Date
+  amount          Decimal  @db.Decimal(15, 2)
+  interest        Decimal  @db.Decimal(15, 2)
+  principal       Decimal  @db.Decimal(15, 2)
+  interestCarried Decimal  @default(0) @db.Decimal(15, 2)
+  paidFromAccountId String
+  status          String   @default("POSTED") @db.VarChar(10)
+  journalEntryId  String?
+  reference       String?  @db.VarChar(100)
+  createdAt       DateTime @default(now())
+
+  loan FinLoan @relation(fields: [loanId], references: [id], onDelete: Restrict)
+
+  @@index([loanId, paymentDate])
+  @@map("fin_loan_payments")
+}
