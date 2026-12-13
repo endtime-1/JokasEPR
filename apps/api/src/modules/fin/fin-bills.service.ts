@@ -157,7 +157,8 @@ export class FinBillsService {
     const contact = await this.requireSupplier(db, companyId, dto.contactId);
     const billDate = parseDay(dto.billDate);
     const dueDate = dto.dueDate ? parseDay(dto.dueDate) : addDays(billDate, contact.paymentTermsDays);
-    if (dueDate.getTime() < billDate.getTime()) throw new BadRequestException("The due date cannot be before the bill date.");
+    // An opening balance is dated on the balance date, but what it carries can already be overdue: its due date may be earlier.
+    if (dueDate.getTime() < billDate.getTime() && !isOpeningBillRef(extra.externalRef)) throw new BadRequestException("The due date cannot be before the bill date.");
     const { lines, totals } = await this.prepareLines(db, companyId, dto.lines, billDate);
     const fx = await resolveRate(db, companyId, dto.currency, billDate, dto.exchangeRate);
     const created = await db.finBill.create({

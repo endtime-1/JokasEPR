@@ -109,7 +109,8 @@ export class FinInvoicesService {
     const contact = await this.requireCustomer(db, companyId, dto.contactId);
     const issueDate = parseDay(dto.issueDate);
     const dueDate = dto.dueDate ? parseDay(dto.dueDate) : addDays(issueDate, contact.paymentTermsDays);
-    if (dueDate.getTime() < issueDate.getTime()) throw new BadRequestException("The due date cannot be before the invoice date.");
+    // An opening balance is dated on the balance date, but what it carries can already be overdue: its due date may be earlier.
+    if (dueDate.getTime() < issueDate.getTime() && !isOpeningInvoiceRef(extra.externalRef)) throw new BadRequestException("The due date cannot be before the invoice date.");
     const { lines, totals } = await prepareLines(db, this.tax, companyId, dto.lines, issueDate);
     const fx = await resolveRate(db, companyId, dto.currency, issueDate, dto.exchangeRate);
     const created = await db.finInvoice.create({

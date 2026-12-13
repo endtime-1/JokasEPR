@@ -74,6 +74,39 @@ maybe("opening balances from a file (real database)", () => {
     expect(await prisma.finInvoice.count({ where: { companyId } })).toBe(2);
   });
 
+  it("keeps each invoice separate with its own due date, so the ageing stays true, and books nothing twice", async () => {
+    const companyId = await company();
+    const file = csv([["Customer", "Invoice", "Open balance", "Due date"], ["Ada Farms", "INV-101", "100.00", "2026-10-01"], ["Ada Farms", "INV-102", "50.00", "2026-12-20"], ["Ada Farms", "INV-103", "25.50", "2027-02-01"], ["Kofi Feeds", "A-9", "10", "2026-12-31"]]);
+    const preview = await imports.preview(companyId, { kind: "customers", asAt: AS_AT, csv: file, createMissing: true, separateInvoices: true });
+    expect(preview.counts).toMatchObject({ create: 2, error: 0 });
+    expect(preview.total).toEqual({ amount: "185.50" });
+    const r = await imports.commit(companyId, user, { kind: "customers", asAt: AS_AT, csv: file, createMissing: true, separateInvoices: true }, meta);
+    expect(r).toMatchObject({ createdContacts: 2, posted: 4, failed: [] });
+    const inv = await prisma.finInvoice.findMany({ where: { companyId }, orderBy: { dueDate: "asc" }, select: { total: true, dueDate: true, externalRef: true, notes: true } });
+    expect(inv.map((i) => [i.total.toString(), i.dueDate.toISOString().slice(0, 10)])).toEqual([["100", "2026-10-01"], ["50", "2026-12-20"], ["10", "2026-12-31"], ["25.5", "2027-02-01"]]);
+    expect(inv.some((i) => (i.notes ?? "").includes("INV-101"))).toBe(true);
+    // the same file again books nothing twice
+    const again = await imports.commit(companyId, user, { kind: "customers", asAt: AS_AT, csv: file, createMissing: true, separateInvoices: true }, meta);
+    expect(again.posted).toBe(0);
+    expect(await prisma.finInvoice.count({ where: { companyId } })).toBe(4);
+    // a credit line cannot be kept separate, and the lump option still adds a person's lines together
+    const withCredit = csv([["Customer", "Invoice", "Open balance"], ["Ada Farms", "INV-1", "100"], ["Ada Farms", "CR-1", "-20"]]);
+    const bad = await imports.preview(companyId, { kind: "customers", asAt: AS_AT, csv: withCredit, separateInvoices: true });
+    expect(bad.counts.error).toBe(1);
+    const lump = await imports.preview(companyId, { kind: "customers", asAt: AS_AT, csv: withCredit, separateInvoices: false });
+    expect(lump.counts.error).toBe(0);
+    expect(lump.total).toEqual({ amount: "80.00" });
+  });
+
+  it("books supplier invoices separately too, each named by the supplier's invoice number", async () => {
+    const companyId = await company();
+    const file = csv([["Supplier", "Invoice", "Balance", "Due date"], ["Maize Co", "M-1", "300", "2026-11-15"], ["Maize Co", "M-2", "200", "2027-01-15"]]);
+    const r = await imports.commit(companyId, user, { kind: "suppliers", asAt: AS_AT, csv: file, createMissing: true, separateInvoices: true }, meta);
+    expect(r).toMatchObject({ posted: 2, failed: [] });
+    const bills = await prisma.finBill.findMany({ where: { companyId }, orderBy: { dueDate: "asc" }, select: { total: true, supplierRef: true, dueDate: true } });
+    expect(bills.map((b) => [b.supplierRef, b.total.toString()])).toEqual([["M-1", "300"], ["M-2", "200"]]);
+  });
+
   it("does not create people unless asked, and refuses a name that is a supplier only", async () => {
     const companyId = await company();
     await contacts.create(companyId, user, { name: "Only Supplier", isCustomer: false, isSupplier: true }, meta);

@@ -12,6 +12,8 @@ export class OpeningImportDto extends ImportFileDto {
   @IsIn(["customers", "suppliers", "accounts"]) kind!: "customers" | "suppliers" | "accounts";
   /** The balance date: the last day BEFORE the new books start. */
   @IsDateString() asAt!: string;
+  /** Customers and suppliers only: book each row as its own invoice (or bill) with its own due date, so ageing stays true. Off = one balance per person. */
+  @IsOptional() @IsBoolean() separateInvoices?: boolean;
   /** Create customers or suppliers that are not in the books yet. */
   @IsOptional() @IsBoolean() createMissing?: boolean;
   /** Made once by the screen so a double click cannot book the trial balance twice. */

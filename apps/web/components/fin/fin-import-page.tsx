@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useMemo, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, FileUp } from "lucide-react";
 import { Spinner } from "../ui";
@@ -38,6 +38,7 @@ export function FinImportPage() {
   const [asAt, setAsAt] = useState("2026-12-31");
   const [file, setFile] = useState<PickedFile | null>(null);
   const [createMissing, setCreateMissing] = useState(true);
+  const [separate, setSeparate] = useState(true);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState("");
@@ -46,7 +47,7 @@ export function FinImportPage() {
   const input = useRef<HTMLInputElement>(null);
   const tab = TABS.find((t) => t.kind === kind)!;
 
-  const body = (f: PickedFile | null = file) => ({ kind, asAt, csv: f?.csv, fileBase64: f?.fileBase64, fileName: f?.name, createMissing: kind !== "accounts" ? createMissing : undefined, key });
+  const body = (f: PickedFile | null = file) => ({ kind, asAt, csv: f?.csv, fileBase64: f?.fileBase64, fileName: f?.name, createMissing: kind !== "accounts" ? createMissing : undefined, separateInvoices: kind !== "accounts" ? separate : undefined, key });
 
   function switchTab(k: Kind) {
     setKind(k); setFile(null); setPreview(null); setDone(null); setError("");
@@ -63,6 +64,11 @@ export function FinImportPage() {
       setError(errMsg(e, "Could not read that file."));
     } finally { setBusy(false); }
   }
+
+  // A changed choice changes what would be booked, so the preview is worked out again.
+  useEffect(() => {
+    if (file && preview && kind !== "accounts") void runPreview();
+  }, [separate]);
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -121,6 +127,12 @@ export function FinImportPage() {
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={createMissing} onChange={(e) => { setCreateMissing(e.target.checked); }} />
               Create the {kind === "customers" ? "customers" : "suppliers"} that are not in the books yet
+            </label>
+          )}
+          {kind !== "accounts" && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={separate} onChange={(e) => setSeparate(e.target.checked)} />
+              <span>Keep each invoice separate, with its own due date<span className="block text-xs text-ink/55">Recommended. A file with several rows for one {kind === "customers" ? "customer" : "supplier"} is booked as several invoices, so the ageing report stays true. Turn it off to book one lump balance per person.</span></span>
             </label>
           )}
           <ErrorNote message={error} />

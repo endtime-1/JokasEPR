@@ -22,6 +22,11 @@ export { isControlRole };
  * Nothing here keeps state of its own: the posted entries and the opening invoices ARE the state, so a
  * double click or a retry can never book anything twice.
  */
+/** The part of an old invoice number that goes into a document's source reference: short, with no odd characters. */
+export function refPiece(ref: string | undefined | null): string {
+  return (ref ?? "").trim().slice(0, 40).replace(/[^A-Za-z0-9 _.-]+/g, "_");
+}
+
 @Injectable()
 export class FinOpeningService {
   constructor(
@@ -106,8 +111,9 @@ export class FinOpeningService {
     await this.assertSameDate(companyId, asAt);
     const seen = new Set<string>();
     for (const row of dto.rows) {
-      if (seen.has(row.contactId)) throw new BadRequestException("A supplier is listed twice. Add their amounts together.");
-      seen.add(row.contactId);
+      const key = `${row.contactId}|${refPiece(row.invoiceRef)}`;
+      if (seen.has(key)) throw new BadRequestException(row.invoiceRef ? `Invoice ${row.invoiceRef} is listed twice for the same supplier.` : "A supplier is listed twice. Add their amounts together, or give each invoice its own number.");
+      seen.add(key);
     }
     const posted: { supplier: string; number: string; amount: string }[] = [];
     const skipped: { supplier: string; reason: string }[] = [];
@@ -122,7 +128,7 @@ export class FinOpeningService {
       }
       if (amount < 0) throw new BadRequestException(`${contact.name}: money a supplier owes you (a prepayment or credit) is not an opening bill. Enter it in the "Everything else" step against Supplier Advances.`);
       if (!contact.isSupplier) throw new BadRequestException(`${contact.name} is not marked as a supplier.`);
-      const base = `${OPENING_BILL_PREFIX}${contact.id}`;
+      const base = `${OPENING_BILL_PREFIX}${contact.id}${row.invoiceRef ? `:${refPiece(row.invoiceRef)}` : ""}`;
       try {
         await this.prisma.$transaction(async (tx) => {
           const found = await tx.finBill.findMany({ where: { companyId, OR: [{ externalRef: base }, { externalRef: { startsWith: `${base}#` } }] }, select: { id: true, status: true, externalRef: true } });
@@ -141,9 +147,9 @@ export class FinOpeningService {
                 contactId: contact.id,
                 billDate: dayString(asAt),
                 dueDate: row.dueDate ? dayString(parseDay(row.dueDate)) : dayString(asAt),
-                supplierRef: "Opening balance",
-                notes: row.reference?.trim() || `Balance brought forward as at ${dayString(asAt)}`,
-                lines: [{ description: `Balance brought forward as at ${dayString(asAt)}`, quantity: 1, unitCost: pesewasToDecimal(amount) }]
+                supplierRef: row.invoiceRef?.trim() || "Opening balance",
+                notes: row.reference?.trim() || (row.invoiceRef ? `Opening balance: supplier invoice ${row.invoiceRef.trim()}` : `Balance brought forward as at ${dayString(asAt)}`),
+                lines: [{ description: row.invoiceRef ? `Opening balance: supplier invoice ${row.invoiceRef.trim()}` : `Balance brought forward as at ${dayString(asAt)}`, quantity: 1, unitCost: pesewasToDecimal(amount) }]
               } as never,
               meta, { externalRef: ref }, tx
             );
@@ -207,8 +213,9 @@ export class FinOpeningService {
     await this.assertSameDate(companyId, asAt);
     const seen = new Set<string>();
     for (const row of dto.rows) {
-      if (seen.has(row.contactId)) throw new BadRequestException("A customer is listed twice. Add their amounts together.");
-      seen.add(row.contactId);
+      const key = `${row.contactId}|${refPiece(row.invoiceRef)}`;
+      if (seen.has(key)) throw new BadRequestException(row.invoiceRef ? `Invoice ${row.invoiceRef} is listed twice for the same customer.` : "A customer is listed twice. Add their amounts together, or give each invoice its own number.");
+      seen.add(key);
     }
     const posted: { customer: string; number: string; amount: string }[] = [];
     const skipped: { customer: string; reason: string }[] = [];
@@ -223,7 +230,7 @@ export class FinOpeningService {
       }
       if (amount < 0) throw new BadRequestException(`${contact.name}: a customer who has paid in advance is a customer deposit (Sales, Deposits), not an opening balance.`);
       if (!contact.isCustomer) throw new BadRequestException(`${contact.name} is not marked as a customer.`);
-      const base = `${OPENING_INVOICE_PREFIX}${contact.id}`;
+      const base = `${OPENING_INVOICE_PREFIX}${contact.id}${row.invoiceRef ? `:${refPiece(row.invoiceRef)}` : ""}`;
       try {
         await this.prisma.$transaction(async (tx) => {
           const found = await tx.finInvoice.findMany({ where: { companyId, OR: [{ externalRef: base }, { externalRef: { startsWith: `${base}#` } }] }, select: { id: true, status: true, externalRef: true } });
@@ -243,8 +250,8 @@ export class FinOpeningService {
                 contactId: contact.id,
                 issueDate: dayString(asAt),
                 dueDate: row.dueDate ? dayString(parseDay(row.dueDate)) : dayString(asAt),
-                notes: row.reference?.trim() || `Balance brought forward as at ${dayString(asAt)}`,
-                lines: [{ description: `Balance brought forward as at ${dayString(asAt)}`, quantity: 1, unitPrice: pesewasToDecimal(amount) }]
+                notes: row.reference?.trim() || (row.invoiceRef ? `Opening balance: old invoice ${row.invoiceRef.trim()}` : `Balance brought forward as at ${dayString(asAt)}`),
+                lines: [{ description: row.invoiceRef ? `Opening balance: old invoice ${row.invoiceRef.trim()}` : `Balance brought forward as at ${dayString(asAt)}`, quantity: 1, unitPrice: pesewasToDecimal(amount) }]
               } as never,
               meta, { externalRef: ref, sourceLabel: "Opening balance" }, tx
             );

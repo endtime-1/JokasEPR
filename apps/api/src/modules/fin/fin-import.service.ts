@@ -22,7 +22,8 @@ export type PreviewRow = {
   message?: string;
 };
 
-type Party = { name: string; amount: number; dueDate: string | null; reference: string | null; lines: number[] };
+type PartyInvoice = { amount: number; dueDate: string | null; reference: string | null; line: number };
+type Party = { name: string; amount: number; dueDate: string | null; reference: string | null; lines: number[]; invoices: PartyInvoice[] };
 
 /** Drops title rows above the real header (QuickBooks reports start with the company name and report title). */
 export function trimToHeader(grid: string[][]): string[][] {
@@ -72,7 +73,7 @@ export class FinImportService {
     if (plan.rows.some((r) => r.status === "error")) throw new BadRequestException("Fix the rows marked as errors first (see the preview), then import again.");
     const isCustomer = dto.kind === "customers";
     let created = 0;
-    const rows: { contactId: string; amount: string; dueDate?: string; reference?: string }[] = [];
+    const rows: { contactId: string; amount: string; dueDate?: string; reference?: string; invoiceRef?: string }[] = [];
     for (const p of plan.parties) {
       let contactId = p.contactId;
       if (!contactId) {
@@ -81,7 +82,16 @@ export class FinImportService {
         contactId = c.id;
         created++;
       }
-      rows.push({ contactId, amount: pesewasToDecimal(p.amount), ...(p.dueDate ? { dueDate: p.dueDate } : {}), ...(p.reference ? { reference: p.reference } : {}) });
+      if (dto.separateInvoices) {
+        // One invoice (or bill) per row of the file, each with its own due date, named by the old invoice number.
+        const used = new Set<string>();
+        for (const inv of p.invoices.filter((x) => x.amount !== 0)) {
+          let ref = (inv.reference ?? `row ${inv.line}`).trim().slice(0, 40) || `row ${inv.line}`;
+          if (used.has(ref.toLowerCase())) ref = `${ref.slice(0, 34)} r${inv.line}`;
+          used.add(ref.toLowerCase());
+          rows.push({ contactId, amount: pesewasToDecimal(inv.amount), invoiceRef: ref, ...(inv.dueDate ? { dueDate: inv.dueDate } : {}) });
+        }
+      } else rows.push({ contactId, amount: pesewasToDecimal(p.amount), ...(p.dueDate ? { dueDate: p.dueDate } : {}), ...(p.reference ? { reference: p.reference } : {}) });
     }
     if (rows.length === 0) throw new BadRequestException(dto.createMissing ? "Nothing to book: every balance is zero or was skipped." : "No row matches a person already in your books. Tick “create the ones that are missing” or import the contacts first.");
     const result = isCustomer
@@ -94,10 +104,10 @@ export class FinImportService {
 
   private async plan(companyId: string, dto: OpeningImportDto) {
     const grid = await readGrid({ csv: dto.csv, fileBase64: dto.fileBase64 });
-    return dto.kind === "accounts" ? this.planAccounts(companyId, grid) : this.planParties(companyId, dto.kind, grid);
+    return dto.kind === "accounts" ? this.planAccounts(companyId, grid) : this.planParties(companyId, dto.kind, grid, !!dto.separateInvoices);
   }
 
-  private async planParties(companyId: string, kind: "customers" | "suppliers", grid: string[][]) {
+  private async planParties(companyId: string, kind: "customers" | "suppliers", grid: string[][], separate = false) {
     let parsed;
     try {
       parsed = parsePartyList(grid);
@@ -124,8 +134,9 @@ export class FinImportService {
         p.lines.push(r.line);
         p.reference = p.reference && r.reference ? `${p.reference}; ${r.reference}`.slice(0, 300) : p.reference ?? r.reference;
         if (r.dueDate && (!p.dueDate || r.dueDate < p.dueDate)) p.dueDate = r.dueDate;
+        p.invoices.push({ amount: r.amount, dueDate: r.dueDate, reference: r.reference, line: r.line });
       } else {
-        merged.set(key, { name: r.name, amount: r.amount, dueDate: r.dueDate, reference: r.reference, lines: [r.line] });
+        merged.set(key, { name: r.name, amount: r.amount, dueDate: r.dueDate, reference: r.reference, lines: [r.line], invoices: [{ amount: r.amount, dueDate: r.dueDate, reference: r.reference, line: r.line }] });
       }
     }
 
@@ -133,7 +144,11 @@ export class FinImportService {
     const parties: (Party & { contactId?: string })[] = [];
     for (const p of merged.values()) {
       const base = { line: p.lines[0], label: p.name, amount: pesewasToDecimal(p.amount) } as const;
-      const dup = p.lines.length > 1 ? ` Listed ${p.lines.length} times, added together.` : "";
+      const dup = p.lines.length > 1 ? (separate ? ` ${p.lines.length} invoices, each kept with its own due date.` : ` Listed ${p.lines.length} times, added together.`) : "";
+      if (separate && p.invoices.some((x) => x.amount < 0)) {
+        rows.push({ ...base, status: "error", message: "Some lines are credits (negative). Keep-invoices-separate cannot net them off; turn that option off to add this person's lines together." });
+        continue;
+      }
       if (p.amount === 0) {
         rows.push({ ...base, status: "skip", message: `Zero, nothing to book.${dup}` });
         continue;

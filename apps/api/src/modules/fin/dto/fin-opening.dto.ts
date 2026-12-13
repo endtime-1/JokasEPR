@@ -21,6 +21,8 @@ export class OpeningCustomerRowDto {
   @IsOptional() @IsDateString() dueDate?: string;
   /** A note shown on the opening invoice, such as the old invoice numbers. */
   @IsOptional() @IsString() @MaxLength(300) reference?: string;
+  /** Book this as one customer invoice with its own number (the old invoice number), so a customer can have several. Blank = one balance for the customer. */
+  @IsOptional() @IsString() @MaxLength(40) invoiceRef?: string;
 }
 
 export class OpeningCustomersDto {
@@ -52,6 +54,8 @@ export class OpeningSupplierRowDto {
   @IsOptional() @IsDateString() dueDate?: string;
   /** A note kept on the opening bill, such as the old invoice numbers. */
   @IsOptional() @IsString() @MaxLength(300) reference?: string;
+  /** Book this as one supplier bill with its own number (the supplier's invoice number), so a supplier can have several. Blank = one balance for the supplier. */
+  @IsOptional() @IsString() @MaxLength(40) invoiceRef?: string;
 }
 
 export class OpeningSuppliersDto {
