@@ -511,6 +511,32 @@ type TaxReport = {
   otherMovements: number;
 };
 
+type TaxParts = { configured: boolean; output: { parts: { name: string; amount: number }[]; total: number }; input: { parts: { name: string; amount: number }[]; total: number }; ledgerOutputTax: number; ledgerInputTax: number; outputNotSplit: number; inputNotSplit: number };
+
+function TaxByPart({ from, to }: { from: string; to: string }) {
+  const { data } = useReport<TaxParts>(`/reports/tax-parts?from=${from}&to=${to}`, !!from && !!to);
+  if (!data || !data.configured || (data.output.parts.length === 0 && data.input.parts.length === 0)) return null;
+  const line = (label: string, v: number, strong?: boolean) => (
+    <tr className={`border-t border-line/60 ${strong ? "bg-field/50 font-bold" : ""}`}><td className="px-4 py-2">{label}</td><td className={num}>{amount(v)}</td></tr>
+  );
+  return (
+    <Sheet title="By part" subtitle="The same tax split into VAT and each levy, from the invoices and bills in the period.">
+      <table className="w-full text-sm">
+        <tbody>
+          <Heading label="Charged to customers" cols={2} />
+          {data.output.parts.map((p) => line(p.name, p.amount))}
+          {data.outputNotSplit !== 0 && line("Credit notes and other adjustments (not split by part)", data.outputNotSplit)}
+          {line("Output tax (matches the figure above)", data.ledgerOutputTax, true)}
+          <Heading label="Claimed back on purchases" cols={2} />
+          {data.input.parts.map((p) => line(p.name, p.amount))}
+          {data.inputNotSplit !== 0 && line("Expenses, debit notes and other (not split by part)", data.inputNotSplit)}
+          {line("Input tax (matches the figure above)", data.ledgerInputTax, true)}
+        </tbody>
+      </table>
+    </Sheet>
+  );
+}
+
 export function FinTaxReportPage() {
   useFinHeader("VAT and levies", "Tax charged, tax claimed back and what is payable");
   const [from, setFrom] = useState(`${today().slice(0, 7)}-01`);
@@ -586,6 +612,7 @@ export function FinTaxReportPage() {
             <p className="px-5 py-3 text-xs text-ink/50">This is a working summary for your accountant. Rates and filing rules are set by the tax authority; check them before you file.</p>
           </Sheet>
         )}
+        {data?.configured && <TaxByPart from={from} to={to} />}
       </div>
     </FinGuard>
   );

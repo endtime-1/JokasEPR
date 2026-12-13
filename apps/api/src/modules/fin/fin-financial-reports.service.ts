@@ -1,4 +1,6 @@
-import { openBalanceInBase } from "./fin-fx-math";
+import { openBalanceInBase, toBase } from "./fin-fx-math";
+import { baseCurrencyOf } from "./fin-currency.service";
+import { breakdownPesewas } from "./fin-tax.service";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { FinAccountType, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -405,6 +407,51 @@ export class FinFinancialReportsService {
       to: dayString(to),
       heldByCustomers: { total: m(sum(receipts)), rows: present(receipts, (r: { receiptDate: Date }) => r.receiptDate) },
       heldFromSuppliers: { total: m(sum(payments)), rows: present(payments, (r: { paymentDate: Date }) => r.paymentDate) }
+    };
+  }
+
+  /**
+   * The tax return by part (VAT, NHIL, GETFund...): output tax from issued invoices, input tax from posted bills (claimable tax only).
+   * The ledger remains the authority: whatever it holds that is not in these documents (credit notes, expenses, adjustments) is shown
+   * as "not split by part", so the two always reconcile.
+   */
+  async taxByPart(companyId: string, q: { from?: string; to?: string }) {
+    const { from, to } = this.range(q.from, q.to);
+    const ledger = await this.taxReport(companyId, q);
+    const codes = await this.prisma.finTaxCode.findMany({ where: { companyId }, include: { rates: true } });
+    const byId = new Map(codes.map((c) => [c.id, c]));
+    const [invoices, bills] = await Promise.all([
+      this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", issueDate: { gte: from, lte: to } }, select: { issueDate: true, exchangeRate: true, currency: true, lines: { select: { taxCodeId: true, lineTax: true } } } }),
+      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", billDate: { gte: from, lte: to } }, select: { billDate: true, exchangeRate: true, currency: true, lines: { where: { taxRecoverable: true }, select: { taxCodeId: true, lineTax: true } } } })
+    ]);
+    const base = await baseCurrencyOf(this.prisma, companyId);
+    const gather = (docs: { exchangeRate: { toString(): string }; currency: string; lines: { taxCodeId: string | null; lineTax: unknown }[] }[], dateOf: (d: never) => Date) => {
+      const totals = new Map<string, number>();
+      for (const d of docs) {
+        for (const p of breakdownPesewas(byId as never, dateOf(d as never), d.lines as never)) {
+          const value = d.currency === base ? p.pesewas : toBase(p.pesewas, d.exchangeRate.toString());
+          totals.set(p.name, (totals.get(p.name) ?? 0) + value);
+        }
+      }
+      return totals;
+    };
+    const out = gather(invoices as never, (d: { issueDate: Date }) => d.issueDate as never);
+    const inn = gather(bills as never, (d: { billDate: Date }) => d.billDate as never);
+    const m = pesewasToNumber;
+    const rows = (t: Map<string, number>) => [...t.entries()].map(([name, p]) => ({ name, amount: m(p) }));
+    const sum = (t: Map<string, number>) => [...t.values()].reduce((n, x) => n + x, 0);
+    const outSum = sum(out);
+    const inSum = sum(inn);
+    return {
+      from: dayString(from),
+      to: dayString(to),
+      configured: ledger.configured,
+      output: { parts: rows(out), total: m(outSum) },
+      input: { parts: rows(inn), total: m(inSum) },
+      ledgerOutputTax: ledger.outputTax,
+      ledgerInputTax: ledger.inputTax,
+      outputNotSplit: Math.round((ledger.outputTax - m(outSum)) * 100) / 100,
+      inputNotSplit: Math.round((ledger.inputTax - m(inSum)) * 100) / 100
     };
   }
 

@@ -17,7 +17,14 @@ export async function taxBreakdown(db: FinDb | PrismaService, companyId: string,
   const ids = [...new Set(lines.filter((l) => l.taxCodeId).map((l) => l.taxCodeId as string))];
   if (ids.length === 0) return [];
   const codes = await db.finTaxCode.findMany({ where: { companyId, id: { in: ids } }, include: { rates: true } });
-  const byId = new Map(codes.map((c) => [c.id, c]));
+  const parts = breakdownPesewas(new Map(codes.map((c) => [c.id, c])), on, lines);
+  return parts.map((p) => ({ name: p.name, amount: pesewasToDecimal(p.pesewas) }));
+}
+
+type CodeWithRates = { name: string; rates: { effectiveFrom: Date; ratePercent: { toString(): string }; parts: unknown }[] };
+
+/** The same split, in pesewas, from codes already loaded (so a report over many documents loads them once). */
+export function breakdownPesewas(byId: Map<string, CodeWithRates>, on: Date, lines: { taxCodeId: string | null; lineTax: { toString(): string } }[]): { name: string; pesewas: number }[] {
   const totals = new Map<string, number>();
   const order: string[] = [];
   const add = (name: string, p: number) => {
@@ -35,7 +42,7 @@ export async function taxBreakdown(db: FinDb | PrismaService, companyId: string,
       parts.forEach((p, i) => add(p.name, split[i]));
     } else add(code?.name ?? "Tax", tax);
   }
-  return order.map((name) => ({ name, amount: pesewasToDecimal(totals.get(name) ?? 0) }));
+  return order.map((name) => ({ name, pesewas: totals.get(name) ?? 0 }));
 }
 
 /** "15" -> "15.0000": normalised for the DECIMAL(7,4) column, validated 0-100 with at most 4 decimals. */

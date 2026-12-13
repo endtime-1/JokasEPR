@@ -47,6 +47,12 @@ export class FinFinancialReportsController {
     return { data: await this.reports.taxReport(u.companyId, q) };
   }
 
+  @Get("tax-parts")
+  @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
+  async taxParts(@CurrentUser() u: AuthenticatedUser, @Query() q: ReportRangeDto) {
+    return { data: await this.reports.taxByPart(u.companyId, q) };
+  }
+
   @Get("withholding")
   @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
   async withholding(@CurrentUser() u: AuthenticatedUser, @Query() q: ReportRangeDto) {
