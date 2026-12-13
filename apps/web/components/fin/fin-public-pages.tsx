@@ -339,6 +339,84 @@ export function PublicPosReceiptPage() {
   );
 }
 
+type PublicPortal = {
+  business: Business;
+  customer: { name: string };
+  owing: { currency: string; outstanding: string; overdue: string }[];
+  invoices: { number: string | null; issueDate: string; dueDate: string; currency: string; total: string; balanceDue: string; daysOverdue: number; invoiceToken: string | null }[];
+  moreInvoices: boolean;
+  recentPayments: { number: string; date: string; amount: string; currency: string }[];
+  statementToken: string;
+};
+
+/** A customer's own page: what they owe now, invoice by invoice, and what they paid recently. */
+export function PublicPortalPage() {
+  const { token } = useParams<{ token: string }>();
+  const { data, state } = usePublic<PublicPortal>(`/fin/public/portal/${encodeURIComponent(token)}`);
+  if (state === "loading") return <Shell><div className="py-20 text-center text-sm text-ink/50">Loading…</div></Shell>;
+  if (state !== "ok" || !data) return <Missing error={state === "error"} />;
+  return (
+    <Shell>
+      <article className="app-card space-y-6 p-6 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <Letterhead b={data.business} />
+          <div className="text-right"><p className="text-xl font-extrabold tracking-tight">YOUR ACCOUNT</p><p className="text-sm text-ink/60">{data.customer.name}</p></div>
+        </div>
+
+        {data.owing.length === 0 ? (
+          <p className="rounded-lg bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">You owe nothing right now. Thank you.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {data.owing.map((o) => (
+              <div key={o.currency} className="rounded-lg border border-line p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-ink/45">You owe ({o.currency})</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums">{n(o.outstanding)}</p>
+                {Number(o.overdue) > 0 && <p className="mt-1 text-sm font-semibold text-red-700">{n(o.overdue)} of it is overdue</p>}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {data.invoices.length > 0 && (
+          <div>
+            <h2 className="mb-2 text-sm font-bold">Unpaid invoices</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead className="border-b border-line text-left text-xs uppercase tracking-wide text-ink/50"><tr><th className="py-2">Invoice</th><th className="py-2">Due</th><th className="py-2 text-right">Still owed</th><th className="py-2" /></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {data.invoices.map((i, k) => (
+                    <tr key={k}>
+                      <td className="py-2 font-mono text-xs">{i.number}</td>
+                      <td className="py-2 whitespace-nowrap">{i.dueDate}{i.daysOverdue > 0 && <span className="ml-2 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{i.daysOverdue} days late</span>}</td>
+                      <td className="py-2 text-right tabular-nums">{i.currency !== data.business.currency ? `${i.currency} ` : ""}{n(i.balanceDue)}</td>
+                      <td className="py-2 text-right">{i.invoiceToken && <a className="font-semibold text-brand hover:underline" href={`/p/invoice/${i.invoiceToken}`}>View and pay</a>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {data.moreInvoices && <p className="mt-2 text-xs text-ink/50">Showing the oldest 100. Ask us for a full statement.</p>}
+          </div>
+        )}
+
+        {data.recentPayments.length > 0 && (
+          <div>
+            <h2 className="mb-2 text-sm font-bold">Recent payments received</h2>
+            <ul className="divide-y divide-line text-sm">
+              {data.recentPayments.map((p) => <li key={p.number} className="flex justify-between py-2"><span>{p.date} <span className="font-mono text-xs text-ink/50">{p.number}</span></span><span className="tabular-nums">{p.currency !== data.business.currency ? `${p.currency} ` : ""}{n(p.amount)}</span></li>)}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <a className="app-button-secondary" href={`${API_URL}/fin/public/statements/${encodeURIComponent(data.statementToken)}/pdf`} target="_blank" rel="noreferrer">Download your last 90 days (PDF)</a>
+          <p className="text-xs text-ink/50">Questions? {[data.business.phone, data.business.email].filter(Boolean).join(" · ") || "Please contact us."}</p>
+        </div>
+      </article>
+    </Shell>
+  );
+}
+
 export function PublicStatementPage() {
   const { token } = useParams<{ token: string }>();
   const { data, state } = usePublic<PublicStatement>(`/fin/public/statements/${encodeURIComponent(token)}`);

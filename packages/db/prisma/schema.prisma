@@ -8109,6 +8109,9 @@ model FinContact {
   notes            String?  @db.VarChar(500)
   isActive         Boolean  @default(true)
   externalRef      String?  @db.VarChar(100)
+  // The customer portal link is derived (HMAC), never stored. Switching it off or bumping portalVersion revokes old links.
+  portalEnabled    Boolean  @default(false)
+  portalVersion    Int      @default(1)
   createdById      String?
   updatedById      String?
   createdAt        DateTime @default(now())

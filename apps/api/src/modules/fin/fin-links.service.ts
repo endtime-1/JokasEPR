@@ -54,6 +54,25 @@ export class FinLinksService {
     return this.same(parts[3], this.mac(`st:${parts[0]}:${parts[1]}:${parts[2]}`)) ? { contactId: parts[0], from: parts[1], to: parts[2] } : null;
   }
 
+  /** A customer portal link is <contactId>.<HMAC>, revoked by changing the contact's portalVersion or switching it off. */
+  portalToken(contactId: string, version: number): string {
+    return `${contactId}.${this.mac(`pt:${contactId}:${version}`)}`;
+  }
+
+  parsePortalToken(token: string): { contactId: string; mac: string } | null {
+    const parts = (token ?? "").split(".");
+    if (parts.length !== 2 || !UUID.test(parts[0]) || parts[1].length !== 32) return null;
+    return { contactId: parts[0], mac: parts[1] };
+  }
+
+  verifyPortal(parsed: { contactId: string; mac: string }, version: number): boolean {
+    return this.same(parsed.mac, this.mac(`pt:${parsed.contactId}:${version}`));
+  }
+
+  portalLink(contactId: string, version: number): string {
+    return `${this.baseUrl()}/p/portal/${this.portalToken(contactId, version)}`;
+  }
+
   /** A receipt link is <receiptId>.<HMAC>. Receipts never change (they are only ever voided, which the page shows), so the link has no version. */
   receiptToken(receiptId: string): string {
     return `${receiptId}.${this.mac(`rct:${receiptId}`)}`;
