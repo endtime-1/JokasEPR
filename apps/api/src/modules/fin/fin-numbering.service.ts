@@ -15,6 +15,7 @@ export const FIN_DOC_TYPES: Record<string, { label: string; prefix: string; incl
   BILL: { label: "Supplier bill", prefix: "BILL" },
   PAYMENT: { label: "Payment", prefix: "PAY" },
   EXPENSE: { label: "Expense", prefix: "EXP" },
+  CLAIM: { label: "Expense claim", prefix: "CLM" },
   DEBIT_NOTE: { label: "Supplier debit note", prefix: "DN" },
   JOURNAL: { label: "Journal entry", prefix: "JE" },
   // Contact codes run on forever with no year: CUS-0001, SUP-0001.
@@ -39,6 +40,7 @@ export const FIN_NUMBER_STORES: Record<string, { table: string; column: string }
   BILL: [{ table: "fin_bills", column: "number" }],
   PAYMENT: [{ table: "fin_payments", column: "number" }, { table: "fin_supplier_payments", column: "number" }],
   EXPENSE: [{ table: "fin_expenses", column: "number" }],
+  CLAIM: [{ table: "fin_expense_claims", column: "number" }],
   DEBIT_NOTE: [{ table: "fin_debit_notes", column: "number" }],
   JOURNAL: [{ table: "fin_journal_entries", column: "reference" }],
   DEPOSIT: [{ table: "fin_customer_deposits", column: "number" }],

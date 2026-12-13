@@ -9808,3 +9808,48 @@ model FinLoanPayment {
   @@index([loanId, paymentDate])
   @@map("fin_loan_payments")
 }
+
+// Staff expense claims: someone spent their own money for the business, a second person approves, and the business pays them back.
+model FinExpenseClaim {
+  id               String   @id @default(uuid())
+  companyId        String
+  number           String   @db.VarChar(40)
+  claimant         String   @db.VarChar(160)
+  description      String   @db.VarChar(300)
+  status           String   @default("DRAFT") @db.VarChar(12)
+  total            Decimal  @default(0) @db.Decimal(15, 2)
+  rejectedReason   String?  @db.VarChar(300)
+  submittedAt      DateTime?
+  approvedById     String?
+  approvedAt       DateTime?
+  journalEntryId   String?  @db.VarChar(36)
+  paidAt           DateTime? @db.Date
+  paidFromAccountId String?
+  payEntryId       String?  @db.VarChar(36)
+  paymentReference String?  @db.VarChar(100)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  lines FinExpenseClaimLine[]
+
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@map("fin_expense_claims")
+}
+
+model FinExpenseClaimLine {
+  id           String   @id @default(uuid())
+  claimId      String
+  lineNo       Int
+  expenseDate  DateTime @db.Date
+  description  String   @db.VarChar(240)
+  accountId    String
+  amount       Decimal  @db.Decimal(15, 2)
+  costCentreId String?  @db.VarChar(36)
+
+  claim FinExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@map("fin_expense_claim_lines")
+}
