@@ -165,7 +165,6 @@ maybe("multi-currency (real database)", () => {
     const base = { contactId: c.customer.id, receiptDate: ymd(-1), method: "BANK_TRANSFER", paidToAccountId: c.bank };
     await expect(receipts.recordReceipt(c.companyId, user, { ...base, allocations: [{ invoiceId: usd.id, amount: "100.00" }] } as never, meta)).rejects.toThrow(/foreign currency/i);
     await expect(receipts.recordReceipt(c.companyId, user, { ...base, currency: "USD", amount: "150.00", baseAmount: "2000", allocations: [{ invoiceId: usd.id, amount: "100.00" }] } as never, meta)).rejects.toThrow(/match the invoices exactly/i);
-    await expect(credits.create(c.companyId, user, { invoiceId: usd.id, creditDate: ymd(-1), lines: [{ invoiceLineId: usd.lines[0].id, quantity: "1" }] } as never, meta)).rejects.toThrow(/not supported yet/i);
     // a base invoice cannot be paid "in USD"
     const d = await invoices.createDraft(c.companyId, user, { contactId: c.customer.id, issueDate: ymd(-1), lines: [line("Local", 1, "50")] }, meta);
     await invoices.send(c.companyId, user, d.id, meta);
@@ -240,5 +239,62 @@ maybe("multi-currency (real database)", () => {
     // a correction is a newer row for the same day: the latest wins
     await currencies.addRate(c.companyId, user, { currency: "USD", rateDate: rate.rateDate, rate: "15.5" }, meta);
     expect((await currencies.rateOn(prisma as never, c.companyId, "USD", parseDay(ymd(0)))) ?? null).toMatchObject({ rate: "15.50000000" });
+  });
+
+  async function tenEggs(c: Ctx) {
+    const d = await invoices.createDraft(c.companyId, user, { contactId: c.customer.id, issueDate: ymd(-30), currency: "USD", lines: [line("Eggs", 10, "100")] }, meta);
+    await invoices.send(c.companyId, user, d.id, meta);
+    return invoices.get(c.companyId, d.id);
+  }
+  const credit = (c: Ctx, inv: Awaited<ReturnType<typeof tenEggs>>, qty: string) => credits.create(c.companyId, user, { invoiceId: inv.id, creditDate: ymd(-2), reason: "Damaged", lines: [{ invoiceLineId: inv.lines[0].id, quantity: qty }] } as never, meta);
+
+  it("credits part of a foreign invoice at its own rate, and a later receipt clears exactly what is left", async () => {
+    const c = await setup();
+    const inv = await tenEggs(c); // USD 1,000 at 15 = 15,000
+    const cn = await credit(c, inv, "2"); // USD 200 = 3,000 cedis
+    expect(cn).toMatchObject({ total: "200.00" });
+    expect(await balance(c, "1210")).toBe(12000);
+    expect((await invoices.get(c.companyId, inv.id))).toMatchObject({ creditedAmount: "200.00", balanceDue: "800.00" });
+    await balanced(c);
+    // the bank credited 12,800 cedis for the 800 dollars left: 800 more than the 12,000 still carried
+    const r = await receipts.recordReceipt(c.companyId, user, { contactId: c.customer.id, receiptDate: ymd(-1), method: "BANK_TRANSFER", paidToAccountId: c.bank, currency: "USD", baseAmount: "12800.00", allocations: [{ invoiceId: inv.id, amount: "800.00" }] } as never, meta);
+    expect(r).toMatchObject({ fxGainLoss: "800.00" });
+    expect(await balance(c, "1210")).toBe(0);
+    expect(await balance(c, "6990")).toBe(-800);
+    await balanced(c);
+  });
+
+  it("refuses a foreign credit that is more than the invoice still owes, and a void that later payments depend on", async () => {
+    const c = await setup();
+    const inv = await tenEggs(c);
+    await receipts.recordReceipt(c.companyId, user, { contactId: c.customer.id, receiptDate: ymd(-3), method: "BANK_TRANSFER", paidToAccountId: c.bank, currency: "USD", baseAmount: "13500.00", allocations: [{ invoiceId: inv.id, amount: "900.00" }] } as never, meta);
+    await expect(credit(c, inv, "2")).rejects.toThrow(/still owes/i);
+    const cn = await credit(c, inv, "1"); // exactly the USD 100 left
+    expect(await balance(c, "1210")).toBe(0);
+    await balanced(c);
+    await credits.voidCreditNote(c.companyId, user, cn.id, "Mistake", meta);
+    expect(await balance(c, "1210")).toBe(1500);
+    expect((await invoices.get(c.companyId, inv.id)).balanceDue).toBe("100.00");
+  });
+
+  it("will not void a foreign credit note that a later payment was worked out with", async () => {
+    const c = await setup();
+    const inv = await tenEggs(c);
+    const cn = await credit(c, inv, "1"); // USD 100 off
+    await receipts.recordReceipt(c.companyId, user, { contactId: c.customer.id, receiptDate: ymd(-1), method: "BANK_TRANSFER", paidToAccountId: c.bank, currency: "USD", baseAmount: "13500.00", allocations: [{ invoiceId: inv.id, amount: "900.00" }] } as never, meta);
+    await expect(credits.voidCreditNote(c.companyId, user, cn.id, "Mistake", meta)).rejects.toThrow(/void those receipts first/i);
+    expect(await balance(c, "1210")).toBe(0);
+  });
+
+  it("revalues what is still owed after a credit, and shows the credit on the dollar statement", async () => {
+    const c = await setup();
+    const inv = await tenEggs(c);
+    await credit(c, inv, "2");
+    const pre = await reval.previewPresented(c.companyId, ymd(0), { USD: "16" });
+    // 800 dollars still owed, carried at 12,000: at 16 they are worth 12,800
+    expect(pre.receivablesAdjustment).toBe("800.00");
+    const st = await statements.build(c.companyId, c.customer.id, ymd(-60), ymd(0), "USD");
+    expect(st.rows.some((r) => r.type === "CREDIT_NOTE")).toBe(true);
+    expect(st.closingBalance).toBe("800.00");
   });
 });

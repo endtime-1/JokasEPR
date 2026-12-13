@@ -28,6 +28,15 @@ type CurrencyResult = {
 export class FinRevaluationService {
   constructor(private readonly prisma: PrismaService, private readonly ledger: FinLedgerService, private readonly audit: FinAuditService) {}
 
+  /** Receipts and credit notes that cleared foreign invoices by the closing day, as one list of (invoice, foreign amount, base value). */
+  private async receiptAndCreditClearings(invoiceIds: string[], asAt: Date) {
+    const [receipts, credits] = await Promise.all([
+      this.prisma.finReceiptAllocation.findMany({ where: { invoiceId: { in: invoiceIds }, receipt: { status: "POSTED", receiptDate: { lte: asAt } } }, select: { invoiceId: true, amount: true, baseAmount: true } }),
+      this.prisma.finCreditNote.findMany({ where: { invoiceId: { in: invoiceIds }, status: "POSTED", creditDate: { lte: asAt } }, select: { invoiceId: true, appliedToInvoice: true, baseApplied: true } })
+    ]);
+    return [...receipts, ...credits.map((c) => ({ invoiceId: c.invoiceId, amount: c.appliedToInvoice, baseAmount: c.baseApplied }))];
+  }
+
   /** What revaluing at the closing rates would post. Nothing is saved. */
   async preview(companyId: string, asAtStr: string, typed: Record<string, string | number> = {}) {
     const asAt = parseDay(asAtStr);
@@ -40,7 +49,7 @@ export class FinRevaluationService {
     ]);
     // What was already paid by the closing day (a later payment does not change the position on that day).
     const [recAllocs, billAllocs] = await Promise.all([
-      invoices.length ? this.prisma.finReceiptAllocation.findMany({ where: { invoiceId: { in: invoices.map((i) => i.id) }, receipt: { status: "POSTED", receiptDate: { lte: asAt } } }, select: { invoiceId: true, amount: true, baseAmount: true } }) : [],
+      invoices.length ? this.receiptAndCreditClearings(invoices.map((i) => i.id), asAt) : [],
       bills.length ? this.prisma.finBillAllocation.findMany({ where: { billId: { in: bills.map((b) => b.id) }, payment: { status: "POSTED", paymentDate: { lte: asAt } } }, select: { billId: true, amount: true, baseAmount: true } }) : []
     ]);
     const paid = (rows: { amount: unknown; baseAmount: unknown }[]) => ({ foreign: rows.reduce((n, r) => n + decimalToPesewas(r.amount as never), 0), base: rows.reduce((n, r) => n + decimalToPesewas(r.baseAmount as never), 0) });

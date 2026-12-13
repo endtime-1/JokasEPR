@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCreditNoteDto, DocListQueryDto } from "./dto/fin-sales.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
-import { baseCurrencyOf } from "./fin-currency.service";
+import { baseCurrencyOf, clearedOnInvoice } from "./fin-currency.service";
+import { carryingBase, toBase } from "./fin-fx-math";
 import { FinInvoicesService, presentLine } from "./fin-invoices.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
@@ -38,7 +39,7 @@ export class FinCreditNotesService {
       if (locked.length === 0) throw new NotFoundException("Invoice not found.");
       if (locked[0].status !== "SENT") throw new BadRequestException("Credit notes can only be raised against an issued invoice.");
       const inv = await tx.finInvoice.findFirstOrThrow({ where: { id: dto.invoiceId, companyId }, include: { lines: true, contact: { select: { id: true, name: true } } } });
-      if (inv.currency !== (await baseCurrencyOf(tx, companyId))) throw new BadRequestException(`${inv.number} is in ${inv.currency}. Credit notes on foreign-currency invoices are not supported yet: void the invoice (if nothing was paid) and issue a corrected one.`);
+      const isForeign = inv.currency !== (await baseCurrencyOf(tx, companyId));
       if (creditDate.getTime() < inv.issueDate.getTime()) throw new BadRequestException(`The credit date cannot be before the invoice date (${dayString(inv.issueDate)}).`);
       await this.ledger.assertOpenPeriod(companyId, creditDate, tx);
 
@@ -96,6 +97,7 @@ export class FinCreditNotesService {
       const balance = decimalToPesewas(locked[0].balanceDue as never);
       const applied = Math.min(total, balance);
       const excess = total - applied;
+      if (isForeign && excess > 0) throw new BadRequestException(`That is more than ${inv.number} still owes (${money(locked[0].balanceDue as never)} ${inv.currency}). Giving a customer credit or a refund in a foreign currency is not supported yet: credit up to what is owed.`);
 
       const id = randomUUID();
       const number = await this.numbering.next(companyId, "CREDIT_NOTE", tx, creditDate);
@@ -109,19 +111,38 @@ export class FinCreditNotesService {
         e.net += p.net;
         revenue.set(key, e);
       }
-      const lines: FinPostLine[] = [
-        ...[...revenue.values()].map((r) => ({ ...r.line, debit: pesewasToDecimal(r.net), description: `${number} ${inv.number}` })),
-        ...(taxTotal > 0 ? [{ role: "tax_payable", debit: pesewasToDecimal(taxTotal), description: `${number} tax` }] : []),
-        ...(applied > 0 ? [{ role: "receivable", credit: pesewasToDecimal(applied), description: `${number} ${inv.contact.name}` }] : []),
-        ...(excess > 0 ? [{ role: "customer_credit", credit: pesewasToDecimal(excess), description: `${number} credit for ${inv.contact.name}` }] : [])
-      ];
+      let lines: FinPostLine[];
+      let baseApplied = 0;
+      if (isForeign) {
+        // At the invoice's own rate: the receivable falls by the base value it was carried at; sales and tax are taken back at that rate,
+        // and any rounding difference goes on the first sales line so the entry always balances.
+        baseApplied = carryingBase({ total: decimalToPesewas(inv.total), baseTotal: decimalToPesewas(inv.baseTotal) }, await clearedOnInvoice(tx, inv.id), applied);
+        const rate = inv.exchangeRate.toString();
+        const rev = [...revenue.values()].map((r) => ({ ...r, base: toBase(r.net, rate) }));
+        const taxBase = toBase(taxTotal, rate);
+        const diff = baseApplied - rev.reduce((n, r) => n + r.base, 0) - taxBase;
+        if (rev.length > 0) rev[0].base += diff;
+        const adjustedTax = rev.length > 0 ? taxBase : taxBase + diff;
+        lines = [
+          ...rev.map((r) => ({ ...r.line, debit: pesewasToDecimal(r.base), description: `${number} ${inv.number}` })),
+          ...(adjustedTax > 0 ? [{ role: "tax_payable", debit: pesewasToDecimal(adjustedTax), description: `${number} tax` }] : []),
+          { role: "receivable", credit: pesewasToDecimal(baseApplied), description: `${number} ${inv.contact.name}` }
+        ];
+      } else {
+        lines = [
+          ...[...revenue.values()].map((r) => ({ ...r.line, debit: pesewasToDecimal(r.net), description: `${number} ${inv.number}` })),
+          ...(taxTotal > 0 ? [{ role: "tax_payable", debit: pesewasToDecimal(taxTotal), description: `${number} tax` }] : []),
+          ...(applied > 0 ? [{ role: "receivable", credit: pesewasToDecimal(applied), description: `${number} ${inv.contact.name}` }] : []),
+          ...(excess > 0 ? [{ role: "customer_credit", credit: pesewasToDecimal(excess), description: `${number} credit for ${inv.contact.name}` }] : [])
+        ];
+      }
       const entry = await this.ledger.post({ companyId, userId, entryDate: creditDate, description: `Credit note ${number} against ${inv.number} - ${inv.contact.name}`, sourceModule: "FIN_CREDIT_NOTE", sourceId: id, lines, meta }, tx);
 
       await tx.finCreditNote.create({
         data: {
           id, companyId, number, invoiceId: inv.id, contactId: inv.contactId, creditDate, reason: dto.reason.trim(),
           subtotal: pesewasToDecimal(subtotal), discountTotal: pesewasToDecimal(discountTotal), taxTotal: pesewasToDecimal(taxTotal), total: pesewasToDecimal(total),
-          appliedToInvoice: pesewasToDecimal(applied), excessToDeposit: pesewasToDecimal(excess), journalEntryId: entry.id, createdById: userId,
+          appliedToInvoice: pesewasToDecimal(applied), excessToDeposit: pesewasToDecimal(excess), baseApplied: pesewasToDecimal(baseApplied), journalEntryId: entry.id, createdById: userId,
           lines: {
             create: prepared.map((p) => ({
               invoiceLineId: p.invoiceLineId, lineNo: p.lineNo, description: p.description, quantity: formatQuantity(p.q4), unitPrice: p.unitPrice, discountPercent: p.discountPercent,
@@ -152,6 +173,9 @@ export class FinCreditNotesService {
       const deposit = await tx.finCustomerDeposit.findFirst({ where: { sourceCreditNoteId: id, companyId, status: "POSTED" } });
       if (deposit && decimalToPesewas(deposit.appliedAmount) > 0) {
         throw new BadRequestException(`${money(deposit.appliedAmount)} of the credit this note created (${deposit.number}) has already been used on invoices. Reverse those applications first.`);
+      }
+      if (decimalToPesewas(cn.baseApplied) > 0 && (await tx.finReceiptAllocation.count({ where: { invoiceId: cn.invoiceId, receipt: { status: "POSTED", createdAt: { gt: cn.createdAt } } } })) > 0) {
+        throw new BadRequestException(`Payments were recorded on ${cn.invoice.number} after this credit note, and they were worked out with it in place. Void those receipts first, then this credit note.`);
       }
       if (cn.journalEntryId) await this.ledger.reverse(companyId, userId, cn.journalEntryId, `Credit note ${cn.number} voided: ${reason}`, meta, tx);
       const applied = decimalToPesewas(cn.appliedToInvoice);

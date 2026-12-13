@@ -123,3 +123,16 @@ export async function resolveRate(db: FinDb | PrismaService, companyId: string, 
   if (!found) throw new BadRequestException(`There is no exchange rate for ${code} on or before ${dayString(date)}. Add one under Settings, Currencies, or type the rate on the document.`);
   return { currency: code, rate: found.rate, isForeign: true };
 }
+
+/**
+ * How much of a foreign-currency invoice has been cleared so far, in its own currency and in the base value it was carried at:
+ * receipts and credit notes together. A payment that clears the rest of the invoice takes whatever base value is left.
+ */
+export async function clearedOnInvoice(db: FinDb | PrismaService, invoiceId: string): Promise<{ foreign: number; base: number }> {
+  const [receipts, credits] = await Promise.all([
+    db.finReceiptAllocation.aggregate({ where: { invoiceId, receipt: { status: "POSTED" } }, _sum: { amount: true, baseAmount: true } }),
+    db.finCreditNote.aggregate({ where: { invoiceId, status: "POSTED" }, _sum: { appliedToInvoice: true, baseApplied: true } })
+  ]);
+  const p = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+  return { foreign: p(receipts._sum.amount) + p(credits._sum.appliedToInvoice), base: p(receipts._sum.baseAmount) + p(credits._sum.baseApplied) };
+}

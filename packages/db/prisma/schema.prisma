@@ -8492,6 +8492,8 @@ model FinCreditNote {
   // How the credit was used: against the invoice balance, and any excess kept as customer credit.
   appliedToInvoice Decimal     @default(0) @db.Decimal(15, 2)
   excessToDeposit  Decimal     @default(0) @db.Decimal(15, 2)
+  // For a credit note on a foreign-currency invoice: the base-currency value it took off the invoice's carrying amount.
+  baseApplied      Decimal     @default(0) @db.Decimal(15, 2)
   status           FinDocState @default(POSTED)
   journalEntryId   String?     @db.VarChar(36)
   voidedAt         DateTime?

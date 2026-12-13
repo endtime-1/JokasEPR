@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ApplyDepositDto, DocListQueryDto, RecordDepositDto, RecordReceiptDto } from "./dto/fin-sales.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
-import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
+import { baseCurrencyOf, clearedOnInvoice, resolveRate } from "./fin-currency.service";
 import { carryingBase, impliedRate, rateText, receiptFx, toBase } from "./fin-fx-math";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
@@ -170,12 +170,7 @@ export class FinCustomerPaymentsService {
     let carryingTotal = 0;
     for (const a of allocs) {
       const inv = byId.get(a.invoiceId)!;
-      const done = await tx.finReceiptAllocation.aggregate({ where: { invoiceId: a.invoiceId, receipt: { status: "POSTED" } }, _sum: { amount: true, baseAmount: true } });
-      const c = carryingBase(
-        { total: decimalToPesewas(inv.total as never), baseTotal: decimalToPesewas(inv.baseTotal as never) },
-        { foreign: decimalToPesewas((done._sum.amount ?? 0) as never), base: decimalToPesewas((done._sum.baseAmount ?? 0) as never) },
-        a.amount
-      );
+      const c = carryingBase({ total: decimalToPesewas(inv.total as never), baseTotal: decimalToPesewas(inv.baseTotal as never) }, await clearedOnInvoice(tx, a.invoiceId), a.amount);
       carrying.set(a.invoiceId, c);
       carryingTotal += c;
     }
