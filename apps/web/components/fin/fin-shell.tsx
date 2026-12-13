@@ -311,7 +311,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
 
   if (!ready || !profile) {
     return (
-      <div className="flex h-screen overflow-hidden bg-canvas text-ink">
+      <div data-surface="fin" className="flex h-screen overflow-hidden bg-canvas text-ink">
         <aside className="hidden h-full w-60 shrink-0 bg-sidebar lg:block xl:w-64" />
         <main className="flex-1 px-5 py-6 lg:px-8">
           <div className="h-6 w-48 animate-pulse rounded-md bg-ink/10" />
@@ -323,7 +323,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
   const items = NAV.filter((n) => hasFinPermission(profile, n.permission));
 
   return (
-    <div className="flex h-screen h-[100dvh] overflow-hidden bg-canvas text-ink">
+    <div data-surface="fin" className="flex h-screen h-[100dvh] overflow-hidden bg-canvas text-ink">
       <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden bg-sidebar lg:flex xl:w-64 print:hidden">
         <div className="flex h-full min-h-0 flex-col px-3 py-5">
           <Sidebar />

@@ -199,6 +199,56 @@ textarea::placeholder {
 [data-theme="dark"] .app-alert-info { background-color: rgb(59 130 246 / 0.12); border-color: rgb(59 130 246 / 0.35); color: rgb(147 197 253); }
 [data-theme="dark"] .app-control[aria-invalid="true"], [data-theme="dark"] .app-control.is-error { border-color: rgb(248 113 113); }
 
+/* ─── Finance portal look (2026-12 redesign) ───────────────────────────────────
+   Cleaner neutrals, thin borders instead of heavy shadows, a deeper orange for actions so white writing on it
+   is readable (4.7 to 1). Scoped to the finance portal's outermost element, so the rest of the system is unchanged. */
+[data-surface="fin"] {
+  --c-canvas: 245 246 248;
+  --c-surface: 255 255 255;
+  --c-field: 249 250 251;
+  --c-line: 230 232 236;
+  --c-control-line: 208 213 221;
+  --c-ink: 16 24 40;
+  --c-muted: 102 112 133;
+  --c-brand-dark: 191 82 9;
+  --c-brand-tint: 253 240 230;
+  --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-soft: 0 6px 16px rgba(16, 24, 40, 0.08);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 0 0 1px rgb(230 232 236);
+}
+
+[data-theme="dark"] [data-surface="fin"] {
+  --c-canvas: 13 15 20;
+  --c-surface: 21 24 32;
+  --c-field: 27 31 41;
+  --c-line: 40 45 58;
+  --c-control-line: 60 66 82;
+  --c-ink: 242 244 247;
+  --c-muted: 152 162 179;
+  --c-brand-dark: 255 158 94;
+  --c-brand-tint: 58 36 18;
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-soft: 0 6px 16px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgb(40 45 58);
+}
+
+[data-surface="fin"] .app-card { border-radius: 14px; box-shadow: var(--shadow-panel); }
+[data-surface="fin"] .app-stat-card { border-radius: 14px; box-shadow: var(--shadow-panel); }
+[data-surface="fin"] .app-control { border-color: rgb(var(--c-control-line)); border-radius: 10px; }
+[data-surface="fin"] .app-control:focus { border-color: rgb(var(--c-brand-dark)); box-shadow: 0 0 0 4px rgb(var(--c-brand-dark) / 0.14); }
+[data-surface="fin"] .app-button-primary { border-radius: 10px; box-shadow: none; }
+[data-surface="fin"] .app-button-danger { border-radius: 10px; box-shadow: none; }
+[data-surface="fin"] .app-button-secondary { border-radius: 10px; border-color: rgb(var(--c-control-line)); }
+[data-surface="fin"] .app-button-secondary:hover { background-color: rgb(var(--c-field)); border-color: rgb(var(--c-control-line)); }
+
+/* Tables: quiet header, hairline rows, soft tint on hover, figures that line up. */
+[data-surface="fin"] table thead { background-color: rgb(var(--c-field)); }
+[data-surface="fin"] table thead th { font-weight: 600; }
+[data-surface="fin"] table th,
+[data-surface="fin"] table td { font-variant-numeric: tabular-nums; }
+[data-surface="fin"] table tbody tr { transition: background-color 0.12s ease; }
+[data-surface="fin"] table tbody tr:hover { background-color: rgb(var(--c-brand-tint) / 0.45); }
+
 /* Print styles */
 @media print {
   body {
