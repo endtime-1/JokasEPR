@@ -9,6 +9,7 @@ import { ErrorNote, FinGuard } from "./fin-common";
 import { pickedToCsv } from "./fin-import-file";
 import { useFinHeader } from "./fin-shell";
 import { PortalSection } from "./fin-portal-section";
+import { SupplierBankSection } from "./fin-supplier-bank-section";
 
 const control = "app-control w-full";
 
@@ -301,6 +302,7 @@ function ContactModal({ open, contact, onClose, onSaved }: { open: boolean; cont
           </div>
         )}
         {contact && contact.isCustomer && <PortalSection contactId={contact.id} phone={contact.phone} />}
+        {contact && contact.isSupplier && <SupplierBankSection contactId={contact.id} />}
         <div className="flex justify-end gap-2">
           <button type="button" className="app-button-secondary" onClick={onClose}>Cancel</button>
           <button type="submit" className="app-button-primary" disabled={saving || !form.name.trim() || (!form.isCustomer && !form.isSupplier)}>{saving ? <Spinner size="xs" /> : null} Save</button>

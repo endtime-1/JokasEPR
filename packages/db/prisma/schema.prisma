@@ -9892,3 +9892,20 @@ model FinRecurringBill {
   @@index([companyId, active, nextRunDate])
   @@map("fin_recurring_bills")
 }
+
+// Where to send a supplier's money: used by payment runs for the bank transfer file.
+model FinContactBank {
+  id            String   @id @default(uuid())
+  companyId     String
+  contactId     String   @unique
+  bankName      String?  @db.VarChar(100)
+  accountNumber String?  @db.VarChar(40)
+  accountName   String?  @db.VarChar(120)
+  momoNumber    String?  @db.VarChar(20)
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@map("fin_contact_banks")
+}
