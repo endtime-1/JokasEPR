@@ -47,7 +47,7 @@ function Section({ title, description, children }: { title: string; description?
   return (
     <section className="app-card p-5 lg:p-6">
       <h2 className="text-base font-bold text-ink">{title}</h2>
-      {description && <p className="mt-1 text-sm text-ink/55">{description}</p>}
+      {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       <div className="mt-5">{children}</div>
     </section>
   );
@@ -55,7 +55,7 @@ function Section({ title, description, children }: { title: string; description?
 
 function SaveBar({ saving, saved, error, disabled }: { saving: boolean; saved: boolean; error: string; disabled: boolean }) {
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-3">
+    <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
       <button type="submit" className="app-button-primary" disabled={saving || disabled}>
         {saving ? <Spinner size="sm" /> : null}
         Save

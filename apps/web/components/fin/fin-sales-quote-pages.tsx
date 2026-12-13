@@ -7,7 +7,7 @@ import { Plus } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, ConfirmModal, Spinner } from "../ui";
 import { errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
-import { ErrorNote, FinGuard } from "./fin-common";
+import { ActionBar, ErrorNote, FinGuard } from "./fin-common";
 import { Quote, SalesLine, Totals, salesGet, useSalesLookups } from "./fin-sales-api";
 import { ContactSelect, LineEditor, SalesTabs, control, emptyLine, fromApiLines, money, toApiLines } from "./fin-sales-parts";
 import { useFinHeader } from "./fin-shell";
@@ -178,21 +178,24 @@ export function FinQuoteDetailPage({ id }: { id?: string }) {
         {quote && (
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant={QUOTE_VARIANT[quote.status]}>{QUOTE_LABEL[quote.status]}</Badge>
-            {quote.number && <span className="font-mono text-sm font-semibold">{quote.number}</span>}
+            {quote.number && <span className="text-lg font-bold tracking-tight text-ink">{quote.number}</span>}
             {quote.invoiceId && <Link className="text-sm text-brand hover:underline" href={`/fin/sales/invoices/${quote.invoiceId}`}>Open the invoice made from this quote</Link>}
           </div>
         )}
+        <h2 className="-mb-2 text-sm font-bold text-ink">Details</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-4">
           <div className="sm:col-span-2"><FormField label="Customer" required><ContactSelect value={contactId} onChange={(cid) => setContactId(cid)} selected={quote?.contact as never} disabled={!editable} /></FormField></div>
           <FormField label="Quote date" required><input type="date" className={control} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} disabled={!editable} required /></FormField>
           <FormField label="Valid until"><input type="date" className={control} value={validUntil} min={issueDate} onChange={(e) => setValidUntil(e.target.value)} disabled={!editable} /></FormField>
         </div>
+        <h2 className="-mb-2 text-sm font-bold text-ink">Items</h2>
         <LineEditor lines={lines} onChange={setLines} income={income} taxCodes={taxCodes} disabled={!editable} />
+        <h2 className="-mb-2 text-sm font-bold text-ink">Notes and terms</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-2">
           <FormField label="Notes (shown to the customer)"><textarea className={`${control} min-h-20 py-2`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} disabled={!editable} /></FormField>
           <FormField label="Terms"><textarea className={`${control} min-h-20 py-2`} value={terms} onChange={(e) => setTerms(e.target.value)} maxLength={1000} disabled={!editable} /></FormField>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <ActionBar>
           {editable && canCreate && (
             <>
               <button className="app-button-secondary" disabled={!!busy || !contactId || !validLines} onClick={() => save(false)}>{busy === "save" ? <Spinner size="xs" /> : null} Save draft</button>
@@ -208,7 +211,7 @@ export function FinQuoteDetailPage({ id }: { id?: string }) {
           )}
           {canConvert && canCreate && <button className="app-button-primary" disabled={!!busy} onClick={convert}>{busy === "convert" ? <Spinner size="xs" /> : null} Convert to invoice</button>}
           <Link href="/fin/sales/quotes" className="ml-auto text-sm text-ink/60 hover:underline">Back to quotes</Link>
-        </div>
+        </ActionBar>
         <p className="text-xs text-ink/45">A quote never touches your books. Converting it copies every line into a draft invoice and links the two.</p>
         <ConfirmModal open={confirmDelete} title="Delete this draft quote?" message="Only drafts can be deleted." confirmLabel="Delete" loading={busy === "delete"} onConfirm={remove} onClose={() => setConfirmDelete(false)} />
       </div>

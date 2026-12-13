@@ -111,10 +111,10 @@ export function FinDashboardPage() {
 }
 
 /** Buttons that stay in view at the bottom of a long form, so saving is never a scroll away. */
-export function ActionBar({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
+export function ActionBar({ children, wide, narrow }: { children: React.ReactNode; wide?: boolean; narrow?: boolean }) {
   return (
     <div className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur-md lg:-mx-8 lg:px-8 print:hidden">
-      <div className={`mx-auto flex flex-wrap items-center gap-2 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>{children}</div>
+      <div className={`mx-auto flex flex-wrap items-center gap-2 ${narrow ? "max-w-4xl" : wide ? "max-w-6xl" : "max-w-5xl"}`}>{children}</div>
     </div>
   );
 }

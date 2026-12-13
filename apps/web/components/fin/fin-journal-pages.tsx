@@ -7,7 +7,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, ConfirmModal, Modal, Spinner } from "../ui";
 import { ACCOUNT_TYPES, FinAccount, JournalEntry, TYPE_LABEL, amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
-import { ErrorNote, FinGuard } from "./fin-common";
+import { ActionBar, ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 import { CostCentreCell, useCostCentres } from "./fin-cost-centre-ui";
 
@@ -269,12 +269,13 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
         {entry && (
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant={STATUS_BADGE[entry.status].variant}>{STATUS_BADGE[entry.status].label}</Badge>
-            {entry.status !== "DRAFT" && <span className="font-mono text-sm font-semibold text-ink">{entry.reference}</span>}
+            {entry.status !== "DRAFT" && <span className="text-lg font-bold tracking-tight text-ink">{entry.reference}</span>}
             {entry.type === "REVERSAL" && entry.reversalOf && <Link className="text-sm text-brand hover:underline" href={`/fin/accounting/journals/${entry.reversalOf}`}>Reverses an earlier entry</Link>}
             {entry.status === "REVERSED" && entry.reversedById && <Link className="text-sm text-brand hover:underline" href={`/fin/accounting/journals/${entry.reversedById}`}>See the reversing entry</Link>}
           </div>
         )}
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Details</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-3">
           <FormField label="Date" required>
             <input type="date" className={control} value={date} onChange={(e) => setDate(e.target.value)} disabled={!editable} required />
@@ -354,7 +355,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
         </div>
 
         {editable && (
-          <p className={`text-sm font-medium ${balanced ? "text-emerald-600" : "text-amber-700"}`} role="status">
+          <p className={`rounded-xl border px-4 py-3 text-sm font-semibold ${balanced ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`} role="status">
             {totals.invalid
               ? "An amount is not valid (use numbers with at most 2 decimals)."
               : bothSides
@@ -365,7 +366,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <ActionBar narrow>
           {editable && canCreate && (
             <>
               <button className="app-button-secondary" disabled={!!busy || !description.trim() || filled.length === 0 || totals.invalid} onClick={() => save(false)}>{busy === "save" ? <Spinner size="xs" /> : null} Save draft</button>
@@ -377,7 +378,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
             <button className="app-button-secondary" disabled={!!busy} onClick={() => setReverseOpen(true)}>Reverse this entry</button>
           )}
           <Link href="/fin/accounting/journals" className="ml-auto text-sm text-ink/60 hover:underline">Back to journals</Link>
-        </div>
+        </ActionBar>
         {entry && entry.status !== "DRAFT" && <p className="text-xs text-ink/45">Posted entries can never be edited or deleted. To correct one, reverse it and post a new entry.</p>}
 
         <ConfirmModal open={confirmDelete} title="Delete this draft?" message="The draft will be removed. Only drafts can be deleted." confirmLabel="Delete" loading={busy === "delete"} onConfirm={remove} onClose={() => setConfirmDelete(false)} />
