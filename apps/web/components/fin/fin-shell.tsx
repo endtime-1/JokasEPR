@@ -67,6 +67,7 @@ const NAV: NavItem[] = [
       { href: "/fin/purchases/orders", label: "Purchase orders" },
       { href: "/fin/purchases/expenses", label: "Expenses" },
       { href: "/fin/purchases/claims", label: "Staff Claims" },
+      { href: "/fin/purchases/recurring", label: "Recurring Bills" },
       { href: "/fin/purchases/payments", label: "Payments" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
       { href: "/fin/purchases/payables", label: "Aged payables" }

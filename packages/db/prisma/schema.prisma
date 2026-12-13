@@ -9146,6 +9146,8 @@ enum FinBillStatus {
 // What a supplier invoiced us. DRAFT while being typed; POSTED puts it in the books (Dr expense or stock, Cr payables).
 model FinBill {
   id             String           @id @default(uuid())
+  recurringId String? @db.VarChar(36)
+  recurringRunDate DateTime? @db.Date
   costCentreId String? @db.VarChar(36)
   companyId      String
   // Our own number, assigned when the bill is posted, so drafts never burn a number.
@@ -9194,6 +9196,7 @@ model FinBill {
   @@index([companyId, dueDate])
   @@index([companyId, paymentStatus])
   @@index([companyId, contactId, supplierRef])
+  @@unique([recurringId, recurringRunDate])
   @@map("fin_bills")
 }
 
@@ -9861,4 +9864,31 @@ model FinExpenseClaimLine {
 
   @@index([claimId])
   @@map("fin_expense_claim_lines")
+}
+
+// A bill that repeats: a template plus a schedule. The daily job makes each run's bill exactly once.
+model FinRecurringBill {
+  id           String       @id @default(uuid())
+  companyId    String
+  name         String       @db.VarChar(120)
+  contactId    String
+  frequency    FinRecurFreq
+  startDate    DateTime     @db.Date
+  nextRunDate  DateTime     @db.Date
+  endDate      DateTime?    @db.Date
+  termsDays    Int          @default(0)
+  autoPost     Boolean      @default(false)
+  active       Boolean      @default(true)
+  notes        String?      @db.VarChar(1000)
+  costCentreId String?      @db.VarChar(36)
+  // Lines copied onto every generated bill: [{description, quantity, unitCost, discountPercent, taxCodeId, accountId}]
+  lines        Json
+  lastRunAt    DateTime?
+  runCount     Int          @default(0)
+  createdById  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([companyId, active, nextRunDate])
+  @@map("fin_recurring_bills")
 }

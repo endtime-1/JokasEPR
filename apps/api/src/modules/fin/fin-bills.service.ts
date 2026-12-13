@@ -152,7 +152,7 @@ export class FinBillsService {
 
   // ─── drafts ─────────────────────────────────────────────────────────────────
 
-  async createDraft(companyId: string, userId: string, dto: CreateBillDto, meta: RequestMeta, extra: { externalRef?: string } = {}, db?: FinDb): Promise<Awaited<ReturnType<FinBillsService["get"]>>> {
+  async createDraft(companyId: string, userId: string, dto: CreateBillDto, meta: RequestMeta, extra: { externalRef?: string; recurringId?: string; recurringRunDate?: Date } = {}, db?: FinDb): Promise<Awaited<ReturnType<FinBillsService["get"]>>> {
     if (!db) return this.prisma.$transaction((tx) => this.createDraft(companyId, userId, dto, meta, extra, tx));
     const contact = await this.requireSupplier(db, companyId, dto.contactId);
     const billDate = parseDay(dto.billDate);
@@ -178,6 +178,8 @@ export class FinBillsService {
         costCentreId: await assertCostCentre(db, companyId, dto.costCentreId),
         notes: dto.notes?.trim() || null,
         externalRef: extra.externalRef ?? null,
+        recurringId: extra.recurringId ?? null,
+        recurringRunDate: extra.recurringRunDate ?? null,
         createdById: userId,
         lines: { create: lines.map(rowOf) }
       },
@@ -388,7 +390,7 @@ export class FinBillsService {
   }
 
   /** Validates caller lines and works out every amount. The tax rate is looked up for the BILL's date and copied onto the line. */
-  private async prepareLines(db: FinDb | PrismaService, companyId: string, input: BillLineDto[], on: Date): Promise<{ lines: PreparedBillLine[]; totals: DocTotals }> {
+  async prepareLines(db: FinDb | PrismaService, companyId: string, input: BillLineDto[], on: Date): Promise<{ lines: PreparedBillLine[]; totals: DocTotals }> {
     if (!input?.length) throw new BadRequestException("Add at least one line.");
     const accountIds = [...new Set(input.map((l) => l.accountId).filter((x): x is string => !!x))];
     if (accountIds.length) {

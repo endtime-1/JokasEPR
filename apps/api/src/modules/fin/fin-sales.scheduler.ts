@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import { FinQuotesService } from "./fin-quotes.service";
+import { FinRecurringBillsService } from "./fin-recurring-bills.service";
 import { FinRecurringService } from "./fin-recurring.service";
 import { FinReminderService } from "./fin-reminders.service";
 
@@ -16,7 +17,8 @@ export class FinSalesScheduler {
   constructor(
     private readonly recurring: FinRecurringService,
     private readonly reminders: FinReminderService,
-    private readonly quotes: FinQuotesService
+    private readonly quotes: FinQuotesService,
+    private readonly recurringBills: FinRecurringBillsService
   ) {}
 
   private get disabled() {
@@ -42,6 +44,17 @@ export class FinSalesScheduler {
       if (r.created || r.failed) this.logger.log(`Recurring invoices: ${r.created} created, ${r.sent} sent, ${r.failed} problem(s).`);
     } catch (err) {
       this.logger.error(`Recurring invoices failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  @Cron("10 6 * * *", { timeZone: "Africa/Accra" })
+  async runRecurringBills() {
+    if (this.disabled) return;
+    try {
+      const r = await this.recurringBills.runDue();
+      if (r.created || r.failed) this.logger.log(`Recurring bills: ${r.created} created, ${r.posted} posted, ${r.failed} problem(s).`);
+    } catch (err) {
+      this.logger.error(`Recurring bills failed: ${err instanceof Error ? err.message : err}`);
     }
   }
 
