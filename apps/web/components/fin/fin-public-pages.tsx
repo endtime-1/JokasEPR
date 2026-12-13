@@ -77,7 +77,7 @@ function usePublic<T>(path: string) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-canvas px-4 py-8 text-ink sm:py-12">
+    <div data-surface="fin" className="min-h-screen bg-canvas px-4 py-8 text-ink sm:py-12">
       <div className="mx-auto max-w-3xl">{children}</div>
     </div>
   );

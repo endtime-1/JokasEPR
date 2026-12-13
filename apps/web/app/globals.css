@@ -248,6 +248,15 @@ textarea::placeholder {
 [data-surface="fin"] .app-field-hint { color: rgb(var(--c-muted)); }
 [data-surface="fin"] .shadow-modal { background-color: rgb(var(--c-surface)); border-radius: 16px; }
 
+/* The small capital-letter labels above figures on stat cards read as quiet sentence-case labels instead. */
+[data-surface="fin"] p[class*="uppercase"][class*="tracking-wide"][class*="text-ink/"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: rgb(var(--c-muted));
+}
+
 /* Status chips: a dot plus the word, never colour alone. */
 [data-surface="fin"] .app-badge { gap: 0.375rem; }
 [data-surface="fin"] .app-badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background-color: currentColor; flex: none; }

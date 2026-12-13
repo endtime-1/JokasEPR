@@ -121,16 +121,34 @@ const REPORTS = [
   { href: "/fin/reports/general-ledger", title: "General ledger", text: "Every line posted in a period, to export or hand to an auditor." }
 ];
 
+/** The reports, grouped by the question they answer. Every report in REPORTS appears in exactly one group. */
+const REPORT_GROUPS: { title: string; hrefs: string[] }[] = [
+  { title: "Financial statements", hrefs: ["/fin/reports/profit-loss", "/fin/reports/balance-sheet", "/fin/reports/cash-flow", "/fin/accounting/trial-balance", "/fin/reports/general-ledger"] },
+  { title: "Money owed", hrefs: ["/fin/reports/aged-receivables", "/fin/purchases/payables"] },
+  { title: "Tax", hrefs: ["/fin/reports/tax", "/fin/reports/withholding"] },
+  { title: "Your business", hrefs: ["/fin/reports/budgets", "/fin/reports/combined", "/fin/reports/product-profit", "/fin/reports/flock-costs", "/fin/reports/cost-centres"] }
+];
+
 export function FinReportsHubPage() {
   useFinHeader("Reports", "Statements built straight from the ledger");
+  const listed = new Set(REPORT_GROUPS.flatMap((g) => g.hrefs));
+  const rest = REPORTS.filter((r) => !listed.has(r.href));
+  const groups = [...REPORT_GROUPS.map((g) => ({ title: g.title, reports: g.hrefs.map((h) => REPORTS.find((r) => r.href === h)).filter((r): r is (typeof REPORTS)[number] => !!r) })), ...(rest.length ? [{ title: "More", reports: rest }] : [])];
   return (
     <FinGuard permission="fin.reports.view">
-      <div className="mx-auto grid max-w-4xl gap-4 sm:grid-cols-2">
-        {REPORTS.map((r) => (
-          <Link key={r.href} href={r.href} className="app-card block p-5 hover:border-brand">
-            <p className="text-base font-bold text-ink">{r.title}</p>
-            <p className="mt-1 text-sm text-ink/60">{r.text}</p>
-          </Link>
+      <div className="mx-auto max-w-5xl space-y-7">
+        {groups.map((g) => (
+          <section key={g.title} aria-label={g.title}>
+            <h2 className="mb-3 text-sm font-bold text-ink">{g.title}</h2>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {g.reports.map((r) => (
+                <Link key={r.href} href={r.href} className="app-card block p-5 transition hover:border-brandDark/40 hover:bg-brandTint/40">
+                  <p className="text-[15px] font-bold text-ink">{r.title}</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-muted">{r.text}</p>
+                </Link>
+              ))}
+            </div>
+          </section>
         ))}
       </div>
     </FinGuard>
