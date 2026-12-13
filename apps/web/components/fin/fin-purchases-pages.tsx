@@ -7,7 +7,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, ConfirmModal, Modal, Spinner } from "../ui";
 import { FinAccount, FinContact, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
-import { ErrorNote, FinGuard } from "./fin-common";
+import { ActionBar, ErrorNote, FinGuard } from "./fin-common";
 import { calcDoc, fmtPesewas } from "./fin-sales-calc";
 import { TaxCodeLite } from "./fin-sales-api";
 import { control, money } from "./fin-sales-parts";
@@ -438,7 +438,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
         {bill && (
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill status={bill.displayStatus} />
-            {bill.number && <span className="font-mono text-sm font-semibold text-ink">{bill.number}</span>}
+            {bill.number && <span className="text-lg font-bold tracking-tight text-ink">{bill.number}</span>}
             {opening && <Badge variant="info">Opening balance</Badge>}
             {bill.status === "VOID" && bill.voidReason && <span className="text-sm text-ink/55">Void: {bill.voidReason}</span>}
           </div>
@@ -449,6 +449,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
           </div>
         )}
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Details</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-4">
           <div className="sm:col-span-2">
             <FormField label="Supplier" required>
@@ -464,9 +465,11 @@ export function FinBillDetailPage({ id }: { id?: string }) {
           </div>
         </div>
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Items</h2>
         <BillLineEditor lines={lines} onChange={setLines} expense={expense} taxCodes={taxCodes} items={items} disabled={!editable || opening} />
         {editable && <p className="text-xs text-ink/45">Lines with a stock item add the goods to stock at this cost when the bill is posted. Tax that can be claimed back is booked separately; any other tax is part of the cost.</p>}
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Notes</h2>
         <div className="app-card p-5">
           <FormField label="Notes"><textarea className={`${control} min-h-20 py-2`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} disabled={!editable} /></FormField>
         </div>
@@ -474,10 +477,10 @@ export function FinBillDetailPage({ id }: { id?: string }) {
         {bill && bill.status !== "DRAFT" && (
           <div className="app-card p-5">
             <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Total{bill.currency && bill.currency !== base ? ` (${bill.currency})` : ""}</p><p className="text-lg font-bold tabular-nums">{money(bill.total)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Paid</p><p className="text-lg font-bold tabular-nums">{money(bill.paidAmount)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Debit notes</p><p className="text-lg font-bold tabular-nums">{money(bill.debitedAmount)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Still owed</p><p className="text-lg font-bold tabular-nums text-brand">{money(bill.balanceDue)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Total{bill.currency && bill.currency !== base ? ` (${bill.currency})` : ""}</p><p className="text-lg font-bold tabular-nums">{money(bill.total)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Paid</p><p className="text-lg font-bold tabular-nums">{money(bill.paidAmount)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Debit notes</p><p className="text-lg font-bold tabular-nums">{money(bill.debitedAmount)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Still owed</p><p className="text-lg font-bold tabular-nums text-brand">{money(bill.balanceDue)}</p></div>
             </div>
             <div className="mt-3"><BaseValueNote currency={bill.currency} base={base} rate={bill.exchangeRate} baseTotal={bill.baseTotal} /></div>
             {bill.allocations?.length ? (
@@ -488,7 +491,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <ActionBar wide>
           {editable && canCreate && !opening && (
             <>
               <button className="app-button-secondary" disabled={!!busy || !contactId || !validLines} onClick={() => save(false)}>{busy === "save" ? <Spinner size="xs" /> : null} Save draft</button>
@@ -504,7 +507,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
             </>
           )}
           <Link href="/fin/purchases" className="ml-auto text-sm text-ink/60 hover:underline">Back to bills</Link>
-        </div>
+        </ActionBar>
         {bill && bill.status !== "DRAFT" && <AttachmentsPanel type="BILL" entityId={bill.id} />}
         {bill?.status === "POSTED" && <p className="text-xs text-ink/45">A posted bill can never be edited. To correct it, void it (after undoing any payments) and enter it again.</p>}
 

@@ -8,7 +8,7 @@ import { apiFetchResponse } from "../../lib/api";
 import { FormField } from "../form-field";
 import { ConfirmModal, Modal, Spinner } from "../ui";
 import { FinContact, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
-import { ErrorNote, FinGuard } from "./fin-common";
+import { ActionBar, ErrorNote, FinGuard } from "./fin-common";
 import { Invoice, SalesLine, Totals, salesGet, useSalesLookups } from "./fin-sales-api";
 import { ContactSelect, LineEditor, SalesTabs, StatusPill, control, emptyLine, fromApiLines, money, toApiLines } from "./fin-sales-parts";
 import { useFinHeader } from "./fin-shell";
@@ -245,12 +245,13 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
         {inv && (
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill status={inv.displayStatus} />
-            {inv.number && <span className="font-mono text-sm font-semibold text-ink">{inv.number}</span>}
+            {inv.number && <span className="text-lg font-bold tracking-tight text-ink">{inv.number}</span>}
             {inv.quoteId && <Link className="text-sm text-brand hover:underline" href={`/fin/sales/quotes/${inv.quoteId}`}>From a quote</Link>}
             {inv.status === "VOID" && inv.voidReason && <span className="text-sm text-ink/55">Void: {inv.voidReason}</span>}
           </div>
         )}
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Details</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-4">
           <div className="sm:col-span-2">
             <FormField label="Customer" required>
@@ -263,8 +264,10 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
           <CostCentreField value={costCentreId} onChange={setCostCentreId} disabled={!editable} />
         </div>
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Items</h2>
         <LineEditor lines={lines} onChange={setLines} income={income} taxCodes={taxCodes} disabled={!editable} />
 
+        <h2 className="-mb-2 text-sm font-bold text-ink">Notes and terms</h2>
         <div className="app-card grid gap-4 p-5 sm:grid-cols-2">
           <FormField label="Notes (shown to the customer)"><textarea className={`${control} min-h-20 py-2`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} disabled={!editable} /></FormField>
           <FormField label="Terms"><textarea className={`${control} min-h-20 py-2`} value={terms} onChange={(e) => setTerms(e.target.value)} maxLength={1000} disabled={!editable} /></FormField>
@@ -273,10 +276,10 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
         {inv && inv.status !== "DRAFT" && (
           <div className="app-card p-5">
             <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Total{inv.currency && inv.currency !== base ? ` (${inv.currency})` : ""}</p><p className="text-lg font-bold tabular-nums">{money(inv.total)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Paid</p><p className="text-lg font-bold tabular-nums">{money(inv.paidAmount)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Credited</p><p className="text-lg font-bold tabular-nums">{money(inv.creditedAmount)}</p></div>
-              <div><p className="text-xs uppercase tracking-wide text-ink/45">Balance due</p><p className="text-lg font-bold tabular-nums text-brand">{money(inv.balanceDue)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Total{inv.currency && inv.currency !== base ? ` (${inv.currency})` : ""}</p><p className="text-lg font-bold tabular-nums">{money(inv.total)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Paid</p><p className="text-lg font-bold tabular-nums">{money(inv.paidAmount)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Credited</p><p className="text-lg font-bold tabular-nums">{money(inv.creditedAmount)}</p></div>
+              <div className="rounded-xl bg-field p-3"><p className="text-xs font-medium text-muted">Balance due</p><p className="text-lg font-bold tabular-nums text-brand">{money(inv.balanceDue)}</p></div>
             </div>
             {inv.taxBreakdown && inv.taxBreakdown.length > 1 && <p className="mt-3 text-xs text-ink/60">Tax: {inv.taxBreakdown.map((t) => `${t.name} ${money(t.amount)}`).join(" · ")}</p>}
             <div className="mt-3"><BaseValueNote currency={inv.currency} base={base} rate={inv.exchangeRate} baseTotal={inv.baseTotal} /></div>
@@ -290,7 +293,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <ActionBar>
           {editable && canCreate && (
             <>
               <button className="app-button-secondary" disabled={!!busy || !contactId || !validLines} onClick={() => save(false)}>{busy === "save" ? <Spinner size="xs" /> : null} Save draft</button>
@@ -309,7 +312,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
             </>
           )}
           <Link href="/fin/sales/invoices" className="ml-auto text-sm text-ink/60 hover:underline">Back to invoices</Link>
-        </div>
+        </ActionBar>
         {inv && inv.status === "SENT" && <p className="text-xs text-ink/45">An issued invoice can never be edited. To correct it, void it, or issue a credit note.</p>}
 
         {inv && (

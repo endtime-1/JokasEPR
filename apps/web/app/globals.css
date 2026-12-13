@@ -243,6 +243,11 @@ textarea::placeholder {
 [data-surface="fin"] .app-button-secondary { border-radius: 10px; border-color: rgb(var(--c-control-line)); }
 [data-surface="fin"] .app-button-secondary:hover { background-color: rgb(var(--c-field)); border-color: rgb(var(--c-control-line)); }
 
+/* Forms: clearer labels, hints that pass the readability check, modals that follow the theme. */
+[data-surface="fin"] .app-field-label { color: rgb(var(--c-ink) / 0.85); }
+[data-surface="fin"] .app-field-hint { color: rgb(var(--c-muted)); }
+[data-surface="fin"] .shadow-modal { background-color: rgb(var(--c-surface)); border-radius: 16px; }
+
 /* Status chips: a dot plus the word, never colour alone. */
 [data-surface="fin"] .app-badge { gap: 0.375rem; }
 [data-surface="fin"] .app-badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background-color: currentColor; flex: none; }

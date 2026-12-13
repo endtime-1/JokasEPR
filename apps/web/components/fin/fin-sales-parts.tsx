@@ -125,11 +125,11 @@ export function LineEditor({ lines, onChange, income, taxCodes, disabled }: { li
           <button type="button" className="app-button-secondary" onClick={() => onChange([...lines, emptyLine(true)])}><Plus className="h-4 w-4" aria-hidden /> Add a charge</button>
         </div>
       )}
-      <div className="ml-auto w-full max-w-xs space-y-1.5 text-sm">
+      <div className="ml-auto w-full max-w-sm space-y-2 rounded-xl border border-line bg-field p-4 text-sm">
         <div className="flex justify-between"><span className="text-ink/60">Subtotal</span><span className="tabular-nums">{fmtPesewas(calc.subtotal)}</span></div>
         {calc.discountTotal > 0 && <div className="flex justify-between"><span className="text-ink/60">Discount</span><span className="tabular-nums">- {fmtPesewas(calc.discountTotal)}</span></div>}
         {calc.taxTotal > 0 && <div className="flex justify-between"><span className="text-ink/60">Tax</span><span className="tabular-nums">{fmtPesewas(calc.taxTotal)}</span></div>}
-        <div className="flex justify-between border-t border-line pt-1.5 text-base font-bold"><span>Total</span><span className="tabular-nums">{fmtPesewas(calc.total)}</span></div>
+        <div className="flex items-baseline justify-between border-t border-line pt-2.5 text-lg font-bold tracking-tight"><span>Total</span><span className="tabular-nums">{fmtPesewas(calc.total)}</span></div>
         {!calc.valid && !disabled && <p className="text-xs text-amber-700">Fill in a quantity and price on every line.</p>}
       </div>
     </div>
