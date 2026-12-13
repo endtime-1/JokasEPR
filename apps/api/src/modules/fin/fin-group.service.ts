@@ -4,6 +4,7 @@ import { BookUser, FinBooksService } from "./fin-books.service";
 import { FinFinancialReportsService } from "./fin-financial-reports.service";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas } from "./fin-money";
+import { toBaseAmount } from "./fin-fx-math";
 
 const words = (name: string) => name.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !["farm", "farms", "solution", "solutions", "company", "limited", "enterprise", "ventures"].includes(w));
 
@@ -49,11 +50,14 @@ export class FinGroupService {
         const other = books.find((b) => b.id !== book.id && looksLike(c.name, b.name));
         if (!other) continue;
         const [invoices, bills] = await Promise.all([
-          this.prisma.finInvoice.findMany({ where: { companyId: book.id, contactId: c.id, status: "SENT", issueDate: { lte: to } }, select: { issueDate: true, total: true, taxTotal: true, balanceDue: true } }),
-          this.prisma.finBill.findMany({ where: { companyId: book.id, contactId: c.id, status: "POSTED", billDate: { lte: to } }, select: { billDate: true, total: true, taxTotal: true, balanceDue: true } })
+          this.prisma.finInvoice.findMany({ where: { companyId: book.id, contactId: c.id, status: "SENT", issueDate: { lte: to } }, select: { issueDate: true, total: true, baseTotal: true, taxTotal: true, balanceDue: true } }),
+          this.prisma.finBill.findMany({ where: { companyId: book.id, contactId: c.id, status: "POSTED", billDate: { lte: to } }, select: { billDate: true, total: true, baseTotal: true, taxTotal: true, balanceDue: true } })
         ]);
-        const net = (list: { total: unknown; taxTotal: unknown }[]) => list.reduce((n, x) => n + decimalToPesewas(x.total as never) - decimalToPesewas(x.taxTotal as never), 0) / 100;
-        const open = (list: { balanceDue: unknown }[]) => list.reduce((n, x) => n + decimalToPesewas(x.balanceDue as never), 0) / 100;
+        // Every amount is counted in the base currency at the rate its document was booked, so a foreign-currency invoice is never added to cedis as if it were cedis.
+        type Doc = { total: unknown; baseTotal: unknown; taxTotal: unknown; balanceDue: unknown };
+        const inBase = (x: Doc, amount: number) => toBaseAmount({ total: decimalToPesewas(x.total as never), baseTotal: decimalToPesewas(x.baseTotal as never) }, amount);
+        const net = (list: Doc[]) => list.reduce((n, x) => n + inBase(x, decimalToPesewas(x.total as never) - decimalToPesewas(x.taxTotal as never)), 0) / 100;
+        const open = (list: Doc[]) => list.reduce((n, x) => n + inBase(x, decimalToPesewas(x.balanceDue as never)), 0) / 100;
         const row = {
           contactId: c.id,
           contact: c.name,

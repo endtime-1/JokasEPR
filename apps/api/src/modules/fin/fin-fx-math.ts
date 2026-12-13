@@ -63,6 +63,11 @@ export function openBalanceInBase(doc: { total: number; baseTotal: number; balan
   return Number(divRound(BigInt(doc.balanceDue) * BigInt(doc.baseTotal), BigInt(doc.total)));
 }
 
+/** Any part of a document's amount (its net, its tax, what is still owed) in the base currency, at the rate the document was booked. */
+export function toBaseAmount(doc: { total: number; baseTotal: number }, amount: number): number {
+  return openBalanceInBase({ total: doc.total, baseTotal: doc.baseTotal, balanceDue: amount });
+}
+
 /** Realised result of a receipt: positive is a gain. `received` is the base money in, `carrying` the receivable it cleared. */
 export const receiptFx = (received: number, carrying: number) => received - carrying;
 /** Realised result of a supplier payment: positive is a gain. `paid` is the base money out, `carrying` the payable it cleared. */

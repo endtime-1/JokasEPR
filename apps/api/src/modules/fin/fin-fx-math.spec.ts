@@ -1,4 +1,4 @@
-import { carryingBase, impliedRate, openBalanceInBase, paymentFx, rateText, receiptFx, revaluePayable, revalueReceivable, toBase } from "./fin-fx-math";
+import { carryingBase, impliedRate, openBalanceInBase, paymentFx, rateText, receiptFx, revaluePayable, revalueReceivable, toBase, toBaseAmount } from "./fin-fx-math";
 
 describe("fx math", () => {
   it("converts with half-up rounding and no float error", () => {
@@ -37,5 +37,13 @@ describe("fx math", () => {
     expect(paymentFx(160000, 150000)).toBe(-10000); // paid more cedis than booked
     expect(revalueReceivable(10000, 150000, "16")).toBe(10000);
     expect(revaluePayable(10000, 150000, "16")).toBe(-10000);
+  });
+  it("counts any part of a document in the base currency at its booked rate, and leaves base-currency and old documents alone", () => {
+    // USD 1,000.00 booked at 15 = 15,000.00 base: its 150.00 of tax is 2,250.00 and 400.00 still owed is 6,000.00
+    const usd = { total: 100_000, baseTotal: 1_500_000 };
+    expect(toBaseAmount(usd, 15_000)).toBe(225_000);
+    expect(toBaseAmount(usd, 40_000)).toBe(600_000);
+    expect(toBaseAmount({ total: 100_000, baseTotal: 100_000 }, 40_000)).toBe(40_000);
+    expect(toBaseAmount({ total: 100_000, baseTotal: 0 }, 40_000)).toBe(40_000);
   });
 });
