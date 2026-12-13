@@ -7,7 +7,7 @@ import { useAuth } from "../auth-context";
 import { EmptyState } from "../ui";
 import { Envelope, FinAccount, finGet, hasFinPermission } from "./fin-api";
 import { useFinHeader } from "./fin-shell";
-import { FinDashboardKpis } from "./fin-dashboard-kpis";
+import { FinHome } from "./fin-home";
 import { FinLiveSummary } from "./fin-live-summary";
 
 /** Shows its children only to users holding the permission; everyone else gets a clear "no access" page. */
@@ -51,7 +51,7 @@ type Periods = { lockedThrough: string | null };
 
 /** The finance landing page: a short setup checklist plus links to the areas. */
 export function FinDashboardPage() {
-  useFinHeader("Finance", "Your books at a glance");
+  useFinHeader();
   const { profile } = useAuth();
   const canSettings = hasFinPermission(profile, "fin.settings.view");
   const canAccounting = hasFinPermission(profile, "fin.accounting.view");
@@ -79,15 +79,16 @@ export function FinDashboardPage() {
 
   return (
     <FinGuard permission="fin.dashboard.view">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-[1180px] space-y-6">
+        <FinHome />
         <FinLiveSummary />
-        <FinDashboardKpis />
         {setupDone === false && (
           <Link href="/fin/setup" className="app-card flex items-center justify-between gap-3 border-l-4 border-amber-400 p-4 text-sm font-semibold text-ink hover:text-brand">
             <span>This company&apos;s finance setup is not finished.</span>
             <span className="shrink-0">Continue setup</span>
           </Link>
         )}
+        {steps.some((s) => s.done === false) && (
         <div className="app-card p-6">
           <h2 className="text-lg font-bold text-ink">Getting started</h2>
           <p className="mt-1 text-sm text-ink/60">This is your finance module&apos;s own set of books. Work through these steps in order.</p>
@@ -103,6 +104,7 @@ export function FinDashboardPage() {
             {steps.length === 0 && <li className="py-3 text-sm text-ink/60">Use the menu to open the areas you have access to.</li>}
           </ul>
         </div>
+        )}
       </div>
     </FinGuard>
   );

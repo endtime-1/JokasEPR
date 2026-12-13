@@ -1,0 +1,77 @@
+import { Injectable } from "@nestjs/common";
+import { PrismaService } from "../prisma/prisma.service";
+import { baseCurrencyOf } from "./fin-currency.service";
+import { openBalanceInBase } from "./fin-fx-math";
+import { dayString, parseDay } from "./fin-ledger.service";
+import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
+
+export type AttentionItem = { key: string; severity: "late" | "soon" | "info"; title: string; sub: string; href: string };
+
+const DAY_MS = 86_400_000;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const money = (code: string, pesewas: number) => `${code} ${Number(pesewasToDecimal(pesewas)).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * "Needs your attention": what is late or waiting, in one short list for the home page. Each item is counted only for a person
+ * who may act on it, and an item with nothing to do does not appear.
+ */
+@Injectable()
+export class FinAttentionService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(companyId: string, can: (permission: string) => boolean): Promise<{ items: AttentionItem[] }> {
+    const today = parseDay(new Date());
+    const weekAhead = new Date(today.getTime() + 7 * DAY_MS);
+    const base = await baseCurrencyOf(this.prisma, companyId);
+    const items: AttentionItem[] = [];
+
+    if (can("fin.sales.view")) {
+      const open = await this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", paymentStatus: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lt: today } }, select: { total: true, baseTotal: true, balanceDue: true } });
+      if (open.length > 0) {
+        const owed = open.reduce((n, r) => n + openBalanceInBase({ total: decimalToPesewas(r.total), baseTotal: decimalToPesewas(r.baseTotal), balanceDue: decimalToPesewas(r.balanceDue) }), 0);
+        items.push({ key: "late-invoices", severity: "late", title: `${plural(open.length, "invoice is", "invoices are")} past due`, sub: `${money(base, owed)} still unpaid`, href: "/fin/sales/invoices" });
+      }
+      const drafts = await this.prisma.finInvoice.findMany({ where: { companyId, status: "DRAFT" }, select: { createdAt: true } });
+      if (drafts.length > 0) {
+        const oldest = Math.max(...drafts.map((d) => Math.floor((today.getTime() - parseDay(d.createdAt).getTime()) / DAY_MS)));
+        items.push({ key: "draft-invoices", severity: "info", title: `${plural(drafts.length, "draft invoice", "draft invoices")} not sent`, sub: oldest > 0 ? `The oldest is ${plural(oldest, "day", "days")} old` : "Started today", href: "/fin/sales/invoices" });
+      }
+    }
+
+    if (can("fin.purchases.view")) {
+      const bills = await this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", paymentStatus: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lte: weekAhead } }, select: { total: true, baseTotal: true, balanceDue: true, dueDate: true } });
+      const owedIn = (rows: typeof bills) => rows.reduce((n, r) => n + openBalanceInBase({ total: decimalToPesewas(r.total), baseTotal: decimalToPesewas(r.baseTotal), balanceDue: decimalToPesewas(r.balanceDue) }), 0);
+      const late = bills.filter((b) => b.dueDate.getTime() < today.getTime());
+      const soon = bills.filter((b) => b.dueDate.getTime() >= today.getTime());
+      if (late.length > 0) items.push({ key: "late-bills", severity: "late", title: `${plural(late.length, "bill is", "bills are")} overdue`, sub: `${money(base, owedIn(late))} to pay`, href: "/fin/purchases" });
+      if (soon.length > 0) items.push({ key: "soon-bills", severity: "soon", title: `${plural(soon.length, "bill is", "bills are")} due in the next 7 days`, sub: `${money(base, owedIn(soon))} to pay`, href: "/fin/purchases/payment-run" });
+    }
+
+    if (can("fin.purchases.approve")) {
+      const [expenses, claims] = await Promise.all([
+        this.prisma.finExpense.count({ where: { companyId, status: "PENDING" } }),
+        this.prisma.finExpenseClaim.count({ where: { companyId, status: "SUBMITTED" } })
+      ]);
+      if (expenses > 0) items.push({ key: "pending-expenses", severity: "soon", title: `${plural(expenses, "expense is", "expenses are")} waiting for approval`, sub: "Someone other than the person who entered it must approve", href: "/fin/purchases/expenses" });
+      if (claims > 0) items.push({ key: "pending-claims", severity: "soon", title: `${plural(claims, "staff claim is", "staff claims are")} waiting for approval`, sub: "Check the receipts, then approve or send back", href: "/fin/purchases/claims" });
+    }
+
+    if (can("fin.accounting.view")) {
+      const waiting = await this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING" } });
+      if (waiting > 0) items.push({ key: "inbox", severity: "soon", title: `${plural(waiting, "item is", "items are")} in the approval inbox`, sub: "Money recorded elsewhere, waiting to be accepted", href: "/fin/inbox" });
+    }
+
+    if (can("fin.payroll.view") && today.getUTCDate() >= 20) {
+      const period = dayString(today).slice(0, 7);
+      const [rates, run] = await Promise.all([this.prisma.finPayRate.count({ where: { companyId } }), this.prisma.finPayRun.findFirst({ where: { companyId, periodKey: period }, select: { id: true } })]);
+      if (rates > 0 && !run) {
+        const month = today.toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+        items.push({ key: "payroll", severity: "info", title: `Payroll for ${month} has not been started`, sub: "Start the pay run before pay day", href: "/fin/payroll" });
+      }
+    }
+
+    const order = { late: 0, soon: 1, info: 2 } as const;
+    items.sort((a, b) => order[a.severity] - order[b.severity]);
+    return { items };
+  }
+}

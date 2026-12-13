@@ -360,6 +360,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
   }
 
   const items = visibleNav(profile);
+  const section = sectionOf(items, pathname);
   const newItems = NEW_ITEMS.filter((n) => hasFinPermission(profile, n.permission));
 
   return (
@@ -400,12 +401,7 @@ export function FinShell({ children }: { children: React.ReactNode }) {
           <Link href="/dashboard" className="flex items-center gap-2 lg:hidden">
             <BrandLogo className="h-7 w-7 rounded-lg" />
           </Link>
-          {header.title && (
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-bold tracking-tight text-ink lg:text-lg">{header.title}</h1>
-              {header.subtitle && <p className="hidden truncate text-xs text-muted lg:block">{header.subtitle}</p>}
-            </div>
-          )}
+          {header.title && <p className="min-w-0 truncate text-base font-bold tracking-tight text-ink lg:hidden">{header.title}</p>}
           <div className="flex-1" />
           <div className="hidden lg:block"><FinBookSwitcher compact /></div>
           <QuickJump items={items} />
@@ -416,6 +412,13 @@ export function FinShell({ children }: { children: React.ReactNode }) {
         <SectionTabs items={items} />
         </div>
         <main className="mx-auto w-full max-w-[1500px] px-4 pb-24 pt-5 lg:px-8 lg:pb-10">
+          {header.title && (
+            <div className="mb-5 hidden lg:block print:block">
+              {section && section.href !== "/fin" && section.label !== header.title && <p className="mb-1 text-[13px] text-muted">{section.label}</p>}
+              <h1 className="text-2xl font-bold tracking-tight text-ink">{header.title}</h1>
+              {header.subtitle && <p className="mt-1 text-sm text-muted">{header.subtitle}</p>}
+            </div>
+          )}
           <HeaderContext.Provider value={setHeader}>{children}</HeaderContext.Provider>
         </main>
         </div>
