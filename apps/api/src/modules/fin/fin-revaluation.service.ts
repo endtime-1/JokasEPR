@@ -37,6 +37,15 @@ export class FinRevaluationService {
     return [...receipts, ...credits.map((c) => ({ invoiceId: c.invoiceId, amount: c.appliedToInvoice, baseAmount: c.baseApplied }))];
   }
 
+  /** Payments and debit notes that cleared foreign bills by the closing day, as one list of (bill, foreign amount, base value). */
+  private async paymentAndDebitClearings(billIds: string[], asAt: Date) {
+    const [payments, debits] = await Promise.all([
+      this.prisma.finBillAllocation.findMany({ where: { billId: { in: billIds }, payment: { status: "POSTED", paymentDate: { lte: asAt } } }, select: { billId: true, amount: true, baseAmount: true } }),
+      this.prisma.finDebitNote.findMany({ where: { billId: { in: billIds }, status: "POSTED", debitDate: { lte: asAt } }, select: { billId: true, total: true, baseApplied: true } })
+    ]);
+    return [...payments, ...debits.map((d) => ({ billId: d.billId, amount: d.total, baseAmount: d.baseApplied }))];
+  }
+
   /** What revaluing at the closing rates would post. Nothing is saved. */
   async preview(companyId: string, asAtStr: string, typed: Record<string, string | number> = {}) {
     const asAt = parseDay(asAtStr);
@@ -50,7 +59,7 @@ export class FinRevaluationService {
     // What was already paid by the closing day (a later payment does not change the position on that day).
     const [recAllocs, billAllocs] = await Promise.all([
       invoices.length ? this.receiptAndCreditClearings(invoices.map((i) => i.id), asAt) : [],
-      bills.length ? this.prisma.finBillAllocation.findMany({ where: { billId: { in: bills.map((b) => b.id) }, payment: { status: "POSTED", paymentDate: { lte: asAt } } }, select: { billId: true, amount: true, baseAmount: true } }) : []
+      bills.length ? this.paymentAndDebitClearings(bills.map((b) => b.id), asAt) : []
     ]);
     const paid = (rows: { amount: unknown; baseAmount: unknown }[]) => ({ foreign: rows.reduce((n, r) => n + decimalToPesewas(r.amount as never), 0), base: rows.reduce((n, r) => n + decimalToPesewas(r.baseAmount as never), 0) });
 

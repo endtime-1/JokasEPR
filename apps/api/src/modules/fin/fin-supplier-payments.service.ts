@@ -5,7 +5,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { PayBillsDto } from "./dto/fin-purchases.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import { FinBillsService } from "./fin-bills.service";
-import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
+import { baseCurrencyOf, resolveRate, clearedOnBill } from "./fin-currency.service";
 import { carryingBase, impliedRate, paymentFx, rateText, toBase } from "./fin-fx-math";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
@@ -106,12 +106,7 @@ export class FinSupplierPaymentsService {
         let carryingTotal = 0;
         for (const a of allocs) {
           const b = byId.get(a.billId)!;
-          const done = await tx.finBillAllocation.aggregate({ where: { billId: a.billId, payment: { status: "POSTED" } }, _sum: { amount: true, baseAmount: true } });
-          const c = carryingBase(
-            { total: decimalToPesewas(b.total), baseTotal: decimalToPesewas(b.baseTotal) },
-            { foreign: decimalToPesewas(done._sum.amount ?? 0), base: decimalToPesewas(done._sum.baseAmount ?? 0) },
-            a.amount
-          );
+          const c = carryingBase({ total: decimalToPesewas(b.total), baseTotal: decimalToPesewas(b.baseTotal) }, await clearedOnBill(tx, a.billId), a.amount);
           carrying.set(a.billId, c);
           carryingTotal += c;
         }

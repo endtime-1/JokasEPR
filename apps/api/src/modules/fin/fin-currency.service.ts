@@ -136,3 +136,13 @@ export async function clearedOnInvoice(db: FinDb | PrismaService, invoiceId: str
   const p = (v: unknown) => Math.round(Number(v ?? 0) * 100);
   return { foreign: p(receipts._sum.amount) + p(credits._sum.appliedToInvoice), base: p(receipts._sum.baseAmount) + p(credits._sum.baseApplied) };
 }
+
+/** The supplier-side twin of clearedOnInvoice: payments and debit notes together, in the bill's currency and in base value. */
+export async function clearedOnBill(db: FinDb | PrismaService, billId: string): Promise<{ foreign: number; base: number }> {
+  const [payments, debits] = await Promise.all([
+    db.finBillAllocation.aggregate({ where: { billId, payment: { status: "POSTED" } }, _sum: { amount: true, baseAmount: true } }),
+    db.finDebitNote.aggregate({ where: { billId, status: "POSTED" }, _sum: { total: true, baseApplied: true } })
+  ]);
+  const p = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+  return { foreign: p(payments._sum.amount) + p(debits._sum.total), base: p(payments._sum.baseAmount) + p(debits._sum.baseApplied) };
+}

@@ -9349,6 +9349,8 @@ model FinDebitNote {
   reason         String      @db.VarChar(300)
   taxTotal       Decimal     @default(0) @db.Decimal(15, 2)
   total          Decimal     @db.Decimal(15, 2)
+  // For a debit note on a foreign-currency bill: the base-currency value it took off the amount owed.
+  baseApplied    Decimal     @default(0) @db.Decimal(15, 2)
   status         FinDocState @default(POSTED)
   journalEntryId String?     @db.VarChar(36)
   voidedAt       DateTime?

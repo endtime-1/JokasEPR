@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateDebitNoteDto } from "./dto/fin-purchases.dto";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
-import { baseCurrencyOf } from "./fin-currency.service";
+import { baseCurrencyOf, clearedOnBill } from "./fin-currency.service";
+import { toBase } from "./fin-fx-math";
 import { FinBillsService, isOpeningBillRef } from "./fin-bills.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
@@ -58,7 +59,7 @@ export class FinDebitNotesService {
       const bill = await tx.finBill.findFirst({ where: { id: dto.billId, companyId }, include: { lines: true, contact: { select: { name: true } } } });
       if (!bill) throw new BadRequestException("That bill does not exist.");
       if (bill.status !== "POSTED") throw new BadRequestException("A debit note can only be raised against a posted bill.");
-      if (bill.currency !== (await baseCurrencyOf(tx, companyId))) throw new BadRequestException(`${bill.number} is in ${bill.currency}. Debit notes on foreign-currency bills are not supported yet: void the bill (if nothing was paid) and post a corrected one.`);
+      const isForeign = bill.currency !== (await baseCurrencyOf(tx, companyId));
       if (isOpeningBillRef(bill.externalRef)) throw new BadRequestException("An opening balance has no goods to send back. Correct it on the Opening Balances screen.");
       const date = parseDay(dto.debitDate);
       if (date.getTime() < bill.billDate.getTime()) throw new BadRequestException(`The debit note cannot be dated before the bill (${dayString(bill.billDate)}).`);
@@ -81,7 +82,7 @@ export class FinDebitNotesService {
 
       const seen = new Set<string>();
       const noteId = randomUUID();
-      type Prepared = { id: string; billLineId: string; description: string; quantity: string; cost: number; tax: number; tracked: boolean; itemId: string | null; qtyMilli: number; creditTo: FinPostLine };
+      type Prepared = { baseCost: number; baseTax: number; id: string; billLineId: string; description: string; quantity: string; cost: number; tax: number; tracked: boolean; itemId: string | null; qtyMilli: number; creditTo: FinPostLine };
       const prepared: Prepared[] = [];
       for (let i = 0; i < dto.lines.length; i++) {
         const d = dto.lines[i];
@@ -127,7 +128,7 @@ export class FinDebitNotesService {
         else if (bl.accountId) creditTo = { accountId: bl.accountId, description: "Purchases credited" };
         else if (item?.cogsAccountId) creditTo = { accountId: item.cogsAccountId, description: "Purchases credited" };
         else creditTo = { role: "purchases", description: "Purchases credited" };
-        prepared.push({ id: randomUUID(), billLineId: bl.id, description: bl.description, quantity: (qtyUnits / 10_000).toFixed(4), cost, tax, tracked, itemId: item?.id ?? null, qtyMilli: tracked && hasQty ? qtyToMilli((qtyUnits / 10_000).toFixed(4), `${label} quantity`) : 0, creditTo });
+        prepared.push({ baseCost: 0, baseTax: 0, id: randomUUID(), billLineId: bl.id, description: bl.description, quantity: (qtyUnits / 10_000).toFixed(4), cost, tax, tracked, itemId: item?.id ?? null, qtyMilli: tracked && hasQty ? qtyToMilli((qtyUnits / 10_000).toFixed(4), `${label} quantity`) : 0, creditTo });
       }
 
       const costSum = prepared.reduce((s, p) => s + p.cost, 0);
@@ -149,25 +150,54 @@ export class FinDebitNotesService {
         credits.set(key, e);
       }
       const note = `${number} ${bill.contact.name}`;
+      // A foreign-currency bill: everything comes off at the bill's own rate. When this clears the last of the bill, the payable
+      // is cleared exactly (any rounding pesewa goes on the first line, and the stock moves at that same figure so they agree).
+      let payableDebit = total;
+      let baseTaxSum = taxSum;
+      if (isForeign) {
+        const rate = bill.exchangeRate.toString();
+        for (const p of prepared) {
+          p.baseCost = toBase(p.cost, rate);
+          p.baseTax = toBase(p.tax, rate);
+        }
+        const sum = prepared.reduce((n, p) => n + p.baseCost + p.baseTax, 0);
+        const cleared = await clearedOnBill(tx, bill.id);
+        const last = cleared.foreign + total >= decimalToPesewas(bill.total);
+        payableDebit = last ? decimalToPesewas(bill.baseTotal) - cleared.base : sum;
+        const diff = payableDebit - sum;
+        if (diff !== 0) {
+          const first = prepared.find((p) => p.baseCost > 0) ?? prepared[0];
+          if (first.baseCost > 0) first.baseCost += diff;
+          else first.baseTax += diff;
+        }
+        baseTaxSum = prepared.reduce((n, p) => n + p.baseTax, 0);
+        credits.clear();
+        for (const p of prepared) {
+          const key = p.creditTo.accountId ?? `role:${p.creditTo.role}`;
+          const e = credits.get(key) ?? { line: p.creditTo, cost: 0 };
+          e.cost += p.baseCost;
+          credits.set(key, e);
+        }
+      }
       const entry = await this.ledger.post(
         {
-          companyId, userId, entryDate: date, description: `Debit note ${number} - ${bill.contact.name} (bill ${bill.number})`, sourceModule: "FIN_DEBIT_NOTE", sourceId: noteId, meta,
+          companyId, userId, entryDate: date, description: `Debit note ${number} - ${bill.contact.name} (bill ${bill.number})${isForeign ? ` (${bill.currency} ${pesewasToDecimal(total)})` : ""}`, sourceModule: "FIN_DEBIT_NOTE", sourceId: noteId, meta,
           lines: [
-            { role: "payable", debit: pesewasToDecimal(total), description: note },
+            { role: "payable", debit: pesewasToDecimal(payableDebit), description: note },
             ...[...credits.values()].filter((c) => c.cost > 0).map((c) => ({ ...c.line, credit: pesewasToDecimal(c.cost) })),
-            ...(taxSum > 0 ? [{ role: "tax_payable", credit: pesewasToDecimal(taxSum), description: "Tax claimed back on purchases, credited" } as FinPostLine] : [])
+            ...(baseTaxSum > 0 ? [{ role: "tax_payable", credit: pesewasToDecimal(baseTaxSum), description: "Tax claimed back on purchases, credited" } as FinPostLine] : [])
           ]
         },
         tx
       );
       await tx.finDebitNote.create({
         data: {
-          id: noteId, companyId, number, billId: bill.id, contactId: bill.contactId, debitDate: date, reason: dto.reason.trim(), taxTotal: pesewasToDecimal(taxSum), total: pesewasToDecimal(total), journalEntryId: entry.id, createdById: userId,
+          id: noteId, companyId, number, billId: bill.id, contactId: bill.contactId, debitDate: date, reason: dto.reason.trim(), taxTotal: pesewasToDecimal(taxSum), total: pesewasToDecimal(total), baseApplied: pesewasToDecimal(isForeign ? payableDebit : 0), journalEntryId: entry.id, createdById: userId,
           lines: { create: prepared.map((p) => ({ id: p.id, billLineId: p.billLineId, description: p.description, quantity: p.quantity, net: pesewasToDecimal(p.cost), tax: pesewasToDecimal(p.tax), total: pesewasToDecimal(p.cost + p.tax) })) }
         }
       });
       for (const p of prepared.filter((x) => x.tracked && x.qtyMilli > 0)) {
-        const moved = await this.stock.move(tx, { companyId, itemId: p.itemId!, date, type: "PURCHASE_RETURN", quantityMilli: -p.qtyMilli, outValuePesewas: p.cost, sourceModule: "FIN_DEBIT_LINE", sourceId: p.id, reference: number, notes: `Sent back to ${bill.contact.name}: ${p.description}`, userId });
+        const moved = await this.stock.move(tx, { companyId, itemId: p.itemId!, date, type: "PURCHASE_RETURN", quantityMilli: -p.qtyMilli, outValuePesewas: isForeign ? p.baseCost : p.cost, sourceModule: "FIN_DEBIT_LINE", sourceId: p.id, reference: number, notes: `Sent back to ${bill.contact.name}: ${p.description}`, userId });
         if (moved.created) await this.stock.linkJournal(tx, moved.id, entry.id);
       }
       await this.bills.adjustBalance(tx, companyId, bill.id, { debited: total });
@@ -184,6 +214,9 @@ export class FinDebitNotesService {
       const d = await tx.finDebitNote.findFirstOrThrow({ where: { id, companyId }, include: { lines: true, bill: { select: { number: true, billDate: true } } } });
       const today = parseDay(new Date());
       const moves = await tx.finStockMovement.findMany({ where: { companyId, sourceModule: "FIN_DEBIT_LINE", sourceId: { in: d.lines.map((l) => l.id) } } });
+      if (decimalToPesewas(d.baseApplied) > 0 && (await tx.finBillAllocation.count({ where: { billId: d.billId, payment: { status: "POSTED", createdAt: { gt: d.createdAt } } } })) > 0) {
+        throw new BadRequestException(`Payments were recorded on bill ${d.bill.number} after this debit note, and they were worked out with it in place. Void those payments first, then this debit note.`);
+      }
       const reversal = d.journalEntryId ? await this.ledger.reverse(companyId, userId, d.journalEntryId, `Debit note ${d.number} voided: ${reason}`, meta, tx) : null;
       for (const m of moves) {
         const back = await this.stock.move(tx, { companyId, itemId: m.itemId, date: today > d.debitDate ? today : d.debitDate, type: "PURCHASE", quantityMilli: -qtyToMilli(m.quantity.toString()), valuePesewas: Math.abs(decimalToPesewas(m.value)), sourceModule: "FIN_DEBIT_VOID", sourceId: m.sourceId, reference: d.number, notes: `Debit note ${d.number} voided`, userId });

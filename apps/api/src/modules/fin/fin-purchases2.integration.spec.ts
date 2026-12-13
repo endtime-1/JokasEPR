@@ -306,7 +306,7 @@ maybe("finance v2 purchases slice 2 (real database)", () => {
       for (let i = 0; i < 5; i++) await attachments.add(c.companyId, maker, "EXPENSE", e.id, { originalname: `f${i}.pdf`, buffer: pdf }, meta);
       await expect(attachments.add(c.companyId, maker, "EXPENSE", e.id, { originalname: "f6.pdf", buffer: pdf }, meta)).rejects.toThrow(/at most 5/);
       await expect(attachments.list(other.companyId, "EXPENSE", e.id)).rejects.toThrow(/does not exist/);
-      await expect(attachments.add(c.companyId, maker, "INVOICE", e.id, { originalname: "a.pdf", buffer: pdf }, meta)).rejects.toThrow(/bills, expenses and debit notes/);
+      await expect(attachments.add(c.companyId, maker, "INVOICE", e.id, { originalname: "a.pdf", buffer: pdf }, meta)).rejects.toThrow(/bills, expenses, debit notes and staff claims/);
       const stored = (await attachments.list(c.companyId, "EXPENSE", e.id))[0];
       await expect(attachments.download(other.companyId, stored.id)).rejects.toThrow(/not found/);
     });

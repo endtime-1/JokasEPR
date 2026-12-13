@@ -10,6 +10,8 @@ import { FinBillsService } from "./fin-bills.service";
 import { FinContactsService } from "./fin-contacts.service";
 import { FinCreditNotesService } from "./fin-credit-notes.service";
 import { FinCurrencyService } from "./fin-currency.service";
+import { FinDebitNotesService } from "./fin-debit-notes.service";
+import { FinItemsService } from "./fin-items.service";
 import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
@@ -35,6 +37,8 @@ maybe("multi-currency (real database)", () => {
   let receipts: FinCustomerPaymentsService;
   let supplierPay: FinSupplierPaymentsService;
   let credits: FinCreditNotesService;
+  let debits: FinDebitNotesService;
+  let items: FinItemsService;
   let statements: FinStatementService;
   let reval: FinRevaluationService;
   let reports: FinReportsService;
@@ -55,7 +59,10 @@ maybe("multi-currency (real database)", () => {
     const ledger = new FinLedgerService(p, numbering, audit);
     reports = new FinReportsService(p);
     invoices = new FinInvoicesService(p, audit, numbering, ledger, tax);
-    bills = new FinBillsService(p, audit, numbering, ledger, tax, new FinStockService(p));
+    const stock = new FinStockService(p);
+    bills = new FinBillsService(p, audit, numbering, ledger, tax, stock);
+    debits = new FinDebitNotesService(p, audit, numbering, ledger, bills, stock);
+    items = new FinItemsService(p, audit, ledger, stock);
     receipts = new FinCustomerPaymentsService(p, audit, numbering, ledger, invoices);
     supplierPay = new FinSupplierPaymentsService(p, audit, numbering, ledger, bills);
     credits = new FinCreditNotesService(p, audit, numbering, ledger, invoices);
@@ -296,5 +303,60 @@ maybe("multi-currency (real database)", () => {
     const st = await statements.build(c.companyId, c.customer.id, ymd(-60), ymd(0), "USD");
     expect(st.rows.some((r) => r.type === "CREDIT_NOTE")).toBe(true);
     expect(st.closingBalance).toBe("800.00");
+  });
+
+  async function tenBags(c: Ctx, itemId?: string) {
+    const d = await bills.createDraft(c.companyId, user, { contactId: c.supplier.id, billDate: ymd(-30), currency: "USD", lines: [{ description: "Maize", quantity: 10, unitCost: "100", ...(itemId ? { itemId } : {}) }] } as never, meta);
+    await bills.post(c.companyId, user, d.id, meta);
+    return bills.get(c.companyId, d.id);
+  }
+  const debit = (c: Ctx, b: Awaited<ReturnType<typeof tenBags>>, line: { quantity?: string; amount?: string }) => debits.create(c.companyId, user, { billId: b.id, debitDate: ymd(-2), reason: "Short delivery", lines: [{ billLineId: b.lines[0].id, ...line }] } as never, meta);
+
+  it("takes a price credit off a foreign bill at its own rate, and the last payment clears exactly what is left", async () => {
+    const c = await setup();
+    const b = await tenBags(c); // USD 1,000 at 15 = 15,000 owed
+    expect(await balance(c, "2110")).toBe(-15000);
+    const d = await debit(c, b, { amount: "200" }); // USD 200 = 3,000 cedis
+    expect(d).toMatchObject({ total: "200.00" });
+    expect(await balance(c, "2110")).toBe(-12000);
+    expect(await bills.get(c.companyId, b.id)).toMatchObject({ debitedAmount: "200.00", balanceDue: "800.00" });
+    await balanced(c);
+    // the bank took 12,800 cedis for the 800 dollars left: 800 more than the 12,000 carried, so a loss
+    const p = await supplierPay.pay(c.companyId, user, { contactId: c.supplier.id, paymentDate: ymd(-1), method: "BANK_TRANSFER", paidFromAccountId: c.bank, currency: "USD", baseAmount: "12800.00", allocations: [{ billId: b.id, amount: "800.00" }] } as never, meta);
+    expect(p).toMatchObject({ fxGainLoss: "-800.00" });
+    expect(await balance(c, "2110")).toBe(0);
+    expect(await balance(c, "6990")).toBe(800);
+    await balanced(c);
+  });
+
+  it("sends foreign-bill goods back: stock leaves at the cedi cost it came in at, and voiding puts it all back", async () => {
+    const c = await setup();
+    const maize = await items.create(c.companyId, user, { sku: `MZ-${randomUUID().slice(0, 6)}`, name: "Maize bag", unit: "bag", sellPrice: "0", trackStock: true } as never, meta);
+    const b = await tenBags(c, maize.id); // USD 1,000 at 15 = 15,000 of stock
+    const inv = (await prisma.finAccount.findFirstOrThrow({ where: { companyId: c.companyId, systemRole: "inventory" } })).code;
+    expect(await balance(c, inv)).toBe(15000);
+    const d = await debit(c, b, { quantity: "4" }); // USD 400 = 6,000 cedis
+    expect(d.total).toBe("400.00");
+    expect(await balance(c, inv)).toBe(9000);
+    expect(await balance(c, "2110")).toBe(-9000);
+    const item = await prisma.finItem.findFirstOrThrow({ where: { id: maize.id } });
+    expect(Number(item.qtyOnHand)).toBe(6);
+    expect(Number(item.stockValue)).toBe(9000);
+    await balanced(c);
+    await debits.voidNote(c.companyId, user, d.id, "Sent back by mistake", meta);
+    expect(await balance(c, inv)).toBe(15000);
+    expect(await balance(c, "2110")).toBe(-15000);
+    expect(Number((await prisma.finItem.findFirstOrThrow({ where: { id: maize.id } })).stockValue)).toBe(15000);
+  });
+
+  it("refuses a foreign debit note bigger than the bill still owes, and a void that a later payment depends on", async () => {
+    const c = await setup();
+    const b = await tenBags(c);
+    await expect(debit(c, b, { amount: "1500" })).rejects.toThrow(/still owes|more than/i);
+    const d = await debit(c, b, { amount: "100" });
+    await supplierPay.pay(c.companyId, user, { contactId: c.supplier.id, paymentDate: ymd(-1), method: "BANK_TRANSFER", paidFromAccountId: c.bank, currency: "USD", baseAmount: "13500.00", allocations: [{ billId: b.id, amount: "900.00" }] } as never, meta);
+    await expect(debits.voidNote(c.companyId, user, d.id, "Mistake", meta)).rejects.toThrow(/void those payments first/i);
+    expect(await balance(c, "2110")).toBe(0);
+    await balanced(c);
   });
 });
