@@ -29,7 +29,7 @@ export class FinAttentionService {
       const open = await this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", paymentStatus: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lt: today } }, select: { total: true, baseTotal: true, balanceDue: true } });
       if (open.length > 0) {
         const owed = open.reduce((n, r) => n + openBalanceInBase({ total: decimalToPesewas(r.total), baseTotal: decimalToPesewas(r.baseTotal), balanceDue: decimalToPesewas(r.balanceDue) }), 0);
-        items.push({ key: "late-invoices", severity: "late", title: `${plural(open.length, "invoice is", "invoices are")} past due`, sub: `${money(base, owed)} still unpaid`, href: "/fin/sales/invoices" });
+        items.push({ key: "late-invoices", severity: "late", title: `${plural(open.length, "invoice is", "invoices are")} past due`, sub: `${money(base, owed)} still unpaid`, href: "/fin/sales/follow-up" });
       }
       const drafts = await this.prisma.finInvoice.findMany({ where: { companyId, status: "DRAFT" }, select: { createdAt: true } });
       if (drafts.length > 0) {

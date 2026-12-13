@@ -55,6 +55,7 @@ const NAV: NavItem[] = [
     permission: "fin.sales.view",
     children: [
       { href: "/fin/sales/invoices", label: "Invoices" },
+      { href: "/fin/sales/follow-up", label: "Follow up" },
       { href: "/fin/sales/quotes", label: "Quotes" },
       { href: "/fin/sales/receipts", label: "Receipts" },
       { href: "/fin/sales/credit-notes", label: "Credit notes" },
