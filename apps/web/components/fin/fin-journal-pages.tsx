@@ -9,6 +9,7 @@ import { Badge, ConfirmModal, Modal, Spinner } from "../ui";
 import { ACCOUNT_TYPES, FinAccount, JournalEntry, TYPE_LABEL, amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
+import { CostCentreCell, useCostCentres } from "./fin-cost-centre-ui";
 
 const control = "app-control w-full";
 
@@ -122,10 +123,10 @@ export function FinJournalsPage() {
 
 // ─── Editor / viewer ─────────────────────────────────────────────────────────
 
-type EditLine = { key: number; accountId: string; debit: string; credit: string; description: string };
+type EditLine = { key: number; accountId: string; debit: string; credit: string; description: string; costCentreId: string };
 
 let lineKey = 1;
-const emptyLine = (): EditLine => ({ key: lineKey++, accountId: "", debit: "", credit: "", description: "" });
+const emptyLine = (): EditLine => ({ key: lineKey++, accountId: "", debit: "", credit: "", description: "", costCentreId: "" });
 
 /** Exact pesewa maths on the client too, so the balance indicator never shows float noise. */
 function toPesewas(s: string): number | null {
@@ -160,7 +161,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
     setDate(e.entryDate.slice(0, 10));
     setDescription(e.description);
     setNotes(e.notes ?? "");
-    setLines((e.lines ?? []).map((l) => ({ key: lineKey++, accountId: l.accountId, debit: num(l.debit) ? l.debit : "", credit: num(l.credit) ? l.credit : "", description: l.description ?? "" })));
+    setLines((e.lines ?? []).map((l) => ({ key: lineKey++, accountId: l.accountId, debit: num(l.debit) ? l.debit : "", credit: num(l.credit) ? l.credit : "", description: l.description ?? "", costCentreId: l.costCentreId ?? "" })));
   }, []);
 
   useEffect(() => {
@@ -202,6 +203,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
   const bothSides = filled.some((l) => toPesewas(l.debit) && toPesewas(l.credit));
   const balanced = !totals.invalid && totals.debit === totals.credit && totals.debit > 0 && filled.length >= 2 && !bothSides && filled.every((l) => l.accountId);
 
+  const centres = useCostCentres();
   const setLine = (key: number, patch: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   function body() {
@@ -209,7 +211,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
       entryDate: date,
       description: description.trim(),
       notes: notes.trim() || undefined,
-      lines: filled.map((l) => ({ accountId: l.accountId, debit: l.debit.trim() || undefined, credit: l.credit.trim() || undefined, description: l.description.trim() || undefined }))
+      lines: filled.map((l) => ({ accountId: l.accountId, debit: l.debit.trim() || undefined, credit: l.credit.trim() || undefined, description: l.description.trim() || undefined, costCentreId: l.costCentreId || undefined }))
     };
   }
 
@@ -295,6 +297,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
               <tr>
                 <th className="px-3 py-3">Account</th>
                 <th className="px-3 py-3">Memo</th>
+                {centres.length > 0 && <th className="w-32 px-3 py-3">Cost centre</th>}
                 <th className="w-36 px-3 py-3 text-right">Debit</th>
                 <th className="w-36 px-3 py-3 text-right">Credit</th>
                 {editable && <th className="w-10" />}
@@ -320,6 +323,7 @@ export function FinJournalDetailPage({ id }: { id?: string }) {
                   <td className="px-3 py-2">
                     {editable ? <input className="app-control w-full" value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} maxLength={240} aria-label="Memo" /> : l.description}
                   </td>
+                  {centres.length > 0 && <td className="px-3 py-2">{editable ? <CostCentreCell value={l.costCentreId} centres={centres} onChange={(id) => setLine(l.key, { costCentreId: id })} /> : (centres.find((c) => c.id === l.costCentreId)?.code ?? "")}</td>}
                   <td className="px-3 py-2 text-right">
                     {editable ? <input className="app-control w-full text-right tabular-nums" inputMode="decimal" value={l.debit} onChange={(e) => setLine(l.key, { debit: e.target.value, credit: e.target.value ? "" : l.credit })} aria-label="Debit" /> : <span className="tabular-nums">{l.debit ? amount(num(l.debit)) : ""}</span>}
                   </td>

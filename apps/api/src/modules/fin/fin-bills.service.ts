@@ -7,6 +7,7 @@ import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
 import { openBalanceInBase, rateText, toBase } from "./fin-fx-math";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
+import { assertCostCentre } from "./fin-cost-centres.service";
 import { FinNumberingService } from "./fin-numbering.service";
 import { isControlRole } from "./fin-control-roles";
 import { DocTotals, LineMoney, addDays, computeLine, parsePercent, parseQuantity, sumLines } from "./fin-sales-math";
@@ -173,6 +174,7 @@ export class FinBillsService {
         taxTotal: pesewasToDecimal(totals.taxTotal),
         total: pesewasToDecimal(totals.total),
         balanceDue: pesewasToDecimal(totals.total),
+        costCentreId: await assertCostCentre(db, companyId, dto.costCentreId),
         notes: dto.notes?.trim() || null,
         externalRef: extra.externalRef ?? null,
         createdById: userId,
@@ -195,6 +197,7 @@ export class FinBillsService {
       if (dueDate.getTime() < billDate.getTime()) throw new BadRequestException("The due date cannot be before the bill date.");
       const data: Prisma.FinBillUncheckedUpdateInput = { contactId, billDate, dueDate, updatedById: userId };
       if (dto.supplierRef !== undefined) data.supplierRef = dto.supplierRef?.trim() || null;
+      if (dto.costCentreId !== undefined) data.costCentreId = await assertCostCentre(tx, companyId, dto.costCentreId);
       if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
       // Currency and rate: re-worked when either was sent or the date moved; otherwise kept as it was.
       if (dto.currency !== undefined || dto.exchangeRate !== undefined || dto.billDate) {
@@ -271,6 +274,8 @@ export class FinBillsService {
       else if (l.accountId) line = { accountId: l.accountId, description: "Purchases" };
       else if (item?.cogsAccountId) line = { accountId: item.cogsAccountId, description: "Purchases" };
       else line = { role: "purchases", description: "Purchases" };
+      // Stock bought is an asset, not a cost: only costs carry the cost centre.
+      if (!tracked && bill.costCentreId) line = { ...line, costCentreId: bill.costCentreId };
       const key = line.accountId ?? `role:${line.role}`;
       const entry = costs.get(key) ?? { line, cost: 0 };
       entry.cost += cost;

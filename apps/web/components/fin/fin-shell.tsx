@@ -135,6 +135,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/flock-costs", label: "Flock Costs" },
       { href: "/fin/reports/tax", label: "VAT and Levies" },
       { href: "/fin/reports/withholding", label: "Withholding Tax" },
+      { href: "/fin/reports/cost-centres", label: "Profit by Cost Centre" },
       { href: "/fin/reports/general-ledger", label: "General Ledger" }
     ]
   },
@@ -148,6 +149,7 @@ const NAV: NavItem[] = [
       { href: "/fin/settings/companies", label: "Companies" },
       { href: "/fin/settings/tax", label: "Tax" },
       { href: "/fin/settings/currencies", label: "Currencies & Rates" },
+      { href: "/fin/settings/cost-centres", label: "Cost Centres" },
       { href: "/fin/settings/integrations", label: "Integrations" },
       { href: "/fin/settings/audit-log", label: "Audit Log" }
     ]

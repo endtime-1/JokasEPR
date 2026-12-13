@@ -7,6 +7,7 @@ import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import { isControlRole } from "./fin-control-roles";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, toPesewas } from "./fin-money";
+import { assertCostCentre } from "./fin-cost-centres.service";
 import { FinNumberingService } from "./fin-numbering.service";
 import { taxOnNet } from "./fin-tax-math";
 import { FinTaxService } from "./fin-tax.service";
@@ -105,6 +106,7 @@ export class FinExpensesService {
       if (!payee) throw new BadRequestException("Say who was paid: choose a supplier or type a name.");
 
       await this.checkAccounts(tx, companyId, dto.accountId, dto.paidFromAccountId);
+      const costCentreId = await assertCostCentre(tx, companyId, dto.costCentreId);
 
       let rate = "0.0000";
       let recoverable = false;
@@ -125,7 +127,7 @@ export class FinExpensesService {
       const id = randomUUID();
       const number = await this.numbering.next(companyId, "EXPENSE", tx, date);
       const base = {
-        id, companyId, number, contactId, payeeName: payee.slice(0, 160), expenseDate: date, accountId: dto.accountId,
+        id, companyId, number, contactId, payeeName: payee.slice(0, 160), expenseDate: date, accountId: dto.accountId, costCentreId,
         description: dto.description.trim(), amount: pesewasToDecimal(net), taxCodeId: dto.taxCodeId ?? null, taxRatePercent: rate, taxRecoverable: recoverable,
         taxAmount: pesewasToDecimal(taxAmt), total: pesewasToDecimal(total), paidFromAccountId: dto.paidFromAccountId, method: dto.method,
         reference: dto.reference?.trim() || null, notes: dto.notes?.trim() || null, createdById: userId
@@ -225,7 +227,7 @@ export class FinExpensesService {
 
   private async postEntry(
     tx: FinDb, companyId: string, userId: string,
-    e: { id: string; number: string; payeeName: string; expenseDate: Date; accountId: string; paidFromAccountId: string; amount: unknown; taxAmount: unknown; taxRecoverable: boolean; total: unknown; description: string },
+    e: { id: string; number: string; payeeName: string; expenseDate: Date; accountId: string; paidFromAccountId: string; costCentreId?: string | null; amount: unknown; taxAmount: unknown; taxRecoverable: boolean; total: unknown; description: string },
     meta: RequestMeta
   ) {
     const net = decimalToPesewas(e.amount as never);
@@ -233,7 +235,7 @@ export class FinExpensesService {
     const total = decimalToPesewas(e.total as never);
     const note = `${e.number} ${e.payeeName}`;
     const lines: FinPostLine[] = [
-      { accountId: e.accountId, debit: pesewasToDecimal(net + (e.taxRecoverable ? 0 : taxAmt)), description: e.description.slice(0, 200) },
+      { accountId: e.accountId, debit: pesewasToDecimal(net + (e.taxRecoverable ? 0 : taxAmt)), description: e.description.slice(0, 200), costCentreId: e.costCentreId },
       ...(e.taxRecoverable && taxAmt > 0 ? [{ role: "tax_payable", debit: pesewasToDecimal(taxAmt), description: "Tax claimed back on purchases" } as FinPostLine] : []),
       { accountId: e.paidFromAccountId, credit: pesewasToDecimal(total), description: note }
     ];

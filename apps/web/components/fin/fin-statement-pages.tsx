@@ -115,6 +115,7 @@ const REPORTS = [
   { href: "/fin/reports/product-profit", title: "Product profitability", text: "What each product sold for against what it cost to make." },
   { href: "/fin/reports/flock-costs", title: "Flock costs", text: "What each flock has cost, per bird and per crate." },
   { href: "/fin/reports/tax", title: "VAT and levies", text: "Tax charged, tax claimed back and what is payable." },
+  { href: "/fin/reports/cost-centres", title: "Profit by cost centre", text: "Income, costs and profit for each farm, flock or department." },
   { href: "/fin/reports/withholding", title: "Withholding tax", text: "Tax customers held back from you and tax you held back from suppliers." },
   { href: "/fin/accounting/trial-balance", title: "Trial balance", text: "Every account's balance, to check the books agree." },
   { href: "/fin/reports/general-ledger", title: "General ledger", text: "Every line posted in a period, to export or hand to an auditor." }

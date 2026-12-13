@@ -74,6 +74,7 @@ export type JournalLine = {
   lineNo: number;
   accountId: string;
   description: string | null;
+  costCentreId?: string | null;
   debit: string;
   credit: string;
   account: { id: string; code: string; name: string; type: AccountType };

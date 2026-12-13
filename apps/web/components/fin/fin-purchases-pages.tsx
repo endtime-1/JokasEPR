@@ -14,6 +14,7 @@ import { control, money } from "./fin-sales-parts";
 import { VoidModal } from "./fin-sales-invoice-pages";
 import { useFinHeader } from "./fin-shell";
 import { BaseValueNote, CurrencyRateFields, useCurrencies } from "./fin-currency-ui";
+import { CostCentreField } from "./fin-cost-centre-ui";
 import { AttachmentsPanel, DebitNoteModal } from "./fin-purchases-extras";
 
 // ─── types and helpers ───────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ type Bill = {
   notes: string | null;
   voidReason: string | null;
   externalRef: string | null;
+  costCentreId?: string | null;
   currency?: string;
   exchangeRate?: string;
   baseTotal?: string;
@@ -361,6 +363,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
   const [notes, setNotes] = useState("");
   const [currency, setCurrency] = useState("");
   const [rate, setRate] = useState("");
+  const [costCentreId, setCostCentreId] = useState("");
   const { base } = useCurrencies();
   const [lines, setLines] = useState<BillLine[]>([emptyLine()]);
   const [error, setError] = useState("");
@@ -376,6 +379,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
     setDueDate(b.dueDate);
     setSupplierRef(b.supplierRef ?? "");
     setNotes(b.notes ?? "");
+    setCostCentreId(b.costCentreId ?? "");
     setCurrency(b.currency ?? "");
     setRate(b.currency && b.exchangeRate ? String(Number(b.exchangeRate)) : "");
     setLines(fromApiLines(b.lines));
@@ -396,7 +400,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
     setBusy(thenPost ? "post" : "save");
     setError("");
     try {
-      const body = { contactId, billDate, ...(dueDate ? { dueDate } : {}), supplierRef: supplierRef.trim() || null, notes: notes.trim() || null, ...(currency ? { currency, ...(currency !== base && rate.trim() ? { exchangeRate: rate.trim() } : {}) } : {}), lines: toApiLines(lines) };
+      const body = { contactId, billDate, ...(dueDate ? { dueDate } : {}), supplierRef: supplierRef.trim() || null, notes: notes.trim() || null, costCentreId: costCentreId || null, ...(currency ? { currency, ...(currency !== base && rate.trim() ? { exchangeRate: rate.trim() } : {}) } : {}), lines: toApiLines(lines) };
       let saved: Bill;
       if (bill) saved = (await finSend<Bill>("PATCH", `/purchases/bills/${bill.id}`, body)).data;
       else saved = (await finSend<Bill>("POST", "/purchases/bills", body)).data;
@@ -454,6 +458,7 @@ export function FinBillDetailPage({ id }: { id?: string }) {
           <FormField label="Bill date" required><input type="date" className={control} value={billDate} onChange={(e) => setBillDate(e.target.value)} disabled={!editable} required /></FormField>
           <FormField label="Due date" hint={editable ? "Blank = supplier's payment terms" : undefined}><input type="date" className={control} value={dueDate} min={billDate} onChange={(e) => setDueDate(e.target.value)} disabled={!editable} /></FormField>
           <CurrencyRateFields currency={currency} rate={rate} date={billDate} disabled={!editable || opening} onChange={(c, r) => { setCurrency(c); setRate(r); }} />
+          <CostCentreField value={costCentreId} onChange={setCostCentreId} disabled={!editable || opening} />
           <div className="sm:col-span-2">
             <FormField label="Supplier's invoice number" hint="As printed on their invoice"><input className={control} value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} maxLength={80} disabled={!editable} /></FormField>
           </div>

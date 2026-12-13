@@ -7,6 +7,7 @@ import { baseCurrencyOf, resolveRate } from "./fin-currency.service";
 import { rateText, toBase } from "./fin-fx-math";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
+import { assertCostCentre } from "./fin-cost-centres.service";
 import { FinNumberingService } from "./fin-numbering.service";
 import { PreparedLine, lineRows, prepareLines } from "./fin-sales-lines";
 import { addDays } from "./fin-sales-math";
@@ -124,6 +125,7 @@ export class FinInvoicesService {
         taxTotal: pesewasToDecimal(totals.taxTotal),
         total: pesewasToDecimal(totals.total),
         balanceDue: pesewasToDecimal(totals.total),
+        costCentreId: await assertCostCentre(db, companyId, dto.costCentreId),
         notes: dto.notes?.trim() || null,
         terms: dto.terms?.trim() || null,
         quoteId: extra.quoteId ?? null,
@@ -158,6 +160,7 @@ export class FinInvoicesService {
         data.currency = fx.currency;
         data.exchangeRate = fx.rate;
       }
+      if (dto.costCentreId !== undefined) data.costCentreId = await assertCostCentre(tx, companyId, dto.costCentreId);
       if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
       if (dto.terms !== undefined) data.terms = dto.terms?.trim() || null;
       // Re-price when the lines were sent, or when the date moved (the tax rate in force may differ).
@@ -215,7 +218,7 @@ export class FinInvoicesService {
       const net = conv(decimalToPesewas(l.lineNet));
       if (net === 0) continue;
       const key = l.accountId ?? "role:sales";
-      const entry = revenue.get(key) ?? { line: l.accountId ? { accountId: l.accountId, description: "Sales" } : { role: "sales", description: "Sales" }, net: 0 };
+      const entry = revenue.get(key) ?? { line: { ...(l.accountId ? { accountId: l.accountId, description: "Sales" } : { role: "sales", description: "Sales" }), costCentreId: inv.costCentreId }, net: 0 };
       entry.net += net;
       revenue.set(key, entry);
     }

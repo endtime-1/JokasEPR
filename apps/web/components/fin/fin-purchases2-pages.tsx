@@ -10,6 +10,7 @@ import { ErrorNote, FinGuard } from "./fin-common";
 import { control, money } from "./fin-sales-parts";
 import { VoidModal } from "./fin-sales-invoice-pages";
 import { useFinHeader } from "./fin-shell";
+import { CostCentreField } from "./fin-cost-centre-ui";
 import { PurchasesTabs, SupplierSelect, usePurchaseLookups } from "./fin-purchases-pages";
 import { AttachmentsPanel } from "./fin-purchases-extras";
 
@@ -240,6 +241,7 @@ function NewExpenseModal({ open, onClose, onDone }: { open: boolean; onClose: ()
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [taxCodeId, setTaxCodeId] = useState("");
+  const [costCentreId, setCostCentreId] = useState("");
   const [paidFrom, setPaidFrom] = useState("");
   const [method, setMethod] = useState("CASH");
   const [reference, setReference] = useState("");
@@ -264,6 +266,7 @@ function NewExpenseModal({ open, onClose, onDone }: { open: boolean; onClose: ()
         description: description.trim(),
         amount: amount.trim(),
         taxCodeId: taxCodeId || null,
+        costCentreId: costCentreId || null,
         paidFromAccountId: paidFrom,
         method,
         reference: reference.trim() || null
@@ -294,6 +297,7 @@ function NewExpenseModal({ open, onClose, onDone }: { open: boolean; onClose: ()
           <FormField label="Amount before tax" required><input className={control} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="0.00" /></FormField>
         </div>
         <FormField label="What was it for?" required><input className={control} value={description} onChange={(e) => setDescription(e.target.value)} minLength={2} maxLength={300} required /></FormField>
+        <CostCentreField value={costCentreId} onChange={setCostCentreId} />
         <div className="grid gap-4 sm:grid-cols-4">
           <FormField label="Tax">
             <select className={control} value={taxCodeId} onChange={(e) => setTaxCodeId(e.target.value)}>

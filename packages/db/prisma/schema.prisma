@@ -8055,6 +8055,7 @@ model FinJournalEntry {
 
 model FinJournalLine {
   id             String  @id @default(uuid())
+  costCentreId String? @db.VarChar(36)
   journalEntryId String
   accountId      String
   lineNo         Int
@@ -8290,6 +8291,7 @@ model FinQuoteLine {
 
 model FinInvoice {
   id               String           @id @default(uuid())
+  costCentreId String? @db.VarChar(36)
   companyId        String
   // Assigned when the invoice is sent, so drafts never burn a number.
   number           String?          @db.VarChar(40)
@@ -9139,6 +9141,7 @@ enum FinBillStatus {
 // What a supplier invoiced us. DRAFT while being typed; POSTED puts it in the books (Dr expense or stock, Cr payables).
 model FinBill {
   id             String           @id @default(uuid())
+  costCentreId String? @db.VarChar(36)
   companyId      String
   // Our own number, assigned when the bill is posted, so drafts never burn a number.
   number         String?          @db.VarChar(40)
@@ -9294,6 +9297,7 @@ enum FinExpenseStatus {
 // Above the approval limit it waits as PENDING until a different person approves it; only then does it reach the books.
 model FinExpense {
   id                String           @id @default(uuid())
+  costCentreId String? @db.VarChar(36)
   companyId         String
   number            String           @db.VarChar(40)
   contactId         String?
@@ -9742,4 +9746,18 @@ model FinDeferralRun {
 
   @@unique([deferralId, period, kind])
   @@map("fin_deferral_runs")
+}
+
+// A cost centre tags journal lines so profit can be read by farm, flock, department... Optional on every document.
+model FinCostCentre {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, code])
+  @@map("fin_cost_centres")
 }

@@ -41,6 +41,8 @@ export class SalesLineDto {
 }
 
 class DocBase {
+  /** Optional cost centre applied to the income lines. */
+  @IsOptional() @IsUUID() costCentreId?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) terms?: string | null;
 }

@@ -17,6 +17,8 @@ export class BillLineDto {
 }
 
 export class CreateBillDto {
+  /** Optional cost centre applied to the cost lines. */
+  @IsOptional() @IsUUID() costCentreId?: string | null;
   @IsUUID() contactId!: string;
   @IsDateString() billDate!: string;
   /** Blank = bill date plus the supplier's payment terms. */
@@ -32,6 +34,7 @@ export class CreateBillDto {
 }
 
 export class UpdateBillDto {
+  @IsOptional() @IsUUID() costCentreId?: string | null;
   @IsOptional() @IsUUID() contactId?: string;
   @IsOptional() @IsDateString() billDate?: string;
   @IsOptional() @IsDateString() dueDate?: string;
@@ -84,6 +87,7 @@ export class PayBillsDto {
 // ─── slice 2: expenses, debit notes, attachments ───
 
 export class CreateExpenseDto {
+  @IsOptional() @IsUUID() costCentreId?: string | null;
   @IsOptional() @IsUUID() contactId?: string | null;
   /** Who was paid, when they are not a saved supplier. */
   @IsOptional() @IsString() @MaxLength(160) payeeName?: string | null;

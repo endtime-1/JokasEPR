@@ -66,6 +66,7 @@ export type Invoice = {
   currency?: string;
   exchangeRate?: string;
   baseTotal?: string;
+  costCentreId?: string | null;
   taxBreakdown?: { name: string; amount: string }[];
   contact?: FinContact | ContactLite;
   lines?: SalesLine[];

@@ -14,6 +14,8 @@ export type FinPostLine = {
   debit?: number | string;
   credit?: number | string;
   description?: string;
+  /** Optional cost centre (farm, flock, department...). Only meaningful on income and expense lines. */
+  costCentreId?: string | null;
 };
 
 export type FinPostInput = {
@@ -34,7 +36,7 @@ export type FinPostInput = {
 
 export type PostedEntry = { id: string; reference: string; created: boolean };
 
-type NormalLine = { accountId: string; debit: number; credit: number; description: string | null };
+type NormalLine = { accountId: string; debit: number; credit: number; description: string | null; costCentreId: string | null };
 
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -163,7 +165,7 @@ export class FinLedgerService {
         reversalOf: input.reversalOf ?? null,
         notes: input.notes?.slice(0, 500),
         createdById: userId,
-        lines: { create: lines.map((l, i) => ({ lineNo: i + 1, accountId: l.accountId, description: l.description, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) })) }
+        lines: { create: lines.map((l, i) => ({ lineNo: i + 1, accountId: l.accountId, description: l.description, costCentreId: l.costCentreId, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) })) }
       },
       select: { id: true }
     });
@@ -219,7 +221,7 @@ export class FinLedgerService {
           totalCredit: pesewasToDecimal(totals.credit),
           notes: dto.notes?.slice(0, 500),
           createdById: userId,
-          lines: { create: lines.map((l, i) => ({ lineNo: i + 1, accountId: l.accountId, description: l.description, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) })) }
+          lines: { create: lines.map((l, i) => ({ lineNo: i + 1, accountId: l.accountId, description: l.description, costCentreId: l.costCentreId, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) })) }
         },
         select: { id: true }
       });
@@ -249,7 +251,7 @@ export class FinLedgerService {
         const totals = sumLines(lines);
         await tx.finJournalLine.deleteMany({ where: { journalEntryId: id } });
         await tx.finJournalLine.createMany({
-          data: lines.map((l, i) => ({ journalEntryId: id, lineNo: i + 1, accountId: l.accountId, description: l.description, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) }))
+          data: lines.map((l, i) => ({ journalEntryId: id, lineNo: i + 1, accountId: l.accountId, description: l.description, costCentreId: l.costCentreId, debit: pesewasToDecimal(l.debit), credit: pesewasToDecimal(l.credit) }))
         });
         data.totalDebit = pesewasToDecimal(totals.debit);
         data.totalCredit = pesewasToDecimal(totals.credit);
@@ -285,7 +287,7 @@ export class FinLedgerService {
       const lines = await this.normalizeLines(
         tx,
         companyId,
-        stored.map((l) => ({ accountId: l.accountId, debit: l.debit.toString(), credit: l.credit.toString(), description: l.description ?? undefined })),
+        stored.map((l) => ({ accountId: l.accountId, debit: l.debit.toString(), credit: l.credit.toString(), description: l.description ?? undefined, costCentreId: l.costCentreId })),
         true
       );
       const totals = sumLines(lines);
@@ -339,7 +341,7 @@ export class FinLedgerService {
         reversalOf: original.id,
         notes: reason.slice(0, 500),
         meta,
-        lines: original.lines.map((l) => ({ accountId: l.accountId, debit: l.credit.toString(), credit: l.debit.toString(), description: l.description ?? undefined }))
+        lines: original.lines.map((l) => ({ accountId: l.accountId, debit: l.credit.toString(), credit: l.debit.toString(), description: l.description ?? undefined, costCentreId: l.costCentreId }))
       },
       db
     );
@@ -409,8 +411,18 @@ export class FinLedgerService {
       if (debit < 0 || credit < 0) throw new BadRequestException(`Line ${i + 1}: amounts cannot be negative.`);
       if (debit > 0 && credit > 0) throw new BadRequestException(`Line ${i + 1}: a line is either a debit or a credit, not both.`);
       if (debit === 0 && credit === 0) throw new BadRequestException(`Line ${i + 1}: enter an amount.`);
-      return { accountId, debit, credit, description: l.description?.slice(0, 240) ?? null };
+      return { accountId, debit, credit, description: l.description?.slice(0, 240) ?? null, costCentreId: l.costCentreId || null };
     });
+
+    const centreIds = [...new Set(normalized.map((l) => l.costCentreId).filter((x): x is string => !!x))];
+    if (centreIds.length) {
+      const centres = await db.finCostCentre.findMany({ where: { companyId, id: { in: centreIds } }, select: { id: true, isActive: true, name: true } });
+      for (const id of centreIds) {
+        const c = centres.find((x) => x.id === id);
+        if (!c) throw new BadRequestException("That cost centre does not exist.");
+        if (!c.isActive) throw new BadRequestException(`The cost centre ${c.name} is switched off.`);
+      }
+    }
 
     const ids = [...new Set(normalized.map((l) => l.accountId))];
     const accounts = await db.finAccount.findMany({ where: { id: { in: ids }, companyId }, select: { id: true, code: true, name: true, isActive: true, isPostable: true } });

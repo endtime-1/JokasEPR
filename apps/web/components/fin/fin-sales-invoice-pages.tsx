@@ -13,6 +13,7 @@ import { Invoice, SalesLine, Totals, salesGet, useSalesLookups } from "./fin-sal
 import { ContactSelect, LineEditor, SalesTabs, StatusPill, control, emptyLine, fromApiLines, money, toApiLines } from "./fin-sales-parts";
 import { useFinHeader } from "./fin-shell";
 import { BaseValueNote, CurrencyRateFields, useCurrencies } from "./fin-currency-ui";
+import { CostCentreField } from "./fin-cost-centre-ui";
 
 const METHODS = [["CASH", "Cash"], ["MOBILE_MONEY", "Mobile money"], ["BANK_TRANSFER", "Bank transfer"], ["CHEQUE", "Cheque"], ["CARD", "Card"]] as const;
 
@@ -151,6 +152,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
   const [terms, setTerms] = useState("");
   const [currency, setCurrency] = useState("");
   const [rate, setRate] = useState("");
+  const [costCentreId, setCostCentreId] = useState("");
   const { base } = useCurrencies();
   const [lines, setLines] = useState<SalesLine[]>([emptyLine()]);
   const [error, setError] = useState("");
@@ -166,6 +168,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
     setDueDate(i.dueDate);
     setNotes(i.notes ?? "");
     setTerms(i.terms ?? "");
+    setCostCentreId(i.costCentreId ?? "");
     setCurrency(i.currency ?? "");
     setRate(i.currency && i.exchangeRate ? String(Number(i.exchangeRate)) : "");
     setLines(fromApiLines(i.lines));
@@ -183,7 +186,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
   const editable = !inv || inv.status === "DRAFT";
 
   function body() {
-    return { contactId, issueDate, ...(dueDate ? { dueDate } : {}), notes: notes.trim() || null, terms: terms.trim() || null, ...(currency ? { currency, ...(currency !== base && rate.trim() ? { exchangeRate: rate.trim() } : {}) } : {}), lines: toApiLines(lines) };
+    return { contactId, issueDate, ...(dueDate ? { dueDate } : {}), notes: notes.trim() || null, terms: terms.trim() || null, costCentreId: costCentreId || null, ...(currency ? { currency, ...(currency !== base && rate.trim() ? { exchangeRate: rate.trim() } : {}) } : {}), lines: toApiLines(lines) };
   }
 
   async function save(thenIssue: boolean) {
@@ -257,6 +260,7 @@ export function FinInvoiceDetailPage({ id, fromQuote }: { id?: string; fromQuote
           <FormField label="Invoice date" required><input type="date" className={control} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} disabled={!editable} required /></FormField>
           <FormField label="Due date" hint={editable ? "Blank = customer's payment terms" : undefined}><input type="date" className={control} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!editable} /></FormField>
           <CurrencyRateFields currency={currency} rate={rate} date={issueDate} disabled={!editable} onChange={(c, r) => { setCurrency(c); setRate(r); }} />
+          <CostCentreField value={costCentreId} onChange={setCostCentreId} disabled={!editable} />
         </div>
 
         <LineEditor lines={lines} onChange={setLines} income={income} taxCodes={taxCodes} disabled={!editable} />

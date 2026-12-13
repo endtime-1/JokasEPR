@@ -93,6 +93,7 @@ export class JournalLineDto {
   @IsOptional() debit?: string | number;
   @IsOptional() credit?: string | number;
   @IsOptional() @IsString() @MaxLength(240) description?: string;
+  @IsOptional() @IsUUID() costCentreId?: string | null;
 }
 
 export class CreateJournalDto {
