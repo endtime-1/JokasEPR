@@ -15,9 +15,26 @@ const money = (code: string, pesewas: number) => `${code} ${Number(pesewasToDeci
  * "Needs your attention": what is late or waiting, in one short list for the home page. Each item is counted only for a person
  * who may act on it, and an item with nothing to do does not appear.
  */
+/** Which permission lets a person see an audit entry of each area. An area not listed here is never shown on the home page. */
+const AREA_PERMISSION: Record<string, string> = {
+  accounting: "fin.accounting.view", purchases: "fin.purchases.view", sales: "fin.sales.view", banking: "fin.banking.view",
+  settings: "fin.settings.view", payroll: "fin.payroll.view", pos: "fin.pos.view", items: "fin.items.view", contacts: "fin.contacts.view"
+};
+
 @Injectable()
 export class FinAttentionService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** The latest things done in the books, newest first: who did it, what, and when. Only entries from areas the person may see. */
+  async recent(companyId: string, can: (permission: string) => boolean, take = 8) {
+    const areas = Object.keys(AREA_PERMISSION).filter((a) => can(AREA_PERMISSION[a]));
+    if (areas.length === 0) return { items: [] as { id: string; area: string; summary: string; who: string | null; at: Date }[] };
+    const rows = await this.prisma.finAuditLog.findMany({ where: { companyId, area: { in: areas } }, orderBy: { createdAt: "desc" }, take: Math.min(Math.max(1, take), 20), select: { id: true, area: true, summary: true, userId: true, createdAt: true } });
+    const ids = [...new Set(rows.map((r) => r.userId).filter((x): x is string => !!x))];
+    const users = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids }, companyId }, select: { id: true, fullName: true } }) : [];
+    const name = new Map(users.map((u) => [u.id, u.fullName]));
+    return { items: rows.map((r) => ({ id: r.id, area: r.area, summary: r.summary, who: r.userId ? name.get(r.userId) ?? null : null, at: r.createdAt })) };
+  }
 
   async list(companyId: string, can: (permission: string) => boolean): Promise<{ items: AttentionItem[] }> {
     const today = parseDay(new Date());

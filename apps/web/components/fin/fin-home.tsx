@@ -15,6 +15,7 @@ type Dash = {
   thisYear: Pl & { from: string };
   months: ({ month: string } & Pl)[];
 };
+type Recent = { items: { id: string; area: string; summary: string; who: string | null; at: string }[] };
 type Attention = { items: { key: string; severity: "late" | "soon" | "info"; title: string; sub: string; href: string }[] };
 
 const ACTIONS = [
@@ -25,6 +26,17 @@ const ACTIONS = [
   { label: "Staff claim", href: "/fin/purchases/claims", permission: "fin.purchases.create", icon: Inbox },
   { label: "Run payroll", href: "/fin/payroll", permission: "fin.payroll.view", icon: Users }
 ];
+
+/** "5 min ago", "3 h ago", "yesterday", or the date once it is older than a week. */
+function ago(iso: string) {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
+  if (mins < 60 * 48) return "yesterday";
+  if (mins < 60 * 24 * 7) return `${Math.round(mins / 60 / 24)} days ago`;
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 const DOT = { late: "bg-red-600", soon: "bg-amber-600", info: "bg-blue-600" } as const;
 
@@ -74,11 +86,13 @@ export function FinHome() {
   const canSettings = hasFinPermission(profile, "fin.settings.view");
   const [d, setD] = useState<Dash | null>(null);
   const [att, setAtt] = useState<Attention | null>(null);
+  const [recent, setRecent] = useState<Recent | null>(null);
   const [name, setName] = useState("");
 
   useEffect(() => {
     if (canReports) finGet<Dash>("/reports/dashboard").then((r) => setD(r.data)).catch(() => undefined);
     finGet<Attention>("/attention").then((r) => setAtt(r.data)).catch(() => setAtt({ items: [] }));
+    finGet<Recent>("/attention/recent").then((r) => setRecent(r.data)).catch(() => setRecent({ items: [] }));
     if (canSettings) finGet<{ settings: { businessName: string } }>("/settings").then((r) => setName(r.data.settings.businessName)).catch(() => undefined);
   }, [canReports, canSettings]);
 
@@ -157,6 +171,23 @@ export function FinHome() {
           )}
         </article>
       </section>
+
+      {recent && recent.items.length > 0 && (
+        <section aria-label="Recent activity" className="app-card p-5">
+          <h2 className="text-base font-bold text-ink">Recent activity</h2>
+          <ul className="mt-2 divide-y divide-line">
+            {recent.items.map((r) => (
+              <li key={r.id} className="flex items-start gap-3 py-2.5">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm text-ink">{r.summary}</span>
+                  <span className="block text-[13px] text-muted">{r.who ?? "The system"} · {ago(r.at)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {actions.length > 0 && (
         <section aria-label="Quick actions" className="app-card p-5">

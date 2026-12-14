@@ -16,4 +16,9 @@ export class FinAttentionController {
   async list(@CurrentUser() u: AuthenticatedUser) {
     return { data: await this.attention.list(u.companyId, (p) => u.hasGlobalAccess || u.permissions.includes(p)) };
   }
+
+  @Get("recent") @RequirePermissions(PERMISSIONS.FIN_DASHBOARD_VIEW)
+  async recent(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.attention.recent(u.companyId, (p) => u.hasGlobalAccess || u.permissions.includes(p)) };
+  }
 }

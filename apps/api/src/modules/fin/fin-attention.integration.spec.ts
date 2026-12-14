@@ -116,4 +116,23 @@ maybe("needs your attention (real database)", () => {
       expect(shown).toBeUndefined(); // too early in the month to nag
     }
   });
+
+  it("recent activity: newest first, only the areas the person may see, with who did it", async () => {
+    const companyId = randomUUID();
+    const company = await prisma.company.create({ data: { id: companyId, name: `Recent ${companyId.slice(0, 6)}` } });
+    const ana = await prisma.user.create({ data: { companyId: company.id, email: `a${companyId.slice(0, 8)}@t.local`, fullName: "Ana Mensah", passwordHash: "x" } });
+    const entry = (area: string, summary: string, minsAgo: number, userId: string | null) =>
+      prisma.finAuditLog.create({ data: { companyId, userId, area, action: "CREATE", entityType: "X", summary, createdAt: new Date(Date.now() - minsAgo * 60_000) } });
+    await entry("sales", "Issued invoice INV-1", 30, ana.id);
+    await entry("payroll", "Approved payroll for December", 10, ana.id);
+    await entry("purchases", "Entered bill BILL-7", 5, null);
+    await entry("weird", "Not a known area", 1, ana.id);
+    const boss = await attention.recent(companyId, all);
+    expect(boss.items.map((x) => x.summary)).toEqual(["Entered bill BILL-7", "Approved payroll for December", "Issued invoice INV-1"]);
+    expect(boss.items.map((x) => x.who)).toEqual([null, "Ana Mensah", "Ana Mensah"]);
+    const clerk = await attention.recent(companyId, (p) => p === "fin.sales.view");
+    expect(clerk.items.map((x) => x.summary)).toEqual(["Issued invoice INV-1"]);
+    expect((await attention.recent(companyId, () => false)).items).toEqual([]);
+    expect((await attention.recent(companyId, all, 2)).items).toHaveLength(2);
+  });
 });
