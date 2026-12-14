@@ -669,3 +669,39 @@ describe("DashboardService — the dashboard filter's branch and poultry batch",
     expect(aggregate.mock.calls[0][0].where).toMatchObject({ companyId: "c1", branchId: "b1", flockBatchId: "batch-1" });
   });
 });
+
+describe("DashboardService — average feed per bird on the owner's feed card", () => {
+  const prisma = {
+    feedConsumptionRecord: { groupBy: jest.fn(), aggregate: jest.fn() },
+    flockBatch: { findMany: jest.fn() }
+  };
+  const service = new DashboardService(prisma as never) as unknown as {
+    feedPerBirdPerDay(companyId: string, farm: object, range: { gte: Date; lte: Date }): Promise<number | null>;
+    periodFigure(user: never, query: object): Promise<{ data: Record<string, number | null> }>;
+  };
+  const range = { gte: new Date("2026-12-01"), lte: new Date("2026-12-02") };
+  const flock = (id: string, birds: number) => ({ id, openingBirdCount: birds, mortalityRecords: [], poultryTransferRecords: [], countAdjustments: [] });
+  const day = (flockBatchId: string, quantityKg: number) => ({ flockBatchId, _sum: { quantityKg } });
+
+  it("is grams of feed per bird per day: feed divided by birds and days, ignoring flocks with no feed recorded", async () => {
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 1000), flock("pullets", 900)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 110), day("a", 115)]); // 225 kg over 2 flock-days of 1,000 birds
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBe(112.5);
+  });
+
+  it("is empty, not zero, when there is no feed record or no live birds", async () => {
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([]);
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBeNull();
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 0)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 50)]);
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBeNull();
+  });
+
+  it("the calendar figure carries it next to the kilos", async () => {
+    prisma.feedConsumptionRecord.aggregate.mockResolvedValue({ _sum: { quantityKg: 225 } });
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 1000)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 110), day("a", 115)]);
+    const user = { companyId: "c1", hasGlobalAccess: true, branchIds: [], farmIds: [], warehouseIds: [], productionSiteIds: [] } as never;
+    await expect(service.periodFigure(user, { metric: "feedConsumed", startDate: "2026-12-01", endDate: "2026-12-02" })).resolves.toEqual({ data: { kg: 225, gramsPerBird: 112.5 } });
+  });
+});

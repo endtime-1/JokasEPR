@@ -261,7 +261,8 @@ export class DashboardService {
     if (query.metric === "feedProduced") return { data: { kg: await this.feedProducedKg(cid, siteF, dates) } };
     if (query.metric === "feedConsumed") {
       const sum = await this.prisma.feedConsumptionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { quantityKg: true } });
-      return { data: { kg: Number(sum._sum.quantityKg ?? 0) } };
+      const kg = Number(sum._sum.quantityKg ?? 0);
+      return { data: { kg, gramsPerBird: await this.feedPerBirdPerDay(cid, farmF, dates, { ...farmF, ...this.batchRecords(query) }) } };
     }
     if (query.metric === "eggs") {
       const sum = await this.prisma.eggProductionRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true } });
@@ -270,6 +271,28 @@ export class DashboardService {
     }
     const sum = await this.prisma.mortalityRecord.aggregate({ where: { companyId: cid, deletedAt: null, ...farmF, ...this.batchRecords(query), recordDate: dates }, _sum: { birdCount: true } });
     return { data: { total: Number(sum._sum.birdCount ?? 0) } };
+  }
+
+  // Average feed one bird ate in a day, in grams. Same bird rule as the laying percentage: the live birds of each flock,
+  // counted once for every day that flock has feed recorded, so a flock with no feed record does not dilute the average.
+  private async feedPerBirdPerDay(companyId: string, farmFilter: Record<string, unknown>, recordDate: { gte: Date; lte: Date }, recordFilter: Record<string, unknown> = farmFilter): Promise<number | null> {
+    const rows = await this.dashboardQueryLimit.run(() => this.prisma.feedConsumptionRecord.groupBy({
+      by: ["flockBatchId", "recordDate"],
+      where: { companyId, deletedAt: null, ...recordFilter, recordDate },
+      _sum: { quantityKg: true }
+    }));
+    if (!rows?.length) return null;
+    const flocks = await this.dashboardQueryLimit.run(() => this.liveBirdsByBatch(companyId, farmFilter));
+    const birds = new Map(flocks.map((f) => [f.id, f.live]));
+    let kg = 0;
+    let birdDays = 0;
+    for (const row of rows) {
+      const live = birds.get(row.flockBatchId as string) ?? 0;
+      if (live <= 0) continue;
+      kg += Number(row._sum.quantityKg ?? 0);
+      birdDays += live;
+    }
+    return birdDays > 0 ? Math.round(((kg * 1000) / birdDays) * 10) / 10 : null;
   }
 
   private async feedProducedKg(companyId: string, siteFilter: Record<string, unknown>, dates: { gte: Date; lte: Date }) {

@@ -66,9 +66,9 @@ export function OwnerPoultryCards({ section, filters }: { section: DashboardSect
         <MetricCard card={feedToDate} skin={FEED} />
         <MetricCard card={feed7} skin={FEED} />
         <MetricCard card={{ ...feed7, key: "feedSupplied7", label: "Feed supplied", value: owner.feedSupplied7 ?? 0, href: "/poultry/feed-store", note: filters.flockBatchId ? "Whole farm: not recorded by batch" : undefined }} skin={FEED} />
-        <PeriodBox key={periodKey(filters)} title="Feed consumed · selected dates" metric="feedConsumed" skin={FEED} href="/poultry/feed-consumption" filters={filters}
+        <PeriodBox key={periodKey(filters)} title="Feed consumed · selected dates" metric="feedConsumed" skin={FEED} href="/poultry/feed-consumption" filters={filters} fetchAlways
           initial={{ kg: feedPeriod.value }}
-          show={(d) => { const b = toBags(d.kg ?? 0); return { main: b.main, unit: b.mainUnit, lines: [(d.kg ?? 0) > 0 && b.under] }; }} />
+          show={(d) => { const b = toBags(d.kg ?? 0); return { main: b.main, unit: b.mainUnit, lines: [(d.kg ?? 0) > 0 && b.under, (d.kg ?? 0) > 0 && d.gramsPerBird !== undefined && (d.gramsPerBird !== null ? `${d.gramsPerBird} g per bird a day` : "Per bird: no live birds to count")] }; }} />
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ import type { CardSkin, SectionFilters } from "./executive-sections";
 export type PeriodData = Record<string, number | null>;
 type Shown = { main: string; unit?: string; lines?: Array<string | false> };
 
-export function PeriodBox({ title, metric, skin, href, filters, initial, controls, show }: {
+export function PeriodBox({ title, metric, skin, href, filters, initial, controls, show, fetchAlways }: {
   title: string;
   metric: "mortality" | "eggs" | "feedConsumed" | "feedProduced" | "soya";
   skin: CardSkin;
@@ -18,6 +18,8 @@ export function PeriodBox({ title, metric, skin, href, filters, initial, control
   filters: SectionFilters;
   initial: PeriodData;
   controls?: ReactNode;
+  // Ask the server even for the dashboard's own dates, for a figure the dashboard did not already bring.
+  fetchAlways?: boolean;
   show: (data: PeriodData) => Shown;
 }) {
   const [from, setFrom] = useState(filters.startDate);
@@ -30,7 +32,7 @@ export function PeriodBox({ title, metric, skin, href, filters, initial, control
   useEffect(() => {
     setFailed(false);
     setFetched(null);
-    if (!changed || !valid) return;
+    if ((!changed && !fetchAlways) || !valid) return;
     let cancelled = false;
     const query = new URLSearchParams({ metric, startDate: from, endDate: to });
     for (const key of ["branchId", "farmId", "flockBatchId", "productionSiteId"] as const) {
@@ -40,9 +42,9 @@ export function PeriodBox({ title, metric, skin, href, filters, initial, control
       .then((res) => { if (!cancelled) setFetched(res.data); })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [metric, from, to, changed, valid, filters.branchId, filters.farmId, filters.flockBatchId, filters.productionSiteId]);
+  }, [metric, from, to, changed, valid, fetchAlways, filters.branchId, filters.farmId, filters.flockBatchId, filters.productionSiteId]);
 
-  const data = changed ? fetched : initial;
+  const data = changed || fetchAlways ? fetched ?? (changed ? null : initial) : initial;
   const shown = data ? show(data) : null;
   const input = "mt-0.5 w-full rounded-lg border border-line bg-white px-2 py-1 text-xs font-semibold text-ink";
   return (
