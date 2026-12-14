@@ -7474,8 +7474,8 @@ model Notification {
   type       NotificationType
   channel    NotificationChannel @default(IN_APP)
   status     NotificationStatus  @default(UNREAD)
-  title      String
-  body       String
+  title      String              @db.Text
+  body       String              @db.Text
   entityType String?
   entityId   String?
   metadata   Json?

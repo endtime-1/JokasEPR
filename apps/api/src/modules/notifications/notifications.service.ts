@@ -6,6 +6,12 @@ import { SmsService } from "./sms.service";
 import { WhatsAppService } from "./whatsapp.service";
 import { NotificationQueryDto, NotificationType, SendNotificationPayload, UpdateNotificationConfigDto, UpdatePreferencesDto } from "./dto/notifications.dto";
 
+// A notification is a short message. Whatever a caller builds (a reminder can list many items), it is cut to these sizes
+// so one long message can never make saving fail.
+export const MAX_NOTIFICATION_TITLE = 300;
+export const MAX_NOTIFICATION_BODY = 4000;
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -41,8 +47,8 @@ export class NotificationsService {
           userId,
           type: type as any,
           channel: "IN_APP",
-          title,
-          body,
+          title: clip(title, MAX_NOTIFICATION_TITLE),
+          body: clip(body, MAX_NOTIFICATION_BODY),
           entityType,
           entityId,
           metadata: metadata as any

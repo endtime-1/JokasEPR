@@ -22,7 +22,7 @@ const nextConfig = {
     // 10-15 min. Let Next use the box's cores; keep workerThreads off to stay
     // conservative on peak RSS.
     workerThreads: false,
-    cpus: 2,
+    cpus: Number(process.env.NEXT_BUILD_CPUS) || 2,
   },
   // Exclude build-only packages from standalone trace to reduce memory and bundle size.
   // These are compiler/bundler tools never needed at runtime.
