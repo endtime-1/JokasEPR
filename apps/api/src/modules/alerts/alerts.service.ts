@@ -59,7 +59,7 @@ export class AlertsService {
       where.category = { in: visibleCategories };
     }
     if (query.severity) where.severity = query.severity;
-    if (query.status) where.status = query.status;
+    if (query.status && query.status !== "OPEN") where.status = query.status;
     if (query.farmId) where.farmId = query.farmId;
     if (query.branchId) where.branchId = query.branchId;
     if (query.warehouseId) where.warehouseId = query.warehouseId;
@@ -67,6 +67,12 @@ export class AlertsService {
 
     if (!user.hasGlobalAccess) {
       where.AND = this.locationScope(user);
+    }
+    // "Needs attention": still open (not resolved) and not past its expiry.
+    if (query.status === "OPEN") {
+      where.status = { in: ["UNREAD", "ACKNOWLEDGED"] };
+      const scope = where.AND ? (Array.isArray(where.AND) ? where.AND : [where.AND]) : [];
+      where.AND = [...scope, { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }];
     }
 
     const limit = Math.min(query.limit ?? 50, 200);

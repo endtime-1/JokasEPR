@@ -4,6 +4,12 @@ import { PrismaService } from "../prisma/prisma.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { NotificationType } from "../notifications/dto/notifications.dto";
 
+/** An alert that is still open is not repeated for this many days. */
+export const ALERT_REPEAT_DAYS = 7;
+const SEVERITY_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+/** 1 (low) to 4 (critical); 0 when unknown. */
+export const severityRank = (severity: string) => SEVERITY_ORDER.indexOf(severity) + 1;
+
 type RawAlert = {
   companyId: string;
   branchId?: string | null;
@@ -73,14 +79,19 @@ export class AlertGenerationService {
 
     if (!alerts.length) return forecastCount;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // One open alert per thing: while an alert for the same category and entity is still open (not resolved), made in the
+    // last week, it is not made again each day. It is made again only if it has become more serious.
+    const since = new Date(Date.now() - ALERT_REPEAT_DAYS * 86400000);
     const existing = await this.prisma.aiAlert.findMany({
-      where: { companyId, status: "UNREAD", createdAt: { gte: today } },
-      select: { category: true, entityId: true }
+      where: { companyId, status: { in: ["UNREAD", "ACKNOWLEDGED"] }, createdAt: { gte: since } },
+      select: { category: true, entityId: true, severity: true }
     });
-    const existingKeys = new Set(existing.map((e) => `${e.category}:${e.entityId ?? ""}`));
-    const fresh = alerts.filter((a) => !existingKeys.has(`${a.category}:${a.entityId ?? ""}`));
+    const openRank = new Map<string, number>();
+    for (const e of existing) {
+      const key = `${e.category}:${e.entityId ?? ""}`;
+      openRank.set(key, Math.max(openRank.get(key) ?? 0, severityRank(e.severity)));
+    }
+    const fresh = alerts.filter((a) => severityRank(a.severity) > (openRank.get(`${a.category}:${a.entityId ?? ""}`) ?? 0));
 
     if (!fresh.length) return forecastCount;
 
@@ -104,8 +115,9 @@ export class AlertGenerationService {
       }))
     });
 
+    // Only serious alerts send a notification. The rest wait in the alerts list.
     await Promise.all(
-      fresh.map((alert) =>
+      fresh.filter((alert) => severityRank(alert.severity) >= severityRank("HIGH")).map((alert) =>
         this.notifications
           .broadcast(companyId, alert.requiredPermission, {
             type: NotificationType.AI_RISK_ALERT,

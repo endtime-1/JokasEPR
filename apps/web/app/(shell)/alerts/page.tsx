@@ -170,11 +170,13 @@ function AlertCard({
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-3">
                 <span className="text-sm font-bold text-ink leading-snug">{alert.title}</span>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${status.color}`}
-                >
-                  {status.label}
-                </span>
+                {alert.status !== "UNREAD" && (
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${status.color}`}
+                  >
+                    {status.label}
+                  </span>
+                )}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cfg.badge}`}>
@@ -261,7 +263,8 @@ export default function AlertsPage() {
   const [error, setError] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterSeverity, setFilterSeverity] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterStatus, setFilterStatus] = useState("OPEN");
+  const [showForecasts, setShowForecasts] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [actioning, setActioning] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -273,7 +276,7 @@ export default function AlertsPage() {
     const params = new URLSearchParams();
     if (filterCategory) params.set("category", filterCategory);
     if (filterSeverity) params.set("severity", filterSeverity);
-    if (filterStatus) params.set("status", filterStatus);
+    if (filterStatus && filterStatus !== "ALL") params.set("status", filterStatus);
     const query = params.toString();
     return `/alerts/report.csv${query ? `?${query}` : ""}`;
   }, [filterCategory, filterSeverity, filterStatus]);
@@ -285,7 +288,7 @@ export default function AlertsPage() {
       const params = new URLSearchParams();
       if (filterCategory) params.set("category", filterCategory);
       if (filterSeverity) params.set("severity", filterSeverity);
-      if (filterStatus) params.set("status", filterStatus);
+      if (filterStatus && filterStatus !== "ALL") params.set("status", filterStatus);
       params.set("limit", PAGE_SIZE.toString());
       params.set("offset", ((page - 1) * PAGE_SIZE).toString());
 
@@ -473,55 +476,13 @@ export default function AlertsPage() {
           </div>
         </section>
 
-        {/* Stats row */}
-        <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[
-            {
-              label: "Total alerts",
-              value: total,
-              Icon: Bell,
-              iconStyle: "bg-brand/10 text-brand",
-              valStyle: "text-ink"
-            },
-            {
-              label: "Unread",
-              value: unread,
-              Icon: BellOff,
-              iconStyle: "bg-brand/10 text-brand",
-              valStyle: "text-brand"
-            },
-            {
-              label: "Critical",
-              value: critical,
-              Icon: CircleAlert,
-              iconStyle: "bg-red-100 text-red-600",
-              valStyle: "text-red-600"
-            },
-            {
-              label: "Forecasts",
-              value: forecasts.length,
-              Icon: TrendingUp,
-              iconStyle: "bg-emerald-100 text-emerald-600",
-              valStyle: "text-ink"
-            }
-          ].map(({ label, value, Icon, iconStyle, valStyle }) => (
-            <article
-              key={label}
-              className="rounded-2xl border border-line bg-gradient-to-b from-white to-field/60 p-5 shadow-card transition hover:-translate-y-0.5 hover:shadow-soft"
-            >
-              <div className={`grid h-10 w-10 place-items-center rounded-xl shadow-sm ${iconStyle}`}>
-                <Icon aria-hidden className="h-5 w-5" />
-              </div>
-              <strong className={`mt-4 block font-display tabular-nums text-[28px] font-extrabold leading-none ${valStyle}`}>
-                {value}
-              </strong>
-              <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-ink/45">
-                {label}
-              </p>
-            </article>
-          ))}
-        </section>
-
+        {/* Summary: one quiet line instead of four tiles */}
+        <p className="text-sm text-ink/60" aria-live="polite">
+          <strong className="font-semibold text-ink">{total}</strong> {filterStatus === "OPEN" ? "need attention" : "shown"}
+          {critical > 0 && <> · <strong className="font-semibold text-red-600">{critical} critical</strong></>}
+          {unread > 0 && <> · {unread} unread</>}
+          {forecasts.length > 0 && <> · {forecasts.length} forecasts below</>}
+        </p>
         {/* Filters */}
         <section className="app-card flex flex-wrap items-center gap-2 px-4 py-3">
           <span className="text-xs font-bold uppercase tracking-wide text-ink/40 mr-1">Filter</span>
@@ -553,10 +514,11 @@ export default function AlertsPage() {
             onChange={(e) => setFilterStatus(e.target.value)}
             className="app-control min-w-[140px] text-sm"
           >
-            <option value="">All statuses</option>
-            <option value="UNREAD">Unread</option>
+            <option value="OPEN">Needs attention</option>
+            <option value="UNREAD">Unread only</option>
             <option value="ACKNOWLEDGED">Acknowledged</option>
             <option value="RESOLVED">Resolved</option>
+            <option value="ALL">Everything</option>
           </select>
         </section>
 
@@ -566,16 +528,14 @@ export default function AlertsPage() {
 
         {/* Forecast signals */}
         <section className="app-card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4">
-            <div>
-              <h2 className="text-sm font-bold text-ink">Forecast Signals</h2>
-              <p className="mt-0.5 text-xs text-ink/45">AI-generated predictions with confidence scores</p>
-            </div>
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-100">
-              <TrendingUp aria-hidden className="h-3.5 w-3.5 text-emerald-600" />
+          <button type="button" onClick={() => setShowForecasts((v) => !v)} aria-expanded={showForecasts} className="flex w-full items-center justify-between px-5 py-4 text-left">
+            <span>
+              <span className="block text-sm font-bold text-ink">Forecast signals ({forecasts.length})</span>
+              <span className="mt-0.5 block text-xs text-ink/45">Predictions, not problems. Open to see them.</span>
             </span>
-          </div>
-          <div className="p-5">
+            <ChevronDown aria-hidden className={`h-4 w-4 text-ink/40 transition-transform ${showForecasts ? "rotate-180" : ""}`} />
+          </button>
+          <div className={`border-t border-line p-5 ${showForecasts ? "" : "hidden"}`}>
             {forecasts.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
                 <TrendingUp className="mb-2 h-8 w-8 text-ink/15" />
