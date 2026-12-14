@@ -14,7 +14,7 @@ export const POULTRY_GROUPS: ModuleNavGroup[] = [
     { href: "/poultry", label: "Dashboard", exact: true }, { href: "/poultry/farms", label: "Farm overview" },
     { href: "/poultry/houses", label: "Houses & pens" }, { href: "/poultry/batches", label: "Batches" } ] },
   { label: "Operations", icon: ClipboardList, items: [
-    { href: "/poultry/daily-records", label: "Daily entry" }, { href: "/poultry/feed-store", label: "Feed store" } ] },
+    { href: "/poultry/daily-records", label: "Daily entry" }, { href: "/poultry/recount", label: "Bird recount" }, { href: "/poultry/feed-store", label: "Feed store" } ] },
   // Day-to-day logging goes through Daily entry; these are for reviewing or fixing one kind of record.
   { label: "Records", icon: FileText, items: [
     { href: "/poultry/egg-production", label: "Egg records" }, { href: "/poultry/feed-consumption", label: "Feed records" },

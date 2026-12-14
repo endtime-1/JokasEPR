@@ -1232,6 +1232,32 @@ export class PoultryService {
     return { data };
   }
 
+  /**
+   * The recount sheet for one house: every pen that holds a live flock batch, with the batch it holds (code and name), the
+   * count the system expects there, and the last count taken. The farm counts pen by pen, so each row is one count.
+   */
+  async recountSheet(user: AuthenticatedUser, poultryHouseId: string) {
+    const house = await this.prisma.poultryHouse.findFirst({ where: { ...this.houseWhere(user), id: poultryHouseId }, select: { id: true, code: true, name: true, farmId: true } });
+    if (!house) throw new NotFoundException("House was not found.");
+    this.assertFarmAccess(user, house.farmId);
+    const allocations = await this.prisma.batchPenAllocation.findMany({
+      where: { companyId: user.companyId, poultryHouseId, pen: { deletedAt: null, isActive: true }, flockBatch: { deletedAt: null, status: "ACTIVE" } },
+      select: { flockBatchId: true, penId: true, birdCount: true, pen: { select: { code: true, name: true, penNumber: true } }, flockBatch: { select: { id: true, code: true, name: true, birdType: true } } }
+    });
+    allocations.sort((a, b) => a.pen.penNumber - b.pen.penNumber);
+    const rows = [];
+    for (const a of allocations) {
+      const expected = await this.expectedLiveCount(this.prisma as unknown as Prisma.TransactionClient, { id: a.flockBatchId } as BatchContext, a.penId);
+      const last = await this.prisma.poultryCountAdjustment.findFirst({ where: { companyId: user.companyId, flockBatchId: a.flockBatchId, penId: a.penId, deletedAt: null }, orderBy: [{ adjustmentDate: "desc" }, { createdAt: "desc" }], select: { adjustmentDate: true, countedTotal: true, delta: true } });
+      rows.push({
+        penId: a.penId, penCode: a.pen.code, penName: a.pen.name, batchId: a.flockBatch.id, batchCode: a.flockBatch.code, batchName: a.flockBatch.name, birdType: a.flockBatch.birdType,
+        placed: a.birdCount, expected,
+        lastCount: last ? { date: last.adjustmentDate.toISOString().slice(0, 10), counted: last.countedTotal, delta: last.delta } : null
+      });
+    }
+    return { data: { house: { id: house.id, code: house.code, name: house.name }, rows } };
+  }
+
   /** Expected live count for a scope, as of now, inside a transaction. */
   private async expectedLiveCount(
     tx: Prisma.TransactionClient,
