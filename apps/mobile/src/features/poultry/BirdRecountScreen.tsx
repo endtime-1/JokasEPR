@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
+import * as Crypto from "expo-crypto";
 import { useNavigation } from "@react-navigation/native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/ScreenWrapper";
@@ -8,9 +9,12 @@ import { FormFooter } from "../../components/FormFooter";
 import { FormField } from "../../components/FormField";
 import { DateField } from "../../components/DateField";
 import { SelectField, SelectOption } from "../../components/SelectField";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { useSubmit } from "../../hooks/useSubmit";
+import { useNetwork } from "../../hooks/useNetwork";
+import { apiFetch } from "../../api/client";
 import { useLookup } from "../../hooks/useLookup";
-import { fetchFlockBatches, fetchFarms, fetchPoultryOptions, housesForBatch, pensForBatch } from "../../api/endpoints";
+import { fetchFlockBatches, fetchFarms, fetchPoultryOptions, fetchRecountSheet, housesForBatch, pensForBatch, type RecountSheet } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
 import { colors, font, spacing } from "../../constants/theme";
 
@@ -18,6 +22,135 @@ import { colors, font, spacing } from "../../constants/theme";
 // signed difference; every live-bird figure then includes it. The Excel sheets
 // do this as a transfer with a "Recount" remark.
 export function BirdRecountScreen() {
+  const [mode, setMode] = useState<"house" | "batch">("house");
+  const header = (
+    <SegmentedControl
+      segments={[{ key: "house", label: "House, pen by pen" }, { key: "batch", label: "One batch" }]}
+      active={mode}
+      onChange={(k) => setMode(k as "house" | "batch")}
+    />
+  );
+  return mode === "house" ? <HouseRecount header={header} /> : <BatchRecount header={header} />;
+}
+
+// Pick a house and every pen appears with the flock batch it holds (Kyla, Simon...) and the count the system expects.
+// Count each pen, then save the whole house at once. Needs a connection: the expected counts come from the server.
+function HouseRecount({ header }: { header: React.ReactNode }) {
+  const { user } = useAuth();
+  const { online } = useNetwork();
+  const navigation = useNavigation<any>();
+  const [farmId, setFarmId] = useState("");
+  const [houseId, setHouseId] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [reason, setReason] = useState("");
+  const [sheet, setSheet] = useState<RecountSheet["data"] | null>(null);
+  const [loadingSheet, setLoadingSheet] = useState(false);
+  const [counted, setCounted] = useState<Record<string, string>>({});
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const { data: rawFarms } = useLookup("farms", async () => { const r = await fetchFarms(); return (r.data as any[]) ?? []; });
+  const farms: SelectOption[] = useMemo(() => {
+    const all = rawFarms ?? [];
+    const assigned = (user?.hasGlobalAccess || !user?.farmIds?.length) ? all : all.filter((f: any) => user?.farmIds?.includes(f.id));
+    return assigned.map((f: any) => ({ label: f.name, value: f.id }));
+  }, [rawFarms, user]);
+  const { data: opts } = useLookup("poultry-options", fetchPoultryOptions);
+  const houses: SelectOption[] = useMemo(
+    () => (opts?.data?.houses ?? []).filter((h) => !farmId || h.farmId === farmId).map((h) => ({ label: h.code ? `${h.name} (${h.code})` : h.name, value: h.id })),
+    [opts, farmId],
+  );
+
+  async function pickHouse(id: string) {
+    setHouseId(id); setSheet(null); setCounted({}); setKeys({}); setResults({}); setProblem("");
+    if (!id) return;
+    setLoadingSheet(true);
+    try {
+      setSheet((await fetchRecountSheet(id)).data);
+    } catch (e: any) {
+      setProblem(e?.message ?? "Could not load the pens. Check your connection and try again.");
+    } finally {
+      setLoadingSheet(false);
+    }
+  }
+
+  const rows = sheet?.rows ?? [];
+  const filled = rows.filter((r) => (counted[r.penId] ?? "") !== "");
+  const invalid = filled.some((r) => !/^\d+$/.test(counted[r.penId]));
+
+  async function saveAll() {
+    if (!online) { Alert.alert("No connection", "Counting a whole house needs a connection, because the expected counts come from the server. Use \"One batch\" to save a count offline."); return; }
+    if (filled.length === 0) { Alert.alert("Nothing to save", "Type the birds counted in at least one pen."); return; }
+    if (invalid) { Alert.alert("Check the counts", "Counts must be whole numbers."); return; }
+    setSaving(true); setProblem("");
+    const next: Record<string, { ok: boolean; text: string }> = {};
+    const usedKeys = { ...keys };
+    for (const r of filled) {
+      const key = usedKeys[r.penId] ?? Crypto.randomUUID();
+      usedKeys[r.penId] = key;
+      try {
+        const res = await apiFetch<{ data: { delta: number; expectedTotal: number } }>("/poultry/count-adjustments", {
+          method: "POST",
+          body: JSON.stringify({ flockBatchId: r.batchId, penId: r.penId, recordDate: date, countedTotal: Number(counted[r.penId]), reason: reason || undefined, idempotencyKey: key }),
+        });
+        const d = res.data.delta;
+        next[r.penId] = { ok: true, text: `Saved. Expected ${res.data.expectedTotal.toLocaleString()}, ${d === 0 ? "the same" : d > 0 ? `+${d}` : d}.` };
+      } catch (e: any) {
+        next[r.penId] = { ok: false, text: e?.message ?? "Not saved." };
+      }
+    }
+    setKeys(usedKeys); setResults(next); setSaving(false);
+    const failed = Object.values(next).filter((o) => !o.ok).length;
+    if (failed === 0) {
+      Alert.alert("Recount recorded", `${Object.keys(next).length} pen counts saved.`, [{ text: "OK", onPress: () => navigation.goBack() }]);
+    } else {
+      Alert.alert("Some pens were not saved", `${Object.keys(next).length - failed} saved, ${failed} not. Fix the ones marked in red and save again. Saved pens will not be counted twice.`);
+      setCounted((c) => Object.fromEntries(Object.entries(c).filter(([id]) => !next[id]?.ok)));
+      setKeys((k) => Object.fromEntries(Object.entries(k).filter(([id]) => !next[id]?.ok)));
+    }
+  }
+
+  return (
+    <ScreenWrapper footer={<FormFooter saveLabel={filled.length > 0 ? `Save ${filled.length} pen ${filled.length === 1 ? "count" : "counts"}` : "Save counts"} onSave={saveAll} loading={saving} />}>
+      <View style={styles.pageHeader}>
+        <View style={styles.pageIconWrap}><MaterialCommunityIcons name="counter" size={22} color={colors.brand} /></View>
+        <View>
+          <Text style={styles.title}>Bird Recount</Text>
+          <Text style={styles.sub}>Count the house pen by pen</Text>
+        </View>
+      </View>
+      {header}
+      <FormCard label="HOUSE">
+        <SelectField label="Farm" value={farmId} options={farms} onChange={(v) => { setFarmId(v); void pickHouse(""); }} placeholder="Select farm" />
+        <SelectField label="House" value={houseId} options={houses} onChange={(v) => void pickHouse(v)} placeholder="Select house" />
+        <DateField label="Count date" required value={date} onChangeText={setDate} />
+        <FormField label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="e.g. monthly recount" />
+      </FormCard>
+      {loadingSheet && <Text style={styles.sub}>Loading the pens…</Text>}
+      {problem ? <Text style={styles.errorText}>{problem}</Text> : null}
+      {sheet && rows.length === 0 && <Text style={styles.sub}>No pen in this house holds an active flock batch, so there is nothing to count.</Text>}
+      {rows.map((r) => {
+        const raw = counted[r.penId] ?? "";
+        const diff = /^\d+$/.test(raw) ? Number(raw) - r.expected : null;
+        const res = results[r.penId];
+        return (
+          <FormCard key={r.penId}>
+            <Text style={styles.penTitle}>Pen {r.penCode}{r.penName ? ` — ${r.penName}` : ""}</Text>
+            <Text style={styles.belongs}>Belongs to {r.batchName}</Text>
+            <Text style={styles.sub}>{r.batchCode} · {r.birdType.toLowerCase()} · system expects {r.expected.toLocaleString()} ({r.placed.toLocaleString()} placed){r.lastCount ? ` · last count ${r.lastCount.counted.toLocaleString()} on ${r.lastCount.date}` : " · never counted"}</Text>
+            <FormField label="Birds counted" value={raw} onChangeText={(v) => setCounted({ ...counted, [r.penId]: v.trim() })} keyboardType="numeric" placeholder="count" />
+            {diff !== null && <Text style={[styles.sub, { color: diff === 0 ? colors.inkMid : diff < 0 ? colors.error : colors.success }]}>{diff === 0 ? "Same as the system" : `${diff > 0 ? "+" : ""}${diff.toLocaleString()} against the system`}</Text>}
+            {res && <Text style={[styles.sub, { color: res.ok ? colors.success : colors.error }]}>{res.text}</Text>}
+          </FormCard>
+        );
+      })}
+    </ScreenWrapper>
+  );
+}
+
+function BatchRecount({ header }: { header: React.ReactNode }) {
   const { user } = useAuth();
   const navigation = useNavigation<any>();
   const [farmId, setFarmId] = useState("");
@@ -55,7 +188,15 @@ export function BirdRecountScreen() {
     [opts, batchId],
   );
   const pens: SelectOption[] = useMemo(
-    () => pensForBatch(opts?.data, batchId, houseId || undefined).map((p) => ({ label: `Pen ${p.penNumber} — ${p.name}`, value: p.id })),
+    () => {
+      // Say which flock batch each pen holds, so "Pen 1" is never ambiguous.
+      const names = new Map((opts?.data?.batches ?? []).map((b) => [b.id, b.name]));
+      const holders = (penId: string) => [...new Set((opts?.data?.allocations ?? []).filter((a) => a.penId === penId).map((a) => names.get(a.flockBatchId)).filter(Boolean))].join(", ");
+      return pensForBatch(opts?.data, batchId, houseId || undefined).map((p) => {
+        const who = holders(p.id);
+        return { label: `Pen ${p.penNumber} — ${p.name}${who ? ` (${who})` : ""}`, value: p.id };
+      });
+    },
     [opts, batchId, houseId],
   );
 
@@ -112,6 +253,7 @@ export function BirdRecountScreen() {
           <Text style={styles.sub}>Log a physical head-count for {scopeLabel}</Text>
         </View>
       </View>
+      {header}
 
       <FormCard label="FLOCK / BATCH">
         <SelectField label="Farm" value={farmId} options={farms} onChange={(v) => { setFarmId(v); setBatchId(""); setHouseId(""); setPenId(""); setErrors((e) => ({ ...e, farmId: "" })); }} error={errors.farmId} required loading={farmsLoading} />
@@ -139,6 +281,9 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: font.size.xl, fontFamily: font.family.extrabold, color: colors.ink },
   sub: { fontSize: font.size.sm, color: colors.inkMid, fontFamily: font.family.regular },
+  penTitle: { fontSize: font.size.lg, fontFamily: font.family.extrabold, color: colors.ink },
+  belongs: { fontSize: font.size.md, fontFamily: font.family.bold, color: colors.brand },
+  errorText: { fontSize: font.size.sm, color: colors.error, fontFamily: font.family.regular },
   row: { flexDirection: "row", gap: spacing.md },
   half: { flex: 1 },
 });

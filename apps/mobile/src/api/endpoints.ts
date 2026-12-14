@@ -281,6 +281,19 @@ export const fetchPoultryOptions = () =>
 
 type PoultryOptData = PoultryOptions["data"];
 
+// The recount sheet of one house: each pen with the flock batch it holds and the count the system expects.
+export type RecountSheet = {
+  data: {
+    house: { id: string; code: string; name: string };
+    rows: {
+      penId: string; penCode: string; penName: string | null; batchId: string; batchCode: string; batchName: string; birdType: string;
+      placed: number; expected: number; lastCount: { date: string; counted: number; delta: number } | null;
+    }[];
+  };
+};
+export const fetchRecountSheet = (poultryHouseId: string) =>
+  apiFetch<RecountSheet>(`/poultry/recount-sheet?poultryHouseId=${encodeURIComponent(poultryHouseId)}`);
+
 // A batch with no allocations yet (freshly created, or legacy data) falls back
 // to "all", so a record screen never locks the user out.
 export function housesForBatch(opts: PoultryOptData | null | undefined, batchId: string) {
