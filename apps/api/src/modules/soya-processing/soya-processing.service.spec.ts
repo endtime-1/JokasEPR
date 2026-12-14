@@ -1,5 +1,5 @@
 import { AuthenticatedUser } from "@jokas/shared";
-import { SoyaProcessingService, averageMoisture, moistureState } from "./soya-processing.service";
+import { SoyaProcessingService, allocatedOilLitres, averageMoisture, moistureState } from "./soya-processing.service";
 
 const mockTx = {
   inventoryItem: { updateMany: jest.fn(), upsert: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
@@ -164,6 +164,29 @@ describe("SoyaProcessingService.createBatch — costs from the linked intake and
     expect(mockTx.stockBatch.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ batchNumber: "SPB-H3-001-CAKE", productId: "prod-cake", quantityReceived: 75, quantityRemaining: 75 }) })
     );
+  });
+
+  it("allocates 12.75% of the beans as oil when nobody measured it, and says so on the batch", async () => {
+    mockPrisma.soyaBeanIntake.findFirst.mockResolvedValue({ id: "intake-1", unitCost: 5 });
+    await makeService().createBatch(makeUser(), makeDto({ batchNumber: "SPB-AUTO", beansUsedKg: 400, oilProducedLitres: undefined }), {});
+    expect(mockTx.stockBatch.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ batchNumber: "SPB-AUTO-OIL", quantityReceived: 51, quantityRemaining: 51 }) }));
+    expect(mockTx.soyaOilOutput.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantityLitres: 51 }) }));
+    expect(mockTx.soyaProcessingBatch.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ notes: expect.stringContaining("12.75%") }) }));
+  });
+
+  it("uses the company's own yield setting when one is saved", async () => {
+    mockPrisma.soyaBeanIntake.findFirst.mockResolvedValue({ id: "intake-1", unitCost: 5 });
+    mockPrisma.systemSetting.findFirst.mockResolvedValue({ value: { expectedOilYieldPct: 14 } });
+    await makeService().createBatch(makeUser(), makeDto({ batchNumber: "SPB-AUTO2", beansUsedKg: 400, oilProducedLitres: undefined }), {});
+    expect(mockTx.soyaOilOutput.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantityLitres: 56 }) }));
+    mockPrisma.systemSetting.findFirst.mockResolvedValue(null);
+  });
+
+  it("keeps a measured oil figure exactly as typed and leaves no allocation note", async () => {
+    mockPrisma.soyaBeanIntake.findFirst.mockResolvedValue({ id: "intake-1", unitCost: 5 });
+    await makeService().createBatch(makeUser(), makeDto({ batchNumber: "SPB-MEAS", beansUsedKg: 400, oilProducedLitres: 48 }), {});
+    expect(mockTx.soyaOilOutput.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantityLitres: 48 }) }));
+    expect(mockTx.soyaProcessingBatch.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ notes: undefined }) }));
   });
 
   it("refuses Hipro Soya as the cake product (it is a purchased meal, never produced here)", async () => {
@@ -902,5 +925,14 @@ describe("SoyaProcessingService.createBatch — records which deliveries were us
     mockPrisma.product.findFirst.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve({ id: where.id, uomId: "uom-1", name: where.id === "prod-cake" ? "Local Soya" : "Item", sku: "X" }));
     mockPrisma.soyaBeanIntake.findFirst.mockResolvedValue({ unitCost: 5, receiptNumber: "RCPT-1", qualityStatus: "REJECTED" });
     await expect(makeService().createBatch(makeUser(), makeDto({ intakeId: "11111111-1111-4111-8111-111111111111" }), {})).rejects.toThrow(/rejected/);
+  });
+});
+
+describe("allocatedOilLitres", () => {
+  it("is the yield percent of the beans used, to three decimals", () => {
+    expect(allocatedOilLitres(2000, 12.75)).toBe(255);
+    expect(allocatedOilLitres(50_800, 12.75)).toBe(6477);
+    expect(allocatedOilLitres(333.3, 12.75)).toBe(42.496);
+    expect(allocatedOilLitres(0, 12.75)).toBe(0);
   });
 });

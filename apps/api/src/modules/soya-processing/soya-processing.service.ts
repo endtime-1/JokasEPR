@@ -32,8 +32,13 @@ type RequestContext = {
 
 // Deliveries above this average moisture are held until a manager decides (the owner can change it).
 export const DEFAULT_MAX_MOISTURE_PERCENT = 13;
-// Oil expected from every kg of beans processed (12.7%).
-export const DEFAULT_EXPECTED_OIL_YIELD_PCT = 12.7;
+// Oil allocated for every kg of beans processed (12.75%). It is the setting "expectedOilYieldPct" and can be changed per company.
+export const DEFAULT_EXPECTED_OIL_YIELD_PCT = 12.75;
+
+/** Oil (litres) a run is credited with when nobody measured it: the yield % of the beans used, to 3 decimals. */
+export function allocatedOilLitres(beansKg: number, yieldPct: number): number {
+  return Math.round(beansKg * yieldPct * 10) / 1000;
+}
 
 export type MoistureState = "NOT_TESTED" | "WITHIN_LIMIT" | "HELD" | "APPROVED_OVER_LIMIT" | "REJECTED";
 
@@ -723,6 +728,10 @@ export class SoyaProcessingService {
       if (existing) return { data: existing };
     }
     this.assertProductionSiteAccess(user, dto.productionSiteId);
+    // No measured oil: allocate the expected yield of the beans used (12.75% unless the company changed it).
+    const oilMeasured = dto.oilProducedLitres !== undefined && dto.oilProducedLitres !== null;
+    const oilYieldPct = await this.expectedOilYieldPct(user.companyId);
+    const oilProducedLitres = oilMeasured ? dto.oilProducedLitres! : allocatedOilLitres(dto.beansUsedKg, oilYieldPct);
     this.assertWarehouseAccess(user, dto.rawWarehouseId);
     this.assertWarehouseAccess(user, dto.oilWarehouseId);
     this.assertWarehouseAccess(user, dto.cakeWarehouseId);
@@ -795,7 +804,7 @@ export class SoyaProcessingService {
       if (invUpdate.count === 0) {
         throw new BadRequestException("Soya bean stock was modified concurrently — please retry.");
       }
-      const batch = await tx.soyaProcessingBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, intakeId: dto.intakeId, beanProductId: dto.beanProductId, batchNumber, beansUsedKg: dto.beansUsedKg, processingDate: dto.processingDate ? new Date(dto.processingDate) : new Date(), status: dto.status ?? "POSTED", idempotencyKey: dto.idempotencyKey, createdById: user.id } });
+      const batch = await tx.soyaProcessingBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, intakeId: dto.intakeId, beanProductId: dto.beanProductId, batchNumber, beansUsedKg: dto.beansUsedKg, processingDate: dto.processingDate ? new Date(dto.processingDate) : new Date(), status: dto.status ?? "POSTED", notes: oilMeasured ? undefined : `Oil allocated at ${oilYieldPct}% of the beans (not measured)`, idempotencyKey: dto.idempotencyKey, createdById: user.id } });
       await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.beanProductId, inventoryItemId: beanInventory.id, fromWarehouseId: dto.rawWarehouseId, productionSiteId: site.id, uomId: beanProduct.uomId, movementType: "PRODUCTION_INPUT", quantity: dto.beansUsedKg, unitCost: rawBeanCost / dto.beansUsedKg, referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya beans issued for ${batch.batchNumber}`, createdById: user.id } });
       // Remember exactly which deliveries this run used, so yield can be reported per delivery.
       if (consumed.lots.length) {
@@ -805,19 +814,19 @@ export class SoyaProcessingService {
         await tx.soyaBatchLot.createMany({ data: consumed.lots.map((l) => ({ companyId: user.companyId, productionBatchId: batch.id, intakeId: l.batchNumber ? intakeByReceipt.get(l.batchNumber.toUpperCase()) : undefined, stockBatchId: l.stockBatchId, receiptNumber: l.batchNumber, quantityKg: l.kg, unitCost: l.unitCost })) });
       }
 
-      const oilInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId } }, update: { deletedAt: null, quantityOnHand: { increment: dto.oilProducedLitres }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, uomId: oilProduct.uomId, quantityOnHand: dto.oilProducedLitres, createdById: user.id } });
+      const oilInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId } }, update: { deletedAt: null, quantityOnHand: { increment: oilProducedLitres }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, uomId: oilProduct.uomId, quantityOnHand: oilProducedLitres, createdById: user.id } });
       const cakeInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.cakeWarehouseId, productId: dto.cakeProductId } }, update: { deletedAt: null, quantityOnHand: { increment: dto.cakeProducedKg }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, productId: dto.cakeProductId, uomId: cakeProduct.uomId, quantityOnHand: dto.cakeProducedKg, createdById: user.id } });
-      await tx.soyaOilOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId, quantityLitres: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), createdById: user.id } });
+      await tx.soyaOilOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId, quantityLitres: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), createdById: user.id } });
       await tx.soyaCakeOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.cakeWarehouseId, productId: dto.cakeProductId, quantityKg: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), createdById: user.id } });
       // H3: soya never wrote StockBatch rows for its outputs — valuation and
       // expiry-alert logic both derive entirely from summing StockBatch, so
       // every soya oil/cake SKU reported $0 valuation and could never
       // trigger an expiry alert regardless of real stock level or age.
-      await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, inventoryItemId: oilInventory.id, uomId: oilProduct.uomId, batchNumber: `${batchNumber}-OIL`, quantityReceived: dto.oilProducedLitres, quantityRemaining: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), createdById: user.id } });
+      await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, inventoryItemId: oilInventory.id, uomId: oilProduct.uomId, batchNumber: `${batchNumber}-OIL`, quantityReceived: oilProducedLitres, quantityRemaining: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), createdById: user.id } });
       await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, productId: dto.cakeProductId, inventoryItemId: cakeInventory.id, uomId: cakeProduct.uomId, batchNumber: `${batchNumber}-CAKE`, quantityReceived: dto.cakeProducedKg, quantityRemaining: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), createdById: user.id } });
       await tx.soyaWasteRecord.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, quantityKg: dto.wasteKg ?? Math.max(0, dto.beansUsedKg - dto.cakeProducedKg), reason: "Processing loss", createdById: user.id } });
       await tx.soyaProductionCost.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, rawBeanCost, laborCost: dto.laborCost ?? 0, packagingCost: dto.packagingCost ?? 0, overheadCost: dto.overheadCost ?? 0, expectedOilSalesValue: dto.expectedOilSalesValue ?? 0, expectedCakeSalesValue: dto.expectedCakeSalesValue ?? 0, createdById: user.id } });
-      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.oilProductId, inventoryItemId: oilInventory.id, toWarehouseId: dto.oilWarehouseId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, uomId: oilProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya oil output from ${batch.batchNumber}`, createdById: user.id } });
+      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.oilProductId, inventoryItemId: oilInventory.id, toWarehouseId: dto.oilWarehouseId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, uomId: oilProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya oil output from ${batch.batchNumber}`, createdById: user.id } });
       await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.cakeProductId, inventoryItemId: cakeInventory.id, toWarehouseId: dto.cakeWarehouseId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, uomId: cakeProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya cake output from ${batch.batchNumber}`, createdById: user.id } });
       return batch;
       }), { label: "SoyaProcessingService.createBatch" });

@@ -373,7 +373,7 @@ export function SoyaDashboardPage() {
           <Kpi label={`Beans processed · ${periodLabel}`} value={fmt(data?.beansProcessedKg)} unit="kg" icon={Factory} tone="green" href="/soya-processing/batches"
             sub={<><b className="text-ink/75">{bags(data?.beansProcessedKg ?? 0)} bags</b> · {data?.activeBatches ?? 0} batch{(data?.activeBatches ?? 0) === 1 ? "" : "es"}</>} />
           <Kpi label={`Oil produced · ${periodLabel}`} value={fmt(data?.oilProducedLitres, 1)} unit="L" icon={Droplets} tone="blue" href="/soya-processing/oil-stock"
-            sub={<>Expected <b className="text-ink/75">{fmt(data?.expectedOilLitres, 1)} L</b> at {data?.expectedOilYieldPct ?? 12.7}% · actual {data?.oilYieldPct ?? 0}%{(data?.beansProcessedKg ?? 0) > 0 && <span className={`ml-1.5 font-bold ${(data?.oilVarianceLitres ?? 0) < 0 ? "text-red-600" : "text-emerald-700"}`}>{(data?.oilVarianceLitres ?? 0) > 0 ? "+" : ""}{fmt(data?.oilVarianceLitres, 1)} L</span>}</>} />
+            sub={<>Expected <b className="text-ink/75">{fmt(data?.expectedOilLitres, 1)} L</b> at {data?.expectedOilYieldPct ?? 12.75}% · actual {data?.oilYieldPct ?? 0}%{(data?.beansProcessedKg ?? 0) > 0 && <span className={`ml-1.5 font-bold ${(data?.oilVarianceLitres ?? 0) < 0 ? "text-red-600" : "text-emerald-700"}`}>{(data?.oilVarianceLitres ?? 0) > 0 ? "+" : ""}{fmt(data?.oilVarianceLitres, 1)} L</span>}</>} />
           <Kpi label={`Cake produced · ${periodLabel}`} value={fmt(data?.cakeProducedKg)} unit="kg" icon={Package} tone="orange" href="/soya-processing/cake-stock"
             sub={<><b className="text-ink/75">{bags(data?.cakeProducedKg ?? 0)} bags</b> · {data?.cakeYieldPct ?? 0}% of beans</>} />
         </section>
@@ -389,7 +389,7 @@ export function SoyaDashboardPage() {
         <section className="mb-6 grid gap-4 lg:grid-cols-3">
           <Card title="Is the plant giving enough oil?" subtitle="Oil we got from each 100 kg of beans, against the target" icon={Droplets}>
             <div className="p-5">
-              <YieldGauge actualPct={data?.oilYieldPct ?? 0} expectedPct={data?.expectedOilYieldPct ?? 12.7} hasData={processedKg > 0} />
+              <YieldGauge actualPct={data?.oilYieldPct ?? 0} expectedPct={data?.expectedOilYieldPct ?? 12.75} hasData={processedKg > 0} />
               <p className="mt-3 text-center text-sm text-ink/60">{processedKg > 0 ? <>We expected <b className="text-ink">{fmt(data?.expectedOilLitres, 1)} L</b> and got <b className="text-ink">{fmt(data?.oilProducedLitres, 1)} L</b>.</> : "Process some beans to see this."}</p>
             </div>
           </Card>
@@ -546,7 +546,7 @@ export function SoyaDashboardPage() {
 
         <section className="mb-8">
           <div className="mb-3 flex items-center justify-between">
-            <div><h3 className="text-sm font-bold text-ink">Recent processing batches</h3><p className="text-xs text-ink/40">Latest runs with oil against the {data?.expectedOilYieldPct ?? 12.7}% expectation</p></div>
+            <div><h3 className="text-sm font-bold text-ink">Recent processing batches</h3><p className="text-xs text-ink/40">Latest runs with oil against the {data?.expectedOilYieldPct ?? 12.75}% expectation</p></div>
             <Link href="/soya-processing/batches" className="flex items-center gap-1 text-xs font-semibold text-brand hover:underline">View all <ArrowRight className="h-3 w-3" /></Link>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -312,7 +312,7 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
   const setBeansKg = (v: string) => setForm((f) => ({ ...f, beansUsedKg: v, beansBags: v === "" ? "" : String(Math.round(Number(v) / SOYA_BAG_KG * 1000) / 1000) }));
   const setCakeBags = (v: string) => setForm((f) => ({ ...f, cakeBags: v, cakeProducedKg: v === "" ? "" : String(Math.round(Number(v) * SOYA_BAG_KG * 1000) / 1000) }));
   const setCakeKg = (v: string) => setForm((f) => ({ ...f, cakeProducedKg: v, cakeBags: v === "" ? "" : String(Math.round(Number(v) / SOYA_BAG_KG * 1000) / 1000) }));
-  const [expectedYield, setExpectedYield] = useState(12.7);
+  const [expectedYield, setExpectedYield] = useState(12.75);
   useEffect(() => { apiFetch<ApiEnvelope<{ expectedOilYieldPct?: number }>>("/soya-processing/settings").then((r) => { const y = Number(r.data?.expectedOilYieldPct); if (y > 0) setExpectedYield(y); }).catch(() => {}); }, []);
   // Default each warehouse picker to the matching store by name instead of
   // the alphabetically-first warehouse — the old default silently posted
@@ -456,7 +456,7 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           oilProductId,
           cakeProductId,
           beansUsedKg: Number(form.beansUsedKg),
-          oilProducedLitres: Number(form.oilProducedLitres),
+          ...(form.oilProducedLitres.trim() === "" ? {} : { oilProducedLitres: Number(form.oilProducedLitres) }),
           cakeProducedKg: Number(form.cakeProducedKg),
           wasteKg: Number(form.wasteKg || 0)
         })
@@ -490,9 +490,9 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
             <span className="text-[11px] text-ink/45">{SOYA_BAG_KG} kg per bag</span>
           </FormField>
           <FormField label="Beans used (kg)"><input className={inputClass} type="number" min={0} step="any" value={form.beansUsedKg} onChange={(event) => setBeansKg(event.target.value)} required /></FormField>
-          <FormField label="Oil produced (litres)">
-            <input className={inputClass} type="number" min={0} step="any" value={form.oilProducedLitres} onChange={(event) => setForm({ ...form, oilProducedLitres: event.target.value })} required />
-            {Number(form.beansUsedKg) > 0 && <span className="text-[11px] text-ink/45">Expected about {number((Number(form.beansUsedKg) * expectedYield) / 100)} L ({expectedYield}% of beans)</span>}
+          <FormField label="Oil produced (litres), only if measured">
+            <input className={inputClass} type="number" min={0} step="any" value={form.oilProducedLitres} placeholder="Leave blank: automatic" onChange={(event) => setForm({ ...form, oilProducedLitres: event.target.value })} />
+            <span className="text-[11px] text-ink/45">{form.oilProducedLitres === "" ? (Number(form.beansUsedKg) > 0 ? `The system will credit ${number((Number(form.beansUsedKg) * expectedYield) / 100)} L (${expectedYield}% of the beans)` : `Left blank, the system credits ${expectedYield}% of the beans as oil`) : "Using the figure you measured"}</span>
           </FormField>
           <span className="hidden md:block" />
           <FormField label="Cake produced (bags)"><input className={inputClass} type="number" min={0} step="any" value={form.cakeBags} onChange={(event) => setCakeBags(event.target.value)} required /></FormField>

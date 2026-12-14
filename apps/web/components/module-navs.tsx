@@ -64,7 +64,8 @@ export const SOYA_GROUPS: ModuleNavGroup[] = [
     { href: "/soya-processing/batches", label: "Batches" }, { href: "/soya-processing/quality-control", label: "Quality control" } ] },
   { label: "Stock", icon: PackageSearch, items: [
     { href: "/soya-processing/oil-stock", label: "Oil stock" }, { href: "/soya-processing/cake-stock", label: "Cake stock" },
-    { href: "/soya-processing/internal-transfer", label: "Transfers" }, { href: "/soya-processing/sales", label: "Sales" } ] },
+    { href: "/soya-processing/internal-transfer", label: "Transfers" }, { href: "/soya-processing/sales", label: "Sales" },
+    { href: "/soya-processing/opening-stock", label: "Close & open stock" } ] },
   { label: "Reports", icon: FileDown, items: [{ href: "/soya-processing/reports", label: "Reports" }] },
 ];
 

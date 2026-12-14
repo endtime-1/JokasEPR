@@ -137,9 +137,12 @@ export class CreateSoyaProcessingBatchDto {
   @Min(0.001)
   beansUsedKg!: number;
 
+  // Leave out and the system works the oil out as the expected oil yield (12.75% by default) of the beans used.
+  // Give a figure only when the oil was really measured.
+  @IsOptional()
   @IsNumber()
   @Min(0)
-  oilProducedLitres!: number;
+  oilProducedLitres?: number;
 
   @IsNumber()
   @Min(0)
