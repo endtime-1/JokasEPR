@@ -496,7 +496,8 @@ export function SoyaBatchesPage({ create = false }: { create?: boolean }) {
           </FormField>
           <span className="hidden md:block" />
           <FormField label="Cake produced (bags)"><input className={inputClass} type="number" min={0} step="any" value={form.cakeBags} onChange={(event) => setCakeBags(event.target.value)} required /></FormField>
-          <FormField label="Cake produced (kg)"><input className={inputClass} type="number" min={0} step="any" value={form.cakeProducedKg} onChange={(event) => setCakeKg(event.target.value)} required /></FormField>
+          <FormField label="Cake produced (kg)"><input className={inputClass} type="number" min={0} step="any" value={form.cakeProducedKg} onChange={(event) => setCakeKg(event.target.value)} required />
+            {Number(form.beansUsedKg) > 0 && Number(form.cakeProducedKg) > 0 && <span className="text-[11px] text-ink/45">{number((Number(form.cakeProducedKg) / Number(form.beansUsedKg)) * 100)}% of the beans</span>}</FormField>
           <FormField label="Waste (kg)"><input className={inputClass} type="number" min={0} step="any" value={form.wasteKg} onChange={(event) => setForm({ ...form, wasteKg: event.target.value })} /></FormField>
           <span className="hidden md:block" />
           <button className="inline-flex min-h-11 items-center justify-center gap-2 app-button-primary md:col-span-4"><Plus aria-hidden className="h-4 w-4" /> Save batch</button>
@@ -1186,6 +1187,7 @@ const BATCH_COLUMNS: { key: string; label: string; sortable?: boolean; render?: 
   { key: "cake", label: "Cake (kg)", render: (r) => number(sumOf(r.cakeOutputs, "quantityKg")) },
   { key: "waste", label: "Waste (kg)", render: (r) => number(sumOf(r.wasteRecords, "quantityKg")) },
   { key: "yield", label: "Oil yield %", render: (r) => { const y = (r.metrics as { oilYieldPercent?: number } | undefined)?.oilYieldPercent; return y == null ? "—" : number(y); } },
+  { key: "cakeyield", label: "Cake yield %", render: (r) => { const y = (r.metrics as { cakeYieldPercent?: number } | undefined)?.cakeYieldPercent; return y == null ? "—" : number(y); } },
   { key: "status", label: "Status" }
 ];
 
