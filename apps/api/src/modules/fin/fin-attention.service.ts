@@ -5,6 +5,9 @@ import { openBalanceInBase } from "./fin-fx-math";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
 
+/** An expense budget is "nearly used up" from this share of the amount planned to date. */
+export const BUDGET_WARN_AT = 0.9;
+
 export type AttentionItem = { key: string; severity: "late" | "soon" | "info"; title: string; sub: string; href: string };
 
 const DAY_MS = 86_400_000;
@@ -71,6 +74,34 @@ export class FinAttentionService {
       ]);
       if (expenses > 0) items.push({ key: "pending-expenses", severity: "soon", title: `${plural(expenses, "expense is", "expenses are")} waiting for approval`, sub: "Someone other than the person who entered it must approve", href: "/fin/purchases/expenses" });
       if (claims > 0) items.push({ key: "pending-claims", severity: "soon", title: `${plural(claims, "staff claim is", "staff claims are")} waiting for approval`, sub: "Check the receipts, then approve or send back", href: "/fin/purchases/claims" });
+    }
+
+    if (can("fin.reports.view")) {
+      const year = today.getUTCFullYear();
+      const month = today.getUTCMonth() + 1;
+      const budgets = await this.prisma.finBudget.findMany({ where: { companyId, year } });
+      if (budgets.length > 0) {
+        const [accounts, actuals] = await Promise.all([
+          this.prisma.finAccount.findMany({ where: { companyId, id: { in: budgets.map((b) => b.accountId) }, type: "EXPENSE" }, select: { id: true, name: true } }),
+          this.prisma.finJournalLine.groupBy({
+            by: ["accountId"],
+            where: { accountId: { in: budgets.map((b) => b.accountId) }, journalEntry: { companyId, status: { in: ["POSTED", "REVERSED"] }, type: { not: "CLOSING" }, entryDate: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year, month, 1)) } } },
+            _sum: { debit: true, credit: true }
+          })
+        ]);
+        const spent = new Map(actuals.map((a) => [a.accountId, decimalToPesewas(a._sum.debit) - decimalToPesewas(a._sum.credit)]));
+        const rows = accounts
+          .map((a) => {
+            const planned = (budgets.find((b) => b.accountId === a.id)!.months as unknown as number[]).slice(0, month).reduce((n, v) => n + v, 0);
+            return { name: a.name, planned, done: spent.get(a.id) ?? 0 };
+          })
+          .filter((r) => r.planned > 0);
+        const over = rows.filter((r) => r.done > r.planned).sort((a, b) => b.done / b.planned - a.done / a.planned);
+        const near = rows.filter((r) => r.done <= r.planned && r.done >= r.planned * BUDGET_WARN_AT);
+        const pct = (r: { planned: number; done: number }) => `${Math.round((r.done / r.planned) * 100)}%`;
+        if (over.length > 0) items.push({ key: "budget-over", severity: "late", title: `${plural(over.length, "budget is", "budgets are")} overspent`, sub: over.slice(0, 2).map((r) => `${r.name} ${pct(r)}`).join(", ") + (over.length > 2 ? ` and ${over.length - 2} more` : ""), href: "/fin/reports/budgets" });
+        if (near.length > 0) items.push({ key: "budget-near", severity: "soon", title: `${plural(near.length, "budget is", "budgets are")} nearly used up`, sub: near.slice(0, 2).map((r) => `${r.name} ${pct(r)}`).join(", ") + (near.length > 2 ? ` and ${near.length - 2} more` : ""), href: "/fin/reports/budgets" });
+      }
     }
 
     if (can("fin.accounting.view")) {

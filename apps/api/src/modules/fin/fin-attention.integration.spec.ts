@@ -135,4 +135,33 @@ maybe("needs your attention (real database)", () => {
     expect((await attention.recent(companyId, () => false)).items).toEqual([]);
     expect((await attention.recent(companyId, all, 2)).items).toHaveLength(2);
   });
+
+  it("budget alerts: an expense budget is flagged when nearly used up and when overspent, using this year's plan to date", async () => {
+    const companyId = randomUUID();
+    await chart.applyTemplate(companyId, user, meta);
+    const supplier = await contacts.create(companyId, user, { name: "Maize Co", isCustomer: false, isSupplier: true }, meta);
+    const bill = async (cost: string) => {
+      const d = await bills.createDraft(companyId, user, { contactId: supplier.id, billDate: ymd(0), dueDate: ymd(30), lines: [{ description: "Maize", quantity: 1, unitCost: cost }] } as never, meta);
+      await bills.post(companyId, user, d.id, meta);
+    };
+    await bill("950");
+    const year = parseDay(new Date()).getUTCFullYear();
+    const month = parseDay(new Date()).getUTCMonth() + 1;
+    const lines = await prisma.finJournalLine.findMany({ where: { journalEntry: { companyId } }, select: { accountId: true, debit: true } });
+    const expenseIds = new Set((await prisma.finAccount.findMany({ where: { companyId, type: "EXPENSE" }, select: { id: true } })).map((a) => a.id));
+    const spentAccount = lines.find((l) => Number(l.debit) > 0 && expenseIds.has(l.accountId))!.accountId;
+    // plan to date = 1,000.00 for the months so far (pesewas), so 950 spent is 95%
+    const plan = (to: number) => Array.from({ length: 12 }, (_, m) => (m === 0 ? Math.round((to * 100000) / 1) : 0));
+    await prisma.finBudget.create({ data: { companyId, year, accountId: spentAccount, months: plan(1) as never } });
+    const near = (await attention.list(companyId, all)).items;
+    expect(near.find((i) => i.key === "budget-near")?.sub).toContain("95%");
+    expect(near.find((i) => i.key === "budget-over")).toBeUndefined();
+    await bill("100"); // 1,050 spent of 1,000 planned
+    const over = (await attention.list(companyId, all)).items;
+    expect(over.find((i) => i.key === "budget-over")?.sub).toContain("105%");
+    expect(over.find((i) => i.key === "budget-near")).toBeUndefined();
+    // a person who may not see reports is not shown budget alerts
+    expect((await attention.list(companyId, (p) => p === "fin.purchases.view")).items.some((i) => i.key.startsWith("budget"))).toBe(false);
+    void month;
+  });
 });
