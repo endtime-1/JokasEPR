@@ -62,14 +62,14 @@ export function FinAssetsPage() {
   return (
     <FinGuard permission="fin.accounting.view">
       <div className="space-y-4">
+        {assets && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {([["What the assets cost", sum("cost")], ["Depreciation so far", sum("depreciation")], ["Worth now", sum("bookValue")]] as const).map(([label, v]) => (
+              <div key={label} className="app-card p-5"><div className="text-sm font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums text-ink">{amount(v)}</div></div>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
-          {assets && (
-            <div className="flex flex-wrap gap-6">
-              {([["Cost", sum("cost")], ["Depreciation", sum("depreciation")], ["Value now", sum("bookValue")]] as const).map(([label, v]) => (
-                <div key={label}><p className="text-xs uppercase text-ink/50">{label}</p><p className="text-xl font-bold tabular-nums">{amount(v)}</p></div>
-              ))}
-            </div>
-          )}
           <div className="flex-1" />
           {assets && <button className="app-button-secondary" onClick={() => downloadRowsAsCsv(`assets-${today()}.csv`, [{ key: "code", label: "Code" }, { key: "name", label: "Asset" }, { key: "category", label: "Type" }, { key: "purchaseDate", label: "Bought" }, { key: "cost", label: "Cost" }, { key: "depreciation", label: "Depreciation" }, { key: "bookValue", label: "Value now" }, { key: "status", label: "Status" }], assets)}><Download className="h-4 w-4" aria-hidden /> CSV</button>}
           {canPost && <button className="app-button-primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden /> Add asset</button>}

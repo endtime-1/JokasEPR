@@ -57,6 +57,16 @@ export function FinPayrollPage() {
   return (
     <FinGuard permission="fin.payroll.view">
       <div className="space-y-4">
+        {runs && runs.length > 0 && (() => {
+          const last = runs[0];
+          return (
+            <div className="grid gap-3 sm:grid-cols-3">
+              {([[`${monthName(last.period)}: net pay`, last.totals.net], ["Gross pay", last.totals.gross], ["PAYE and SSNIT to send", last.totals.paye + last.totals.ssnitEmployee + last.totals.ssnitEmployer]] as const).map(([label, v]) => (
+                <div key={label} className="app-card p-5"><div className="text-sm font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums text-ink">{amount(v)}</div></div>
+              ))}
+            </div>
+          );
+        })()}
         <div className="flex justify-end"><Link href="/fin/payroll/rates" className="app-button-secondary">Tax and SSNIT rates</Link></div>
         <ErrorNote message={error} />
         {canCreate && (
@@ -184,6 +194,11 @@ export function FinPayRunPage({ runId }: { runId: string }) {
         {!run && !error && <div className="flex justify-center py-16"><Spinner /></div>}
         {run?.lines && (
           <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+              {([["People paid", run.employees], ["Gross pay", run.totals.gross], ["PAYE and SSNIT", run.totals.paye + run.totals.ssnitEmployee + run.totals.ssnitEmployer], ["Net pay", run.totals.net]] as const).map(([label, v], i) => (
+                <div key={label} className="app-card p-5"><div className="text-sm font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums text-ink">{i === 0 ? v : amount(v)}</div></div>
+              ))}
+            </div>
             {draft && <p className="text-sm text-ink/60 print:hidden">Change a figure and click outside the box to recalculate. Nothing is in the books until someone other than the preparer approves it.</p>}
             <div className="app-card overflow-x-auto">
               <table className="w-full min-w-[1280px] text-sm">
