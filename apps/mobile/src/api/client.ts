@@ -250,16 +250,38 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
 }
 
+/** Thrown by login() when the password was right but the account also needs a code from its authenticator app. */
+export class TwoFactorRequiredError extends Error {
+  constructor(public readonly challenge: string) {
+    super("Enter the 6-digit code from your authenticator app.");
+    this.name = "TwoFactorRequiredError";
+  }
+}
+
 export async function login(email: string, password: string) {
-  const res = await apiFetch<{ data: { accessToken: string; refreshToken: string; user: AuthUser } }>("/auth/login", {
+  const res = await apiFetch<{ data: { accessToken?: string; refreshToken?: string; user?: AuthUser; twoFactorRequired?: boolean; challenge?: string } }>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  if (res?.data?.twoFactorRequired && typeof res.data.challenge === "string") throw new TwoFactorRequiredError(res.data.challenge);
+  return finishLogin(res);
+}
+
+/** Second step: the challenge from the first step plus the 6-digit code (or a recovery code). */
+export async function loginTwoFactor(challenge: string, code: string) {
+  const res = await apiFetch<{ data: { accessToken: string; refreshToken: string; user: AuthUser } }>("/auth/login/2fa", {
+    method: "POST",
+    body: JSON.stringify({ challenge, code: code.trim() }),
+  });
+  return finishLogin(res);
+}
+
+async function finishLogin(res: { data?: { accessToken?: string; refreshToken?: string; user?: AuthUser } }) {
   if (!res?.data || typeof res.data.accessToken !== "string" || typeof res.data.refreshToken !== "string") {
     throw new ApiError(0, "Sign-in failed — server did not return a session. Please try again.");
   }
   await setSession(res.data.accessToken, res.data.refreshToken);
-  return res.data.user;
+  return res.data.user as AuthUser;
 }
 
 export async function logout() {

@@ -5,6 +5,8 @@ import {
   clearSession,
   getAccessToken,
   login,
+  loginTwoFactor,
+  TwoFactorRequiredError,
   logout,
   markAuthReady,
   setSession,
@@ -118,6 +120,26 @@ describe("login", () => {
     const user = await login("admin@jokas.local", "password");
     expect(user).toEqual(mockUser);
     expect(await getAccessToken()).toBe("acc");
+  });
+});
+
+describe("login with two-factor", () => {
+  it("raises TwoFactorRequiredError with the challenge, and stores no session yet", async () => {
+    mockFetch.mockResolvedValueOnce(res({ data: { twoFactorRequired: true, challenge: "challenge-token-123" } }));
+    const err = await login("admin@jokas.local", "password").catch((e) => e);
+    expect(err).toBeInstanceOf(TwoFactorRequiredError);
+    expect((err as TwoFactorRequiredError).challenge).toBe("challenge-token-123");
+    expect(await getAccessToken()).toBeNull();
+  });
+
+  it("finishes the sign-in with the code, sending it trimmed, and stores the session", async () => {
+    mockFetch.mockResolvedValueOnce(res({ data: { accessToken: "acc2", refreshToken: "ref2", user: mockUser } }));
+    const user = await loginTwoFactor("challenge-token-123", " 123456 ");
+    expect(user).toEqual(mockUser);
+    expect(await getAccessToken()).toBe("acc2");
+    const [url, init] = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
+    expect(String(url)).toContain("/auth/login/2fa");
+    expect(JSON.parse((init as { body: string }).body)).toEqual({ challenge: "challenge-token-123", code: "123456" });
   });
 });
 
