@@ -41,6 +41,7 @@ const CARDS = [
   { href: "/fin/accounting/journals", title: "Journals", text: "Create manual journals and see everything posted to the ledger.", icon: BookOpen },
   { href: "/fin/accounting/trial-balance", title: "Trial Balance", text: "Check that total debits equal total credits, and drill into any account.", icon: Calculator },
   { href: "/fin/accounting/import", title: "Import from file", text: "Bring in customers, suppliers, items and opening balances from QuickBooks, Sage or Excel.", icon: FileUp },
+  { href: "/fin/accounting/import-history", title: "Import past transactions", text: "Bring in old transactions from a QuickBooks, Sage or Excel journal, one balanced entry each.", icon: FileUp },
   { href: "/fin/accounting/opening", title: "Opening Balances", text: "Start the new books: what the business owned and owed on the day before go-live.", icon: Landmark },
   { href: "/fin/accounting/loans", title: "Loans", text: "Money you have borrowed: record repayments, split into interest and principal.", icon: Landmark },
   { href: "/fin/accounting/deferrals", title: "Prepayments & accruals", text: "Spread a prepaid cost over months, or book a cost before its bill arrives.", icon: Calculator },

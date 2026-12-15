@@ -134,7 +134,8 @@ const NAV: NavItem[] = [
       { href: "/fin/accounting/periods", label: "Periods" },
       { href: "/fin/accounting/year-end", label: "Year-end close" },
       { href: "/fin/accounting/opening", label: "Opening balances" },
-      { href: "/fin/accounting/import", label: "Import from file" }
+      { href: "/fin/accounting/import", label: "Import from file" },
+      { href: "/fin/accounting/import-history", label: "Import past transactions" }
     ]
   },
   {

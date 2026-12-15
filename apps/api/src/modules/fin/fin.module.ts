@@ -43,6 +43,7 @@ import { FinLoansService } from "./fin-loans.service";
 import { FinDeferralsService } from "./fin-deferrals.service";
 import { FinImportController } from "./fin-import.controller";
 import { FinImportService } from "./fin-import.service";
+import { FinHistoryImportService } from "./fin-history-import.service";
 import { FinOpeningController } from "./fin-opening.controller";
 import { FinOpeningService } from "./fin-opening.service";
 import { FinPosController } from "./fin-pos.controller";
@@ -113,7 +114,7 @@ import { FinTaxService } from "./fin-tax.service";
     FinLinksService, FinPdfService, FinSalesShareService, FinReminderService, FinSalesScheduler,
     FinPaymentAccountsService, FinBankPaymentsService, FinPaymentProviders, FinOnlinePaymentsService, FinReconciliationService, FinBankRulesService,
     FinIntegrationsService, FinIntegrationsScheduler, { provide: SALES_ORDER_SOURCE, useClass: PrismaSalesOrderSource },
-    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinImportService, FinCurrencyService, FinRevaluationService, FinDeferralsService, FinLoansService, FinClaimsService, FinPortalService, FinRecurringBillsService, FinPaymentRunService, FinAttentionService, FinCollectionsService, FinCostCentresService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
+    FinStockService, FinItemsService, FinPosService, FinPosReceiptService, FinOpeningService, FinImportService, FinHistoryImportService, FinCurrencyService, FinRevaluationService, FinDeferralsService, FinLoansService, FinClaimsService, FinPortalService, FinRecurringBillsService, FinPaymentRunService, FinAttentionService, FinCollectionsService, FinCostCentresService, FinBillsService, FinSupplierPaymentsService, FinExpensesService, FinDebitNotesService, FinAttachmentsService
   ],
   exports: [FinStockService, FinItemsService, FinLedgerService, FinNumberingService, FinAuditService, FinContactsService, FinTaxService, FinInvoicesService]
 })
