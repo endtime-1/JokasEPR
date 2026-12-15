@@ -24,7 +24,7 @@ const num = (s: string) => Number(s);
 // ─── List ────────────────────────────────────────────────────────────────────
 
 export function FinJournalsPage() {
-  useFinHeader("Journals", "Manual journal entries and everything posted to the ledger");
+  useFinHeader("Journal entries", "Manual journal entries and everything posted to the ledger");
   const canCreate = useFinPermission("fin.accounting.create");
   const [rows, setRows] = useState<JournalEntry[]>([]);
   const [total, setTotal] = useState(0);

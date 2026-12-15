@@ -50,7 +50,7 @@ const NAV: NavItem[] = [
   { href: "/fin/inbox", label: "Approvals", icon: Inbox, permission: "fin.accounting.view" },
   {
     href: "/fin/sales",
-    label: "Sell",
+    label: "Sales",
     icon: Receipt,
     permission: "fin.sales.view",
     children: [
@@ -59,15 +59,15 @@ const NAV: NavItem[] = [
       { href: "/fin/sales/quotes", label: "Quotes" },
       { href: "/fin/sales/receipts", label: "Receipts" },
       { href: "/fin/sales/credit-notes", label: "Credit notes" },
-      { href: "/fin/sales/deposits", label: "Deposits" },
+      { href: "/fin/sales/deposits", label: "Customer deposits" },
       { href: "/fin/sales/recurring", label: "Recurring invoices" },
-      { href: "/fin/sales/statements", label: "Statements" },
+      { href: "/fin/sales/statements", label: "Customer statements" },
       { href: "/fin/sales/incoming", label: "Orders from other modules" }
     ]
   },
   {
     href: "/fin/purchases",
-    label: "Buy",
+    label: "Purchases",
     icon: ShoppingCart,
     permission: "fin.purchases.view",
     children: [
@@ -77,20 +77,20 @@ const NAV: NavItem[] = [
       { href: "/fin/purchases/claims", label: "Staff claims" },
       { href: "/fin/purchases/recurring", label: "Recurring bills" },
       { href: "/fin/purchases/payment-run", label: "Pay suppliers" },
-      { href: "/fin/purchases/payments", label: "Payments made" },
+      { href: "/fin/purchases/payments", label: "Supplier payments" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
       { href: "/fin/purchases/payables", label: "Aged payables" }
     ]
   },
   {
     href: "/fin/banking",
-    label: "Money",
+    label: "Banking",
     icon: Landmark,
     permission: "fin.banking.view",
     children: [
-      { href: "/fin/banking", label: "Accounts" },
-      { href: "/fin/banking/reconcile", label: "Reconcile" },
-      { href: "/fin/banking/transfers", label: "Transfers" },
+      { href: "/fin/banking", label: "Bank & cash accounts" },
+      { href: "/fin/banking/reconcile", label: "Bank reconciliation" },
+      { href: "/fin/banking/transfers", label: "Inter-account transfers" },
       { href: "/fin/banking/petty-cash", label: "Petty cash" },
       { href: "/fin/banking/other-income", label: "Other income" },
       { href: "/fin/banking/payments", label: "Other payments" },
@@ -99,17 +99,17 @@ const NAV: NavItem[] = [
   },
   {
     href: "/fin/items",
-    label: "Stock",
+    label: "Inventory",
     icon: Boxes,
     permission: "fin.items.view",
     children: [
-      { href: "/fin/items", label: "Items" },
-      { href: "/fin/items/valuation", label: "Stock valuation" }
+      { href: "/fin/items", label: "Inventory items" },
+      { href: "/fin/items/valuation", label: "Inventory valuation" }
     ]
   },
   {
     href: "/fin/contacts",
-    label: "People",
+    label: "Payroll & contacts",
     icon: Users,
     permission: "fin.contacts.view",
     match: ["/fin/payroll"],
@@ -120,18 +120,18 @@ const NAV: NavItem[] = [
   },
   {
     href: "/fin/accounting",
-    label: "Books",
+    label: "Accounting",
     icon: Calculator,
     permission: "fin.accounting.view",
     children: [
       { href: "/fin/accounting/chart-of-accounts", label: "Chart of accounts" },
-      { href: "/fin/accounting/journals", label: "Journals" },
+      { href: "/fin/accounting/journals", label: "Journal entries" },
       { href: "/fin/accounting/trial-balance", label: "Trial balance" },
       { href: "/fin/accounting/assets", label: "Fixed assets" },
       { href: "/fin/accounting/loans", label: "Loans" },
       { href: "/fin/accounting/deferrals", label: "Prepayments & accruals" },
       { href: "/fin/accounting/revaluation", label: "Currency revaluation" },
-      { href: "/fin/accounting/periods", label: "Periods" },
+      { href: "/fin/accounting/periods", label: "Accounting periods" },
       { href: "/fin/accounting/year-end", label: "Year-end close" },
       { href: "/fin/accounting/opening", label: "Opening balances" },
       { href: "/fin/accounting/import", label: "Import from file" },
@@ -140,7 +140,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/fin/reports",
-    label: "Reports",
+    label: "Financial reports",
     icon: ChartBar,
     permission: "fin.reports.view",
     match: ["/fin/live"],
@@ -148,7 +148,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports", label: "All reports" },
       { href: "/fin/reports/profit-loss", label: "Profit and loss" },
       { href: "/fin/reports/balance-sheet", label: "Balance sheet" },
-      { href: "/fin/reports/cash-flow", label: "Cash flow" },
+      { href: "/fin/reports/cash-flow", label: "Cash flow statement" },
       { href: "/fin/reports/aged-receivables", label: "Aged receivables" },
       { href: "/fin/reports/tax", label: "VAT and levies" },
       { href: "/fin/reports/general-ledger", label: "General ledger" }
@@ -160,7 +160,7 @@ const NAV: NavItem[] = [
       { href: "/fin/reports/flock-costs", label: "Flock costs" },
       { href: "/fin/reports/withholding", label: "Withholding tax" },
       { href: "/fin/reports/cost-centres", label: "Profit by cost centre" },
-      { href: "/fin/live", label: "Debtors & creditors (live)" }
+      { href: "/fin/live", label: "Receivables & payables (live)" }
     ]
   },
   {

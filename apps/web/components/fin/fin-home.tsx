@@ -105,15 +105,15 @@ export function FinHome() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[26px] font-bold tracking-tight text-ink">{greeting()}</h1>
-        <p className="mt-1 text-muted">Here is where {name || "your business"} stands today.</p>
+        <p className="mt-1 text-muted">Financial position of {name || "your business"} as at today.</p>
       </div>
 
       {canReports && d && (
         <section aria-label="Key figures" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Cash and bank" value={d.cash.total} chip={`${d.cash.accounts.length} account${d.cash.accounts.length === 1 ? "" : "s"}`} tone="plain" note="across your books" href="/fin/banking" />
-          <Kpi label="Owed to you" value={d.receivables.total} chip={d.receivables.overdue > 0 ? `${amount(d.receivables.overdue)} late` : "Nothing late"} tone={d.receivables.overdue > 0 ? "bad" : "good"} note={d.receivables.overdue > 0 ? "past the due date" : "all within terms"} href="/fin/reports/aged-receivables" />
-          <Kpi label="Bills to pay" value={d.payables.total} chip={d.payables.overdue > 0 ? `${amount(d.payables.overdue)} overdue` : "Nothing overdue"} tone={d.payables.overdue > 0 ? "bad" : "good"} note={d.payables.overdue > 0 ? "past the due date" : "all within terms"} href="/fin/purchases" />
-          <Kpi label="Profit this month" value={d.thisMonth.profit} chip={change === null ? "No earlier month" : `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`} tone={change === null ? "plain" : change >= 0 ? "good" : "bad"} note={change === null ? `This year ${amount(d.thisYear.profit)}` : "vs last month"} href="/fin/reports/profit-loss" spark={d.months.map((m) => m.profit)} />
+          <Kpi label="Cash & bank balances" value={d.cash.total} chip={`${d.cash.accounts.length} account${d.cash.accounts.length === 1 ? "" : "s"}`} tone="plain" note="all bank & cash accounts" href="/fin/banking" />
+          <Kpi label="Accounts receivable" value={d.receivables.total} chip={d.receivables.overdue > 0 ? `${amount(d.receivables.overdue)} overdue` : "None overdue"} tone={d.receivables.overdue > 0 ? "bad" : "good"} note={d.receivables.overdue > 0 ? "past the due date" : "all within credit terms"} href="/fin/reports/aged-receivables" />
+          <Kpi label="Accounts payable" value={d.payables.total} chip={d.payables.overdue > 0 ? `${amount(d.payables.overdue)} overdue` : "None overdue"} tone={d.payables.overdue > 0 ? "bad" : "good"} note={d.payables.overdue > 0 ? "past the due date" : "all within credit terms"} href="/fin/purchases" />
+          <Kpi label="Net profit, month to date" value={d.thisMonth.profit} chip={change === null ? "No prior period" : `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`} tone={change === null ? "plain" : change >= 0 ? "good" : "bad"} note={change === null ? `Year to date ${amount(d.thisYear.profit)}` : "vs prior month"} href="/fin/reports/profit-loss" spark={d.months.map((m) => m.profit)} />
         </section>
       )}
 
@@ -123,7 +123,7 @@ export function FinHome() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-ink">Revenue and expenses</h2>
-                <p className="text-[13px] text-muted">Last six months</p>
+                <p className="text-[13px] text-muted">Trailing six months</p>
               </div>
               <div className="flex items-center gap-4 text-[13px] text-muted">
                 <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-brand" aria-hidden />Revenue</span>
@@ -146,13 +146,13 @@ export function FinHome() {
 
         <article className="app-card min-w-0 p-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-ink">Needs your attention</h2>
+            <h2 className="text-base font-bold text-ink">Exceptions & pending actions</h2>
             {att && att.items.length > 0 && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{att.items.length}</span>}
           </div>
           {!att ? (
             <div className="mt-4 space-y-3" aria-hidden>{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-field" />)}</div>
           ) : att.items.length === 0 ? (
-            <p className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-800"><CircleCheck className="h-4 w-4" aria-hidden /> All clear. Nothing is late or waiting.</p>
+            <p className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-800"><CircleCheck className="h-4 w-4" aria-hidden /> No exceptions. Nothing is overdue or awaiting action.</p>
           ) : (
             <ul className="mt-2 divide-y divide-line">
               {att.items.map((i) => (
@@ -174,7 +174,7 @@ export function FinHome() {
 
       {recent && recent.items.length > 0 && (
         <section aria-label="Recent activity" className="app-card p-5">
-          <h2 className="text-base font-bold text-ink">Recent activity</h2>
+          <h2 className="text-base font-bold text-ink">Recent transactions</h2>
           <ul className="mt-2 divide-y divide-line">
             {recent.items.map((r) => (
               <li key={r.id} className="flex items-start gap-3 py-2.5">

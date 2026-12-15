@@ -381,7 +381,7 @@ type CFSection = { total: number; rows: { account: string; code: string; amount:
 type CF = { from: string; to: string; openingCash: number; operating: CFSection; investing: CFSection; financing: CFSection; netChange: number; closingCash: number; reconciles: boolean; difference: number };
 
 export function FinCashFlowPage() {
-  useFinHeader("Cash flow", "Where cash came from and where it went");
+  useFinHeader("Cash flow statement", "Where cash came from and where it went");
   const [from, setFrom] = useState(yearStart());
   const [to, setTo] = useState(today());
   const { data, error, loading } = useReport<CF>(`/reports/cash-flow?from=${from}&to=${to}`, !!from && !!to);

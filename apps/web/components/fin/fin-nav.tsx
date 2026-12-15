@@ -228,13 +228,13 @@ export function MobileBar({ onMenu, newItems }: { onMenu: () => void; newItems: 
       )}
       <nav aria-label="Quick links" className="grid shrink-0 grid-cols-5 items-end border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
         {tab("/fin", "Home", LayoutDashboard, ["/fin"])}
-        {tab("/fin/sales/invoices", "Sell", Receipt, ["/fin/sales", "/fin/contacts"])}
+        {tab("/fin/sales/invoices", "Sales", Receipt, ["/fin/sales", "/fin/contacts"])}
         {newItems.length > 0 ? (
           <button type="button" onClick={() => setSheet((v) => !v)} aria-label="New" aria-expanded={sheet} className="mx-auto mb-1.5 grid h-12 w-12 place-items-center rounded-full bg-brandDark text-white shadow-soft">
             <Plus className="h-6 w-6" aria-hidden />
           </button>
         ) : <span />}
-        {tab("/fin/purchases", "Buy", ShoppingCart, ["/fin/purchases"])}
+        {tab("/fin/purchases", "Purchases", ShoppingCart, ["/fin/purchases"])}
         <button type="button" onClick={onMenu} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11.5px] font-semibold text-muted">
           <Menu className="h-[22px] w-[22px]" aria-hidden />
           More

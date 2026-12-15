@@ -17,7 +17,7 @@ const control = "app-control w-full";
 type PeriodStatus = { lockedThrough: string | null; history: { id: string; lockedThrough: string | null; reason: string; createdAt: string }[] };
 
 export function FinPeriodsPage() {
-  useFinHeader("Periods", "Close a finished period so its numbers can no longer change");
+  useFinHeader("Accounting periods", "Close a finished period so its numbers can no longer change");
   const canEdit = useFinPermission("fin.accounting.settings");
   const [status, setStatus] = useState<PeriodStatus | null>(null);
   const [date, setDate] = useState("");
