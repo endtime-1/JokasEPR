@@ -82,7 +82,8 @@ const NAV: NavItem[] = [
       { href: "/fin/purchases/payment-run", label: "Supplier payment run" },
       { href: "/fin/purchases/payments", label: "Supplier payments" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
-      { href: "/fin/purchases/payables", label: "Aged payables" }
+      { href: "/fin/purchases/payables", label: "Aged payables" },
+      { href: "/fin/purchases/supplier-analysis", label: "Supplier analysis" }
     ]
   },
   {

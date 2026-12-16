@@ -134,6 +134,7 @@ export function FinCustomerAnalysisPage() {
                 <div className="flex gap-3 text-sm font-semibold">
                   <Link className="text-brand underline" href="/fin/sales/statements">Statement</Link>
                   <Link className="text-brand underline" href="/fin/sales/follow-up">Collections</Link>
+                  {data.contact.isSupplier && <Link className="text-brand underline" href={`/fin/purchases/supplier-analysis?supplier=${data.contact.id}`}>As a supplier</Link>}
                 </div>
               </div>
               {data.flags.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{data.flags.map((f, i) => <span key={i} className={`rounded-full px-3 py-1 text-xs font-semibold ${FLAG[f.tone]}`}>{f.text}</span>)}</div>}
