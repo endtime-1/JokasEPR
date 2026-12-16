@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
+  CalendarDays,
   Boxes,
   Calculator,
   Inbox,
@@ -48,6 +49,7 @@ type NavItem = {
 const NAV: NavItem[] = [
   { href: "/fin", label: "Home", icon: LayoutDashboard, permission: "fin.dashboard.view" },
   { href: "/fin/inbox", label: "Approvals", icon: Inbox, permission: "fin.accounting.view" },
+  { href: "/fin/calendar", label: "Financial calendar", icon: CalendarDays, permission: "fin.dashboard.view" },
   {
     href: "/fin/sales",
     label: "Sales",
@@ -55,9 +57,9 @@ const NAV: NavItem[] = [
     permission: "fin.sales.view",
     children: [
       { href: "/fin/sales/invoices", label: "Invoices" },
-      { href: "/fin/sales/follow-up", label: "Follow up" },
-      { href: "/fin/sales/quotes", label: "Quotes" },
-      { href: "/fin/sales/receipts", label: "Receipts" },
+      { href: "/fin/sales/follow-up", label: "Collections" },
+      { href: "/fin/sales/quotes", label: "Quotations" },
+      { href: "/fin/sales/receipts", label: "Customer receipts" },
       { href: "/fin/sales/credit-notes", label: "Credit notes" },
       { href: "/fin/sales/deposits", label: "Customer deposits" },
       { href: "/fin/sales/recurring", label: "Recurring invoices" },
@@ -71,12 +73,12 @@ const NAV: NavItem[] = [
     icon: ShoppingCart,
     permission: "fin.purchases.view",
     children: [
-      { href: "/fin/purchases", label: "Bills" },
+      { href: "/fin/purchases", label: "Supplier bills" },
       { href: "/fin/purchases/orders", label: "Purchase orders" },
       { href: "/fin/purchases/expenses", label: "Expenses" },
-      { href: "/fin/purchases/claims", label: "Staff claims" },
+      { href: "/fin/purchases/claims", label: "Expense claims" },
       { href: "/fin/purchases/recurring", label: "Recurring bills" },
-      { href: "/fin/purchases/payment-run", label: "Pay suppliers" },
+      { href: "/fin/purchases/payment-run", label: "Supplier payment run" },
       { href: "/fin/purchases/payments", label: "Supplier payments" },
       { href: "/fin/purchases/debit-notes", label: "Debit notes" },
       { href: "/fin/purchases/payables", label: "Aged payables" }
@@ -186,8 +188,8 @@ const NEW_ITEMS = [
   { href: "/fin/sales/quotes/new", label: "Quote", permission: "fin.sales.create" },
   { href: "/fin/purchases/bills/new", label: "Bill from a supplier", permission: "fin.purchases.create" },
   { href: "/fin/purchases/expenses", label: "Expense", permission: "fin.purchases.create" },
-  { href: "/fin/purchases/claims", label: "Staff claim", permission: "fin.purchases.create" },
-  { href: "/fin/purchases/payment-run", label: "Pay suppliers", permission: "fin.purchases.post" },
+  { href: "/fin/purchases/claims", label: "Expense claim", permission: "fin.purchases.create" },
+  { href: "/fin/purchases/payment-run", label: "Supplier payment run", permission: "fin.purchases.post" },
   { href: "/fin/accounting/journals/new", label: "Journal entry", permission: "fin.accounting.post" }
 ];
 

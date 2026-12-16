@@ -19,7 +19,7 @@ const METHODS: [string, string][] = [["BANK_TRANSFER", "Bank transfer"], ["MOBIL
 const n = (s: string | number) => amount(Number(s));
 
 export function FinPaymentRunPage() {
-  useFinHeader("Pay suppliers", "Pay everything that is due in one go");
+  useFinHeader("Supplier payment run", "Pay everything that is due in one go");
   return (
     <FinGuard permission="fin.purchases.view">
       <Body />

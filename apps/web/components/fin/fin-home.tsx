@@ -23,7 +23,7 @@ const ACTIONS = [
   { label: "Enter a bill", href: "/fin/purchases/bills/new", permission: "fin.purchases.create", icon: ShoppingCart },
   { label: "Add an expense", href: "/fin/purchases/expenses", permission: "fin.purchases.create", icon: Wallet },
   { label: "Pay suppliers", href: "/fin/purchases/payment-run", permission: "fin.purchases.post", icon: Landmark },
-  { label: "Staff claim", href: "/fin/purchases/claims", permission: "fin.purchases.create", icon: Inbox },
+  { label: "Expense claim", href: "/fin/purchases/claims", permission: "fin.purchases.create", icon: Inbox },
   { label: "Run payroll", href: "/fin/payroll", permission: "fin.payroll.view", icon: Users }
 ];
 

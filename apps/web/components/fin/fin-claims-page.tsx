@@ -22,7 +22,7 @@ const VARIANT: Record<Claim["status"], "neutral" | "info" | "warning" | "success
 const emptyRow = (): Row => ({ expenseDate: today(), description: "", accountId: "", amount: "", costCentreId: "" });
 
 export function FinClaimsPage() {
-  useFinHeader("Staff expense claims", "What staff paid for the business from their own pocket");
+  useFinHeader("Expense claims", "What staff paid for the business from their own pocket");
   return (
     <FinGuard permission="fin.purchases.view">
       <Body />

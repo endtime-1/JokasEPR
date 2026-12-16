@@ -32,7 +32,7 @@ const KIND_LABEL: Record<Kind, string> = { CALL: "Phone call", MESSAGE: "Message
 const day = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00` : s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 export function FinFollowUpPage() {
-  useFinHeader("Follow up", "Who to chase today, biggest and oldest debts first");
+  useFinHeader("Collections", "Who to chase today, biggest and oldest debts first");
   return (
     <FinGuard permission="fin.sales.view">
       <Body />

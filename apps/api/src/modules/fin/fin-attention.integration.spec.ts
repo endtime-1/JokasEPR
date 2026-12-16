@@ -93,7 +93,7 @@ maybe("needs your attention (real database)", () => {
     await prisma.finExpenseClaim.create({ data: { companyId: c.companyId, number: "CLM-T-1", claimant: "Ama", description: "Trip", status: "SUBMITTED", total: "10", createdById: "u" } });
     await c.invoice("100", -5);
     const full = await attention.list(c.companyId, all);
-    expect(byKey(full, "pending-claims")).toMatchObject({ severity: "soon", title: "1 staff claim is waiting for approval" });
+    expect(byKey(full, "pending-claims")).toMatchObject({ severity: "soon", title: "1 expense claim is waiting for approval" });
     // someone who can only see sales gets only sales items
     const salesOnly = await attention.list(c.companyId, (p) => p === "fin.sales.view");
     expect(salesOnly.items.map((i) => i.key)).toEqual(["late-invoices"]);

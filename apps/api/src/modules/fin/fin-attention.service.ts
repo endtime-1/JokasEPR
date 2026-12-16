@@ -73,7 +73,7 @@ export class FinAttentionService {
         this.prisma.finExpenseClaim.count({ where: { companyId, status: "SUBMITTED" } })
       ]);
       if (expenses > 0) items.push({ key: "pending-expenses", severity: "soon", title: `${plural(expenses, "expense is", "expenses are")} waiting for approval`, sub: "Someone other than the person who entered it must approve", href: "/fin/purchases/expenses" });
-      if (claims > 0) items.push({ key: "pending-claims", severity: "soon", title: `${plural(claims, "staff claim is", "staff claims are")} waiting for approval`, sub: "Check the receipts, then approve or send back", href: "/fin/purchases/claims" });
+      if (claims > 0) items.push({ key: "pending-claims", severity: "soon", title: `${plural(claims, "expense claim is", "expense claims are")} waiting for approval`, sub: "Check the receipts, then approve or send back", href: "/fin/purchases/claims" });
     }
 
     if (can("fin.reports.view")) {
