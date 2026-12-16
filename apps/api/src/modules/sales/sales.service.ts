@@ -1,3 +1,4 @@
+import { renderReceiptPdf } from "../../common/pdf-receipt";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import { AuthenticatedUser } from "@jokas/shared";
 import { PaymentMethod, Prisma } from "@prisma/client";
@@ -1196,33 +1197,20 @@ export class SalesService {
     });
     if (!receipt) throw new NotFoundException("Receipt was not found.");
     this.assertBranchAccess(user, receipt.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-    const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "RECEIPT");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Receipt No: ", { continued: true }).font("Helvetica").text(receipt.receiptNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(receipt.receiptDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Received from: ", { continued: true }).font("Helvetica").text(`${receipt.customer.name} (${receipt.customer.code})`);
-    if (receipt.invoice) doc.font("Helvetica-Bold").text("Against invoice: ", { continued: true }).font("Helvetica").text(receipt.invoice.invoiceNumber);
-    if (receipt.payment) doc.font("Helvetica-Bold").text("Payment method: ", { continued: true }).font("Helvetica").text(receipt.payment.method.replace(/_/g, " "));
-    if (receipt.payment?.reference) doc.font("Helvetica-Bold").text("Reference: ", { continued: true }).font("Helvetica").text(receipt.payment.reference);
-    doc.moveDown(1);
-
-    doc.fontSize(14).font("Helvetica-Bold").text(`Amount received: ${gh(receipt.amount)}`, { align: "right" });
-    doc.moveDown(2);
-
-    doc.fontSize(9).font("Helvetica").text("Received by: ______________________", 50, doc.y);
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("This receipt is computer-generated and valid without a signature.");
-
-    doc.end();
-    return { buffer: await done, filename: `receipt-${receipt.receiptNumber}.pdf` };
+    // The company letterhead carries the business details, so no header is drawn here.
+    const buffer = await renderReceiptPdf({
+      business: null,
+      number: receipt.receiptNumber,
+      date: new Date(receipt.receiptDate).toLocaleDateString("en-GH"),
+      status: "POSTED",
+      currency: "GHS",
+      amount: String(receipt.amount ?? 0),
+      receivedFrom: { name: `${receipt.customer.name} (${receipt.customer.code})`, lines: [] },
+      method: receipt.payment ? receipt.payment.method.replace(/_/g, " ").toLowerCase().replace(/^./, (c: string) => c.toUpperCase()) : "Payment",
+      reference: receipt.payment?.reference ?? null,
+      applied: receipt.invoice ? [{ label: `Invoice ${receipt.invoice.invoiceNumber}`, amount: String(receipt.amount ?? 0) }] : []
+    });
+    return { buffer, filename: `receipt-${receipt.receiptNumber}.pdf` };
   }
 
   async deliveryNotePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {

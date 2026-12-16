@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { renderReceiptPdf } from "../../common/pdf-receipt";
 import type { Statement } from "./fin-statement.service";
 
 export type PdfBusiness = {
@@ -270,62 +271,30 @@ export class FinPdfService {
     return done;
   }
 
+  /** An A5 receipt (half of A4): the amount in figures and words, who paid, how, and what it was applied to. */
   async receipt(b: PdfBusiness, r: PdfReceipt): Promise<Buffer> {
-    const { doc, done } = await this.start();
-    const cur = b.currency || "GHS";
-    this.header(doc, b, "RECEIPT", [`No. ${r.number}`, `Date: ${r.receiptDate}`, r.status === "VOID" ? "VOID" : "Payment received"]);
-
-    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("RECEIVED FROM", 48, doc.y);
-    doc.font("Helvetica-Bold").fontSize(11).fillColor(INK).text(r.customer.name, 48, doc.y + 2);
-    doc.font("Helvetica").fontSize(9).fillColor(MUTED);
-    for (const l of [r.customer.addressLine1, r.customer.addressLine2, [r.customer.city, r.customer.region].filter(Boolean).join(", "), r.customer.phone, r.customer.email]) if (l) doc.text(l, 48, doc.y);
-    doc.y += 14;
-
-    // Big amount box
-    const y0 = doc.y;
-    doc.roundedRect(48, y0, 499, 54, 6).fill("#f3f4f6");
-    doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8.5).text("AMOUNT RECEIVED", 62, y0 + 10);
-    doc.fillColor(INK).font("Helvetica-Bold").fontSize(20).text(`${cur} ${num(r.amount)}`, 62, y0 + 23);
-    doc.fillColor(MUTED).font("Helvetica").fontSize(9).text(`${r.methodLabel}${r.reference ? `  ·  Ref: ${r.reference}` : ""}`, 300, y0 + 22, { width: 235, align: "right" });
-    doc.y = y0 + 70;
-
-    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("APPLIED TO", 48, doc.y);
-    doc.y += 4;
-    const head = doc.y;
-    doc.rect(48, head, 499, 17).fill("#f3f4f6");
-    doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8).text("INVOICE", 54, head + 5).text(`AMOUNT (${cur})`, 440, head + 5, { width: 100, align: "right" });
-    doc.y = head + 22;
-    doc.fillColor(INK).font("Helvetica").fontSize(9.5);
-    for (const a of r.allocations) {
-      const y = doc.y;
-      doc.text(a.invoiceNumber ?? "Invoice", 54, y);
-      doc.text(num(a.amount), 440, y, { width: 100, align: "right" });
-      doc.y = y + 16;
-      doc.moveTo(48, doc.y - 3).lineTo(547, doc.y - 3).strokeColor(LINE).lineWidth(0.4).stroke();
-    }
-    if (Number(r.creditKept) > 0) {
-      const y = doc.y;
-      doc.text("Kept as credit on your account", 54, y);
-      doc.text(num(r.creditKept), 440, y, { width: 100, align: "right" });
-      doc.y = y + 16;
-    }
-    if (r.allocations.length === 0 && Number(r.creditKept) === 0) doc.fillColor(MUTED).text("Payment on account", 54, doc.y);
-    if (r.notes) {
-      doc.y += 10;
-      doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8.5).text("NOTES", 48, doc.y);
-      doc.fillColor(INK).font("Helvetica").fontSize(9).text(r.notes, 48, doc.y + 2, { width: 499 });
-    }
-    doc.y += 24;
-    doc.fillColor(MUTED).font("Helvetica-Oblique").fontSize(9).text("Thank you for your payment.", 48, doc.y);
-
-    if (r.status === "VOID") {
-      doc.save().rotate(-25, { origin: [300, 400] }).font("Helvetica-Bold").fontSize(64).fillColor("#dc2626").fillOpacity(0.15);
-      doc.text("VOID", 150, 360, { width: 300, align: "center" });
-      doc.restore();
-    }
-    this.footer(doc);
-    doc.end();
-    return done;
+    const place = (x: { addressLine1: string | null; addressLine2: string | null; city: string | null; region: string | null }) => [x.addressLine1, x.addressLine2, [x.city, x.region].filter(Boolean).join(", ")].filter((l): l is string => !!l);
+    return renderReceiptPdf({
+      business: {
+        name: b.businessName || "Business",
+        legalName: b.legalName,
+        tin: b.tin,
+        addressLines: [...place(b), b.country].filter((l): l is string => !!l),
+        contactLine: [b.phone, b.email].filter(Boolean).join("  ·  ") || null,
+        logo: logoBuffer(b.logoDataUrl)
+      },
+      number: r.number,
+      date: r.receiptDate,
+      status: r.status,
+      currency: b.currency || "GHS",
+      amount: r.amount,
+      receivedFrom: { name: r.customer.name, lines: [...place(r.customer), r.customer.phone, r.customer.email].filter((l): l is string => !!l) },
+      method: r.methodLabel,
+      reference: r.reference,
+      applied: r.allocations.map((a) => ({ label: a.invoiceNumber ?? "Invoice", amount: a.amount })),
+      creditKept: r.creditKept,
+      notes: r.notes
+    });
   }
 
   private footer(doc: Doc) {
