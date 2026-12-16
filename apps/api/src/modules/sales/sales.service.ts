@@ -1,3 +1,4 @@
+import { renderLetterheadDocument } from "../../common/pdf-document";
 import { renderReceiptPdf } from "../../common/pdf-receipt";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import { AuthenticatedUser } from "@jokas/shared";
@@ -7,9 +8,6 @@ import { LedgerService } from "../finance/ledger.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { nextRef } from "../../common/next-ref";
 import { withDbRetry } from "../../common/db-retry";
-import { getCompanyBranding } from "../../common/company-branding";
-import { renderCompanyPdfHeader } from "../../common/pdf-company-header";
-import { LETTERHEAD_MAX_Y } from "../../common/pdf-letterhead";
 import {
   CreateCustomerDto,
   CreateCustomerGroupDto,
@@ -1094,44 +1092,38 @@ export class SalesService {
 
   async quotePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
     const { data: quote } = await this.getQuote(user, id);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
     const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "PROFORMA INVOICE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Quote No: ", { continued: true }).font("Helvetica").text(quote.quoteNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(quote.quoteDate).toLocaleDateString("en-GH"));
-    if (quote.validUntil) doc.font("Helvetica-Bold").text("Valid until: ", { continued: true }).font("Helvetica").text(new Date(quote.validUntil).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Bill to: ", { continued: true }).font("Helvetica").text(`${quote.customer.name} (${quote.customer.code})`);
-    doc.moveDown(0.8);
-
-    this.pdfQuoteTable(doc, quote.items.map((it) => [
-      it.product?.name ?? it.productId,
-      String(Number(it.quantity)),
-      gh(it.unitPrice),
-      Number(it.discountAmount) ? gh(it.discountAmount) : "-",
-      gh(it.lineTotal)
-    ]));
-
-    doc.moveDown(0.6).fontSize(9);
-    const right = (label: string, val: string, bold = false) => {
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").text(`${label}   ${val}`, { align: "right" });
-    };
-    right("Subtotal", gh(quote.subtotal));
-    if (Number(quote.discountAmount)) right("Discount", `- ${gh(quote.discountAmount)}`);
-    if (Number(quote.taxAmount)) right("Tax", `+ ${gh(quote.taxAmount)}`);
-    right("Total", gh(quote.totalAmount), true);
-
-    if (quote.notes) doc.moveDown(1).fontSize(8).fillColor("#555").text(`Notes: ${quote.notes}`).fillColor("#000");
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("This is a proforma invoice for quotation purposes only. It is not a demand for payment and reserves no stock.");
-
-    doc.end();
-    return { buffer: await done, filename: `proforma-${quote.quoteNumber}.pdf` };
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const columns = [
+      { title: "Item", weight: 40 },
+      { title: "Qty", weight: 8, align: "right" as const },
+      { title: "Unit price", weight: 16, align: "right" as const },
+      { title: "Discount", weight: 14, align: "right" as const },
+      { title: "Line total", weight: 18, align: "right" as const }
+    ];
+    const buffer = await renderLetterheadDocument({
+      title: "PROFORMA INVOICE",
+      number: quote.quoteNumber,
+      status: { text: "QUOTATION", tone: "neutral" },
+      meta: [
+        { label: "Date", value: day(quote.quoteDate) },
+        ...(quote.validUntil ? [{ label: "Valid until", value: day(quote.validUntil) }] : [])
+      ],
+      parties: [{ label: "Bill to", name: `${quote.customer.name} (${quote.customer.code})`, lines: [quote.customer.address, quote.customer.phone, quote.customer.email] }],
+      table: {
+        columns,
+        rows: quote.items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity)), gh(it.unitPrice), Number(it.discountAmount) ? gh(it.discountAmount) : "-", gh(it.lineTotal)])
+      },
+      totals: [
+        { label: "Subtotal", value: gh(quote.subtotal) },
+        ...(Number(quote.discountAmount) ? [{ label: "Discount", value: `- ${gh(quote.discountAmount)}` }] : []),
+        ...(Number(quote.taxAmount) ? [{ label: "Tax", value: `+ ${gh(quote.taxAmount)}` }] : []),
+        { label: "Total", value: gh(quote.totalAmount), highlight: true }
+      ],
+      notes: quote.notes ? { title: "Notes", text: quote.notes } : null,
+      footerNote: "This is a proforma invoice for quotation purposes only. It is not a demand for payment and reserves no stock."
+    });
+    return { buffer, filename: `proforma-${quote.quoteNumber}.pdf` };
   }
 
   async invoicePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
@@ -1144,50 +1136,40 @@ export class SalesService {
     });
     if (!invoice) throw new NotFoundException("Invoice was not found.");
     this.assertBranchAccess(user, invoice.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
     const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "INVOICE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Invoice No: ", { continued: true }).font("Helvetica").text(invoice.invoiceNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(invoice.invoiceDate).toLocaleDateString("en-GH"));
-    if (invoice.dueDate) doc.font("Helvetica-Bold").text("Due date: ", { continued: true }).font("Helvetica").text(new Date(invoice.dueDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Bill to: ", { continued: true }).font("Helvetica").text(`${invoice.customer.name} (${invoice.customer.code})`);
-    doc.font("Helvetica-Bold").text("Status: ", { continued: true }).font("Helvetica").text(invoice.status.replace(/_/g, " "));
-    doc.moveDown(0.8);
-
-    if (invoice.salesOrder?.items.length) {
-      this.pdfQuoteTable(doc, invoice.salesOrder.items.map((it) => [
-        it.product?.name ?? it.productId,
-        String(Number(it.quantity)),
-        gh(it.unitPrice),
-        Number(it.discountAmount) ? gh(it.discountAmount) : "-",
-        gh(it.lineTotal)
-      ]));
-      doc.moveDown(0.6);
-    }
-
-    doc.fontSize(9);
-    const right = (label: string, val: string, bold = false) => {
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").text(`${label}   ${val}`, { align: "right" });
-    };
-    right("Subtotal", gh(invoice.subtotal));
-    if (Number(invoice.discountAmount)) right("Discount", `- ${gh(invoice.discountAmount)}`);
-    if (Number(invoice.taxAmount)) right("Tax", `+ ${gh(invoice.taxAmount)}`);
-    right("Total", gh(invoice.totalAmount), true);
-    right("Paid", gh(invoice.paidAmount));
-    right("Balance due", gh(invoice.balanceDue), true);
-
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("Thank you for your business.");
-
-    doc.end();
-    return { buffer: await done, filename: `invoice-${invoice.invoiceNumber}.pdf` };
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const columns = [
+      { title: "Item", weight: 40 },
+      { title: "Qty", weight: 8, align: "right" as const },
+      { title: "Unit price", weight: 16, align: "right" as const },
+      { title: "Discount", weight: 14, align: "right" as const },
+      { title: "Line total", weight: 18, align: "right" as const }
+    ];
+    const tone: Record<string, "good" | "warn" | "bad" | "neutral"> = { PAID: "good", PARTIALLY_PAID: "warn", OVERDUE: "bad", VOID: "bad" };
+    const items = invoice.salesOrder?.items ?? [];
+    const buffer = await renderLetterheadDocument({
+      title: "INVOICE",
+      number: invoice.invoiceNumber,
+      status: { text: invoice.status.replace(/_/g, " "), tone: tone[invoice.status] ?? "neutral" },
+      meta: [
+        { label: "Date", value: day(invoice.invoiceDate) },
+        ...(invoice.dueDate ? [{ label: "Due date", value: day(invoice.dueDate) }] : []),
+        ...(invoice.salesOrder?.orderNumber ? [{ label: "Order no.", value: invoice.salesOrder.orderNumber }] : [])
+      ],
+      parties: [{ label: "Bill to", name: `${invoice.customer.name} (${invoice.customer.code})`, lines: [invoice.customer.address, invoice.customer.phone, invoice.customer.email] }],
+      table: items.length ? { columns, rows: items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity)), gh(it.unitPrice), Number(it.discountAmount) ? gh(it.discountAmount) : "-", gh(it.lineTotal)]) } : undefined,
+      totals: [
+        { label: "Subtotal", value: gh(invoice.subtotal) },
+        ...(Number(invoice.discountAmount) ? [{ label: "Discount", value: `- ${gh(invoice.discountAmount)}` }] : []),
+        ...(Number(invoice.taxAmount) ? [{ label: "Tax", value: `+ ${gh(invoice.taxAmount)}` }] : []),
+        { label: "Total", value: gh(invoice.totalAmount), strong: true },
+        { label: "Paid", value: gh(invoice.paidAmount) },
+        { label: "Balance due", value: gh(invoice.balanceDue), highlight: true }
+      ],
+      watermark: invoice.status === "VOID" ? "VOID" : null,
+      footerNote: "Thank you for your business."
+    });
+    return { buffer, filename: `invoice-${invoice.invoiceNumber}.pdf` };
   }
 
   async receiptPdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
@@ -1223,58 +1205,29 @@ export class SalesService {
     });
     if (!note) throw new NotFoundException("Delivery note was not found.");
     this.assertBranchAccess(user, note.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-
-    renderCompanyPdfHeader(doc, branding, "DELIVERY NOTE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Delivery No: ", { continued: true }).font("Helvetica").text(note.deliveryNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(note.deliveryDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Order No: ", { continued: true }).font("Helvetica").text(note.salesOrder.orderNumber);
-    doc.font("Helvetica-Bold").text("Deliver to: ", { continued: true }).font("Helvetica").text(`${note.salesOrder.customer.name} (${note.salesOrder.customer.code})`);
-    doc.font("Helvetica-Bold").text("From warehouse: ", { continued: true }).font("Helvetica").text(note.warehouse.name);
-    doc.font("Helvetica-Bold").text("Status: ", { continued: true }).font("Helvetica").text(note.status.replace(/_/g, " "));
-    if (note.recipientName) doc.font("Helvetica-Bold").text("Recipient: ", { continued: true }).font("Helvetica").text(note.recipientName);
-    doc.moveDown(0.8);
-
-    this.pdfQuoteTable(doc, note.salesOrder.items.map((it) => [
-      it.product?.name ?? it.productId,
-      String(Number(it.quantity))
-    ]), ["Item", "Qty"], [350, 145]);
-
-    if (note.notes) doc.moveDown(1).fontSize(8).fillColor("#555").text(`Notes: ${note.notes}`).fillColor("#000");
-
-    doc.moveDown(2.5);
-    doc.fontSize(9).font("Helvetica").text("Delivered by: ______________________", 50, doc.y, { continued: false });
-    doc.moveDown(1.2).text("Received by: ______________________", 50, doc.y);
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("Please inspect goods on receipt — sign only once quantities are confirmed correct.");
-
-    doc.end();
-    return { buffer: await done, filename: `delivery-note-${note.deliveryNumber}.pdf` };
-  }
-
-  private pdfQuoteTable(doc: PDFKit.PDFDocument, rows: string[][], head: string[] = ["Item", "Qty", "Unit Price", "Discount", "Line Total"], widths: number[] = [190, 45, 85, 80, 90]) {
-    const startX = doc.x;
-    let y = doc.y;
-    doc.fontSize(8.5).font("Helvetica-Bold");
-    head.forEach((h, i) => doc.text(h, startX + widths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: widths[i] }));
-    y += 16;
-    doc.font("Helvetica");
-    for (const row of rows) {
-      if (y > LETTERHEAD_MAX_Y - 20) {
-        doc.addPage();
-        y = doc.y;
-      }
-      row.forEach((cell, i) => doc.text(cell, startX + widths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: widths[i] }));
-      y += 15;
-    }
-    doc.x = startX;
-    doc.y = y + 4;
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const buffer = await renderLetterheadDocument({
+      title: "DELIVERY NOTE",
+      number: note.deliveryNumber,
+      status: { text: note.status.replace(/_/g, " "), tone: note.status === "DELIVERED" ? "good" : "neutral" },
+      meta: [
+        { label: "Date", value: day(note.deliveryDate) },
+        { label: "Order no.", value: note.salesOrder.orderNumber },
+        { label: "From", value: note.warehouse.name }
+      ],
+      parties: [
+        { label: "Deliver to", name: `${note.salesOrder.customer.name} (${note.salesOrder.customer.code})`, lines: [note.salesOrder.customer.address, note.salesOrder.customer.phone] },
+        ...(note.recipientName ? [{ label: "Recipient", name: note.recipientName }] : [])
+      ],
+      table: {
+        columns: [{ title: "Item", weight: 80 }, { title: "Qty", weight: 20, align: "right" as const }],
+        rows: note.salesOrder.items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity))])
+      },
+      notes: note.notes ? { title: "Notes", text: note.notes } : null,
+      signatures: ["Delivered by", "Received by"],
+      footerNote: "Please inspect goods on receipt and sign only once quantities are confirmed correct."
+    });
+    return { buffer, filename: `delivery-note-${note.deliveryNumber}.pdf` };
   }
 
   private async requireQuote(user: AuthenticatedUser, id: string) {
