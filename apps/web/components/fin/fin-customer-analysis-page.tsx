@@ -6,6 +6,7 @@ import { Spinner } from "../ui";
 import { amount, errMsg, finGet } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
+import { LedgerPanel, PeriodPicker, Range, defaultRange } from "./fin-analysis-parts";
 
 type RankRow = { contactId: string; code: string; name: string; isActive: boolean; sales: string; orders: number; share: number; owed: string; overdue: string; lastOrder: string | null; daysSinceOrder: number | null };
 type Ranking = { currency: string; months: number; customers: RankRow[]; totals: { sales: string; customers: number; owed: string; overdue: string; topFiveShare: number } };
@@ -14,7 +15,7 @@ type Analysis = {
   contact: { id: string; code: string; name: string; isCustomer: boolean; isSupplier: boolean; phone: string | null; email: string | null; paymentTermsDays: number; creditLimit: string | null; customerSince: string | null };
   position: { receivable: string; overdue: string; oldestDaysLate: number; depositsHeld: string; payable: string; net: string; creditUsed: number | null; ageing: { label: string; amount: string }[] };
   behaviour: { avgDaysToPay: number | null; avgDaysLate: number | null; onTimePercent: number | null; invoicesPaid: number };
-  orders: { count: number; sales: string; average: string; largest: string; lastOrder: string | null; daysSinceOrder: number | null; avgGapDays: number | null; growthPercent: number | null; credited: string; creditedPercent: number };
+  orders: { count: number; sales: string; average: string; largest: string; lastOrder: string | null; daysSinceOrder: number | null; avgGapDays: number | null; growthPercent: number | null; previousSales: string; credited: string; creditedPercent: number };
   series: { month: string; sales: string; orders: number; collected: string }[];
   topProducts: { name: string; quantity: number; revenue: string; share: number; orders: number }[];
   recent: { date: string; kind: string; ref: string; amount: string; note: string }[];
@@ -37,7 +38,7 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 
 export function FinCustomerAnalysisPage() {
   useFinHeader("Customer analysis", "Sales, balances, payment behaviour and trends for each customer");
-  const [months, setMonths] = useState(12);
+  const [range, setRange] = useState<Range>(defaultRange());
   const [picked, setPicked] = useState<string>("");
   const [rank, setRank] = useState<Ranking | null>(null);
   const [data, setData] = useState<Analysis | null>(null);
@@ -52,17 +53,17 @@ export function FinCustomerAnalysisPage() {
 
   useEffect(() => {
     setError("");
-    finGet<Ranking>(`/customer-analysis?months=${months}`).then((r) => setRank(r.data)).catch((e) => setError(errMsg(e, "Could not load the customers.")));
-  }, [months]);
+    finGet<Ranking>(`/customer-analysis?from=${range.from}&to=${range.to}`).then((r) => setRank(r.data)).catch((e) => setError(errMsg(e, "Could not load the customers.")));
+  }, [range]);
 
   useEffect(() => {
     if (!picked) { setData(null); return; }
     setLoading(true); setError("");
-    finGet<Analysis>(`/customer-analysis/${picked}?months=${months}`)
+    finGet<Analysis>(`/customer-analysis/${picked}?from=${range.from}&to=${range.to}`)
       .then((r) => setData(r.data))
       .catch((e) => { setData(null); setError(errMsg(e, "Could not load that customer.")); })
       .finally(() => setLoading(false));
-  }, [picked, months]);
+  }, [picked, range]);
 
   const cur = rank?.currency ?? data?.currency ?? "GHS";
   const top = data ? Math.max(1, ...data.series.map((m) => Math.max(n(m.sales), n(m.collected)))) : 1;
@@ -78,20 +79,17 @@ export function FinCustomerAnalysisPage() {
               {(rank?.customers ?? []).map((c) => <option key={c.contactId} value={c.contactId}>{c.name}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm font-semibold">Period
-            <select className="app-control" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
-              {[6, 12, 24, 36].map((m) => <option key={m} value={m}>Last {m} months</option>)}
-            </select>
-          </label>
+          <PeriodPicker value={range} onChange={setRange} />
           {(loading || (!rank && !error)) && <Spinner />}
         </div>
 
         {error && <ErrorNote message={error} />}
+        <p className="text-xs text-muted">Showing activity from {range.from} to {range.to}. Balances and ageing are as at today; the ledger at the bottom gives the balance on any date.</p>
 
         {!picked && rank && (
           <>
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="All customers">
-              <Tile label={`Sales, last ${rank.months} months`} value={`${cur} ${amount(n(rank.totals.sales))}`} note={`${rank.totals.customers} customers`} />
+              <Tile label={"Sales in the period"} value={`${cur} ${amount(n(rank.totals.sales))}`} note={`${rank.totals.customers} customers`} />
               <Tile label="Accounts receivable" value={`${cur} ${amount(n(rank.totals.owed))}`} />
               <Tile label="Past due" value={`${cur} ${amount(n(rank.totals.overdue))}`} tone={n(rank.totals.overdue) > 0 ? "bad" : undefined} />
               <Tile label="Top 5 customers' share of sales" value={`${rank.totals.topFiveShare}%`} note="Concentration risk" />
@@ -150,7 +148,7 @@ export function FinCustomerAnalysisPage() {
             <section className="grid gap-4 xl:grid-cols-3">
               <article className="app-card p-5 xl:col-span-2">
                 <h2 className="text-base font-bold text-ink">Sales and collections</h2>
-                <p className="text-[13px] text-muted">Invoiced and received each month, last {data.months} months</p>
+                <p className="text-[13px] text-muted">Invoiced and received each month in the period</p>
                 <div className="mt-4 flex h-44 items-end gap-1.5 border-b border-line overflow-x-auto" role="img" aria-label="Monthly sales and collections">
                   {data.series.map((m) => (
                     <div key={m.month} className="flex min-w-6 flex-1 flex-col items-center justify-end">
@@ -183,8 +181,8 @@ export function FinCustomerAnalysisPage() {
             <section aria-label="Behaviour and orders" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Tile label="Average days to pay" value={data.behaviour.avgDaysToPay === null ? "-" : `${data.behaviour.avgDaysToPay} days`} note={data.behaviour.invoicesPaid ? `From ${data.behaviour.invoicesPaid} paid invoices` : "No paid invoices yet"} />
               <Tile label="Pays on time" value={data.behaviour.onTimePercent === null ? "-" : `${data.behaviour.onTimePercent}%`} note={data.behaviour.avgDaysLate === null ? undefined : data.behaviour.avgDaysLate > 0 ? `${data.behaviour.avgDaysLate} days late on average` : `${Math.abs(data.behaviour.avgDaysLate)} days early on average`} />
-              <Tile label={`Sales, last ${data.months} months`} value={`${cur} ${amount(n(data.orders.sales))}`} note={`${data.orders.count} orders · average ${amount(n(data.orders.average))} · largest ${amount(n(data.orders.largest))}`} />
-              <Tile label="Trend" value={data.orders.growthPercent === null ? "-" : `${data.orders.growthPercent > 0 ? "+" : ""}${data.orders.growthPercent}%`} tone={data.orders.growthPercent === null ? undefined : data.orders.growthPercent >= 0 ? "good" : "bad"} note={`Last 3 months vs the 3 before${data.orders.lastOrder ? ` · last order ${data.orders.lastOrder}` : ""}${data.orders.avgGapDays !== null ? ` · orders every ${data.orders.avgGapDays} days` : ""}`} />
+              <Tile label="Sales in the period" value={`${cur} ${amount(n(data.orders.sales))}`} note={`${data.orders.count} orders · average ${amount(n(data.orders.average))} · largest ${amount(n(data.orders.largest))}`} />
+              <Tile label="Trend" value={data.orders.growthPercent === null ? "-" : `${data.orders.growthPercent > 0 ? "+" : ""}${data.orders.growthPercent}%`} tone={data.orders.growthPercent === null ? undefined : data.orders.growthPercent >= 0 ? "good" : "bad"} note={`vs the previous period (${cur} ${amount(n(data.orders.previousSales))})${data.orders.lastOrder ? ` · last order ${data.orders.lastOrder}` : ""}${data.orders.avgGapDays !== null ? ` · orders every ${data.orders.avgGapDays} days` : ""}`} />
             </section>
 
             <section className="grid gap-4 xl:grid-cols-2">
@@ -211,6 +209,7 @@ export function FinCustomerAnalysisPage() {
                 </ul>
               </article>
             </section>
+            <LedgerPanel kind="customer" contactId={picked} range={range} />
           </>
         )}
       </div>

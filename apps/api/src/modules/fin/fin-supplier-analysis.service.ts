@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { baseCurrencyOf } from "./fin-currency.service";
-import { clampMonths, lastMonths } from "./fin-customer-analysis.service";
+import { PeriodQuery, inPeriod as within, resolvePeriod } from "./fin-analysis-period";
 import { openBalanceInBase } from "./fin-fx-math";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
@@ -25,13 +25,13 @@ const plain = (pesewas: number, currency: string) => `${currency} ${Number(pesew
 export class FinSupplierAnalysisService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async ranking(companyId: string, monthsRaw?: unknown) {
-    const months = clampMonths(monthsRaw);
+  async ranking(companyId: string, q?: PeriodQuery) {
+    const period = resolvePeriod(q);
     const today = parseDay(new Date());
-    const since = parseDay(`${lastMonths(months)[0]}-01`);
+    const since = period.from;
     const base = await baseCurrencyOf(this.prisma, companyId);
     const [bills, people, last] = await Promise.all([
-      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", OR: [{ billDate: { gte: since } }, { paymentStatus: { in: ["UNPAID", "PARTIAL"] } }] }, select: { contactId: true, billDate: true, dueDate: true, total: true, baseTotal: true, balanceDue: true, paymentStatus: true } }),
+      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", OR: [{ billDate: { gte: since, lte: period.to } }, { paymentStatus: { in: ["UNPAID", "PARTIAL"] } }] }, select: { contactId: true, billDate: true, dueDate: true, total: true, baseTotal: true, balanceDue: true, paymentStatus: true } }),
       this.prisma.finContact.findMany({ where: { companyId, isSupplier: true }, select: { id: true, code: true, name: true, isActive: true } }),
       this.prisma.finBill.groupBy({ by: ["contactId"], where: { companyId, status: "POSTED" }, _max: { billDate: true } })
     ]);
@@ -39,7 +39,7 @@ export class FinSupplierAnalysisService {
     const rows = new Map<string, { spend: number; bills: number; owed: number; overdue: number }>();
     for (const b of bills) {
       const r = rows.get(b.contactId) ?? { spend: 0, bills: 0, owed: 0, overdue: 0 };
-      if (b.billDate.getTime() >= since.getTime()) { r.spend += inBase(b.total, b.baseTotal); r.bills++; }
+      if (within(b.billDate, since, period.to)) { r.spend += inBase(b.total, b.baseTotal); r.bills++; }
       if (b.paymentStatus !== "PAID") {
         const open = openBalanceInBase({ total: decimalToPesewas(b.total), baseTotal: decimalToPesewas(b.baseTotal), balanceDue: decimalToPesewas(b.balanceDue) });
         r.owed += open;
@@ -56,16 +56,16 @@ export class FinSupplierAnalysisService {
     }).sort((a, b) => Number(b.spend) - Number(a.spend) || Number(b.owed) - Number(a.owed));
     const topFive = sum(list.slice(0, 5).map((r) => Math.round(Number(r.spend) * 100)));
     return {
-      currency: base, months, suppliers: list.slice(0, 200),
+      currency: base, months: period.keys.length, from: dayString(period.from), to: dayString(period.to), suppliers: list.slice(0, 200),
       totals: { spend: money(total), suppliers: list.length, owed: money(sum([...rows.values()].map((r) => r.owed))), overdue: money(sum([...rows.values()].map((r) => r.overdue))), topFiveShare: total > 0 ? Math.round((topFive / total) * 1000) / 10 : 0 }
     };
   }
 
-  async analysis(companyId: string, contactId: string, monthsRaw?: unknown) {
-    const months = clampMonths(monthsRaw);
+  async analysis(companyId: string, contactId: string, q?: PeriodQuery) {
+    const period = resolvePeriod(q);
     const today = parseDay(new Date());
-    const keys = lastMonths(months);
-    const since = parseDay(`${keys[0]}-01`);
+    const keys = period.keys;
+    const since = period.from;
     const contact = await this.prisma.finContact.findFirst({ where: { id: contactId, companyId } });
     if (!contact) throw new NotFoundException("That supplier does not exist.");
     const base = await baseCurrencyOf(this.prisma, companyId);
@@ -93,7 +93,7 @@ export class FinSupplierAnalysisService {
       const cur = lastPaymentFor.get(a.billId);
       if (!cur || p.paymentDate.getTime() > cur.getTime()) lastPaymentFor.set(a.billId, p.paymentDate);
     }
-    const paid = bills.filter((b) => b.paymentStatus === "PAID" && b.billDate.getTime() >= since.getTime() && lastPaymentFor.has(b.id));
+    const paid = bills.filter((b) => b.paymentStatus === "PAID" && within(b.billDate, since, period.to) && lastPaymentFor.has(b.id));
     const toPay = paid.map((b) => daysBetween(lastPaymentFor.get(b.id)!, b.billDate));
     const lateBy = paid.map((b) => daysBetween(lastPaymentFor.get(b.id)!, b.dueDate));
     const avgDaysToPay = toPay.length ? Math.round(sum(toPay) / toPay.length) : null;
@@ -101,18 +101,17 @@ export class FinSupplierAnalysisService {
     const onTime = lateBy.length ? Math.round((lateBy.filter((d) => d <= 0).length / lateBy.length) * 100) : null;
 
     // ── spending trend ──
-    const inPeriod = bills.filter((b) => b.billDate.getTime() >= since.getTime());
+    const inPeriod = bills.filter((b) => within(b.billDate, since, period.to));
     const by = new Map(keys.map((k) => [k, { spend: 0, bills: 0, paid: 0 }]));
     for (const b of inPeriod) { const m = by.get(monthKey(b.billDate)); if (m) { m.spend += inBase(b.total, b.baseTotal); m.bills++; } }
     for (const p of payments) { const m = by.get(monthKey(p.paymentDate)); if (m) m.paid += inBase(p.amount, p.baseAmount); }
     const series = keys.map((k) => ({ month: k, spend: money(by.get(k)!.spend), bills: by.get(k)!.bills, paid: money(by.get(k)!.paid) }));
     const values = inPeriod.map((b) => inBase(b.total, b.baseTotal));
     const spend = sum(values);
-    const recent3 = sum(keys.slice(-3).map((k) => by.get(k)!.spend));
-    const prior3 = sum(keys.slice(-6, -3).map((k) => by.get(k)!.spend));
-    const growth = keys.length >= 6 && prior3 > 0 ? Math.round(((recent3 - prior3) / prior3) * 1000) / 10 : null;
+    const previousSpend = sum(bills.filter((b) => within(b.billDate, period.previousFrom, period.previousTo)).map((b) => inBase(b.total, b.baseTotal)));
+    const growth = previousSpend > 0 ? Math.round(((spend - previousSpend) / previousSpend) * 1000) / 10 : null;
     const lastBill = bills.length ? bills[bills.length - 1].billDate : null;
-    const debited = sum(debits.filter((d) => d.debitDate.getTime() >= since.getTime()).map((d) => decimalToPesewas(d.total)));
+    const debited = sum(debits.filter((d) => within(d.debitDate, since, period.to)).map((d) => decimalToPesewas(d.total)));
 
     // ── what we buy, and what we pay for it ──
     const lines = inPeriod.length ? await this.prisma.finBillLine.findMany({ where: { billId: { in: inPeriod.map((b) => b.id) } }, select: { billId: true, description: true, quantity: true, lineNet: true } }) : [];
@@ -150,7 +149,7 @@ export class FinSupplierAnalysisService {
       ...bills.map((b) => ({ date: b.billDate, kind: "Bill", ref: b.supplierRef || b.number || "", amount: money(inBase(b.total, b.baseTotal)), note: b.paymentStatus === "PAID" ? "Paid" : b.paymentStatus === "PARTIAL" ? "Part paid" : b.dueDate.getTime() < today.getTime() ? "Overdue" : "Open" })),
       ...payments.map((p) => ({ date: p.paymentDate, kind: "Payment", ref: p.number, amount: money(inBase(p.amount, p.baseAmount)), note: "Paid to supplier" })),
       ...debits.map((d) => ({ date: d.debitDate, kind: "Debit note", ref: d.number, amount: money(decimalToPesewas(d.total)), note: "Credit received" }))
-    ].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 15).map((r) => ({ ...r, date: dayString(r.date) }));
+    ].filter((r) => within(r.date, since, period.to)).sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 15).map((r) => ({ ...r, date: dayString(r.date) }));
 
     const flags: { tone: "good" | "warn" | "bad"; text: string }[] = [];
     if (overdue > 0) flags.push({ tone: oldestLate > 60 ? "bad" : "warn", text: `We are ${plain(overdue, base)} past due with them, the oldest ${oldestLate} days late` });
@@ -160,18 +159,18 @@ export class FinSupplierAnalysisService {
       if (t.priceChangePercent !== null && t.priceChangePercent >= 10) flags.push({ tone: "warn", text: `${t.name}: unit cost up ${t.priceChangePercent}% over the period` });
       if (t.priceChangePercent !== null && t.priceChangePercent <= -10) flags.push({ tone: "good", text: `${t.name}: unit cost down ${Math.abs(t.priceChangePercent)}% over the period` });
     }
-    if (growth !== null && growth >= 30) flags.push({ tone: "warn", text: `Spending ${growth}% more than the 3 months before` });
+    if (growth !== null && growth >= 30) flags.push({ tone: "warn", text: `Spending ${growth}% more than the previous period` });
     if (theyOwe > 0) flags.push({ tone: "warn", text: `They also owe us ${plain(theyOwe, base)} as a customer` });
 
     return {
-      currency: base, months,
+      currency: base, months: keys.length, from: dayString(period.from), to: dayString(period.to),
       contact: { id: contact.id, code: contact.code, name: contact.name, isCustomer: contact.isCustomer, isSupplier: contact.isSupplier, phone: contact.phone, email: contact.email, paymentTermsDays: contact.paymentTermsDays, supplierSince: bills.length ? dayString(bills[0].billDate) : null },
       position: {
         payable: money(owed), overdue: money(overdue), oldestDaysLate: oldestLate, receivable: money(theyOwe), net: money(owed - theyOwe),
         ageing: [{ label: "Not yet due", amount: money(ageing[0]) }, { label: "1 to 30 days late", amount: money(ageing[1]) }, { label: "31 to 60 days late", amount: money(ageing[2]) }, { label: "61 to 90 days late", amount: money(ageing[3]) }, { label: "Over 90 days late", amount: money(ageing[4]) }]
       },
       behaviour: { avgDaysToPay, avgDaysLate, onTimePercent: onTime, billsPaid: paid.length },
-      purchases: { count: inPeriod.length, spend: money(spend), average: inPeriod.length ? money(spend / inPeriod.length) : "0.00", largest: values.length ? money(Math.max(...values)) : "0.00", lastBill: lastBill ? dayString(lastBill) : null, daysSinceBill: lastBill ? daysBetween(today, lastBill) : null, growthPercent: growth, debited: money(debited) },
+      purchases: { count: inPeriod.length, spend: money(spend), average: inPeriod.length ? money(spend / inPeriod.length) : "0.00", largest: values.length ? money(Math.max(...values)) : "0.00", lastBill: lastBill ? dayString(lastBill) : null, daysSinceBill: lastBill ? daysBetween(today, lastBill) : null, growthPercent: growth, previousSpend: money(previousSpend), debited: money(debited) },
       series, topItems, recent, flags
     };
   }

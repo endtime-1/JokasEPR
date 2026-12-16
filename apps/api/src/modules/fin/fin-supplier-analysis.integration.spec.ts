@@ -11,6 +11,7 @@ import { FinContactsService } from "./fin-contacts.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
+import { FinPartyLedgerService } from "./fin-party-ledger.service";
 import { addDays } from "./fin-sales-math";
 import { FinStockService } from "./fin-stock.service";
 import { FinSupplierAnalysisService } from "./fin-supplier-analysis.service";
@@ -28,6 +29,7 @@ maybe("supplier analysis (real database)", () => {
   let bills: FinBillsService;
   let supplierPayments: FinSupplierPaymentsService;
   let analysis: FinSupplierAnalysisService;
+  let ledgerOf: FinPartyLedgerService;
   const user = "user-1";
   const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
   const ymd = (offset = 0) => dayString(addDays(parseDay(new Date()), offset));
@@ -46,6 +48,7 @@ maybe("supplier analysis (real database)", () => {
     bills = new FinBillsService(p, audit, numbering, ledger, tax, new FinStockService(p));
     supplierPayments = new FinSupplierPaymentsService(p, audit, numbering, ledger, bills);
     analysis = new FinSupplierAnalysisService(p);
+    ledgerOf = new FinPartyLedgerService(p);
   });
   afterAll(async () => { await prisma.$disconnect(); });
 
@@ -71,7 +74,7 @@ maybe("supplier analysis (real database)", () => {
     const inv = await invoices.createDraft(c.companyId, user, { contactId: c.supplier.id, issueDate: ymd(-3), dueDate: ymd(20), lines: [{ description: "Eggs", quantity: 1, unitPrice: "30" }] } as never, meta);
     await invoices.send(c.companyId, user, inv.id, meta);
 
-    const r = await analysis.analysis(c.companyId, c.supplier.id, 12);
+    const r = await analysis.analysis(c.companyId, c.supplier.id, { months: 12 });
     expect(r.position).toMatchObject({ payable: "550.00", overdue: "250.00", oldestDaysLate: 10, receivable: "30.00", net: "520.00" });
     expect(r.position.ageing.map((x) => x.amount)).toEqual(["300.00", "250.00", "0.00", "0.00", "0.00"]);
     expect(r.behaviour).toMatchObject({ avgDaysToPay: 40, avgDaysLate: 10, onTimePercent: 0, billsPaid: 1 });
@@ -92,10 +95,33 @@ maybe("supplier analysis (real database)", () => {
     await c.bill("20", -20, -5);
     const other = await setup();
     await other.bill("10", -3, 20);
-    const r = await analysis.ranking(c.companyId, 12);
+    const r = await analysis.ranking(c.companyId, { months: 12 });
     expect(r.suppliers).toHaveLength(1);
     expect(r.suppliers[0]).toMatchObject({ name: "Maize Co", spend: "200.00", bills: 1, owed: "200.00", overdue: "200.00", share: 100, daysSinceBill: 20 });
     expect(r.totals).toMatchObject({ spend: "200.00", suppliers: 1, topFiveShare: 100 });
-    await expect(analysis.analysis(c.companyId, other.supplier.id, 12)).rejects.toThrow(/does not exist/);
+    await expect(analysis.analysis(c.companyId, other.supplier.id, { months: 12 })).rejects.toThrow(/does not exist/);
+  });
+
+  it("analyses the dates picked, and gives the supplier ledger with a running balance that ties to the books", async () => {
+    const c = await setup();
+    const b1 = await c.bill("20", -100, -70);
+    await supplierPayments.pay(c.companyId, user, { contactId: c.supplier.id, paymentDate: ymd(-60), method: "CASH", paidFromAccountId: c.cash.id, allocations: [{ billId: b1, amount: "200" }] } as never, meta);
+    await c.bill("25", -40, -10);
+    const early = await analysis.analysis(c.companyId, c.supplier.id, { from: ymd(-110), to: ymd(-55) });
+    expect(early.purchases).toMatchObject({ count: 1, spend: "200.00", growthPercent: null });
+    const late = await analysis.analysis(c.companyId, c.supplier.id, { from: ymd(-55), to: ymd(0) });
+    expect(late.purchases).toMatchObject({ count: 1, spend: "250.00", previousSpend: "200.00", growthPercent: 25 });
+
+    const all = await ledgerOf.supplier(c.companyId, c.supplier.id, { from: ymd(-120), to: ymd(0) });
+    expect(all.lines.map((l) => [l.kind, l.debit, l.credit, l.balance])).toEqual([
+      ["Bill", "", "200.00", "200.00"],
+      ["Payment", "200.00", "", "0.00"],
+      ["Bill", "", "250.00", "250.00"]
+    ]);
+    expect(all.totals).toMatchObject({ debit: "200.00", credit: "450.00", closing: "250.00" });
+    expect(all.tiesToBooks).toBe(true);
+    const later = await ledgerOf.supplier(c.companyId, c.supplier.id, { from: ymd(-30), to: ymd(0) });
+    expect(later.opening).toBe("250.00");
+    expect(later.lines).toHaveLength(0);
   });
 });
