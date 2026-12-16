@@ -58,6 +58,7 @@ const NAV: NavItem[] = [
     children: [
       { href: "/fin/sales/invoices", label: "Invoices" },
       { href: "/fin/sales/follow-up", label: "Collections" },
+      { href: "/fin/sales/customer-analysis", label: "Customer analysis" },
       { href: "/fin/sales/quotes", label: "Quotations" },
       { href: "/fin/sales/receipts", label: "Customer receipts" },
       { href: "/fin/sales/credit-notes", label: "Credit notes" },
