@@ -192,6 +192,13 @@ export class FinPurchasesController {
 
   // ─── attachments (the file routes come first so "file" is never read as a document type) ──
 
+  /** Every attached file in one list, with what it belongs to. */
+  @Get("attachments")
+  @RequirePermissions(PERMISSIONS.FIN_PURCHASES_VIEW)
+  async documents(@CurrentUser() user: AuthenticatedUser, @Query("type") type?: string, @Query("search") search?: string, @Query("page") page?: string) {
+    return { data: await this.attachments.documents(user.companyId, { type, search, page }) };
+  }
+
   @Get("attachments/file/:id")
   @RequirePermissions(PERMISSIONS.FIN_PURCHASES_VIEW)
   async downloadAttachment(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Res({ passthrough: true }) res: Response) {
