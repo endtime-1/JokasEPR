@@ -24,6 +24,7 @@ type Settings = {
   currency: string;
   fiscalYearStartMonth: number;
   fiscalYearStartDay: number;
+  budgetWarnPercent: number;
 };
 
 type Sequence = {
@@ -99,6 +100,7 @@ export function FinSettingsPage() {
             {!canEdit && <p className="rounded-lg border border-line bg-field px-4 py-3 text-sm text-ink/70">You can view these settings but not change them.</p>}
             <BusinessSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <CurrencySection settings={settings} canEdit={canEdit} onSaved={setSettings} />
+            <BudgetAlertSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <NumberingSection sequences={sequences} canEdit={canEdit} onSaved={setSequences} />
             <OnlinePaymentsSection canEdit={canEdit} />
           </>
@@ -281,6 +283,31 @@ function CurrencySection({ settings, canEdit, onSaved }: { settings: Settings; c
           </FormField>
         </fieldset>
         {canEdit && <SaveBar saving={saver.saving} saved={saver.saved} error={saver.error} disabled={currency.length !== 3} />}
+      </form>
+    </Section>
+  );
+}
+
+function BudgetAlertSection({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: (s: Settings) => void }) {
+  const [percent, setPercent] = useState(String(settings.budgetWarnPercent ?? 90));
+  const valid = /^\d{2,3}$/.test(percent) && Number(percent) >= 50 && Number(percent) <= 100;
+  const saver = useSaver<Settings>(() => finSend<Settings>("PUT", "/settings", { budgetWarnPercent: Number(percent) }), onSaved);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (valid) void saver.run();
+  }
+
+  return (
+    <Section title="Budget alerts" description="An expense budget shows on the home page as nearly used up from this share of the amount planned so far this year. It is always flagged once it is overspent.">
+      <form onSubmit={submit}>
+        <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-3">
+          <FormField label="Warn me from (% of budget used)" hint="50 to 100. Use 100 to be told only when a budget is overspent.">
+            <input className={control} value={percent} inputMode="numeric" onChange={(e) => { saver.clear(); setPercent(e.target.value.replace(/[^\d]/g, "").slice(0, 3)); }} aria-invalid={!valid} />
+          </FormField>
+        </fieldset>
+        {!valid && <p className="mt-2 text-xs text-red-700">Enter a whole number from 50 to 100.</p>}
+        {canEdit && <SaveBar saving={saver.saving} saved={saver.saved} error={saver.error} disabled={!valid} />}
       </form>
     </Section>
   );

@@ -68,6 +68,7 @@ export class FinSettingsService {
         ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
         ...(dto.fiscalYearStartMonth !== undefined ? { fiscalYearStartMonth: dto.fiscalYearStartMonth } : {}),
         ...(dto.fiscalYearStartDay !== undefined ? { fiscalYearStartDay: dto.fiscalYearStartDay } : {}),
+        ...(dto.budgetWarnPercent !== undefined ? { budgetWarnPercent: dto.budgetWarnPercent } : {}),
         updatedById: userId
       };
       const after = await tx.finSettings.update({ where: { id: before.id }, data });

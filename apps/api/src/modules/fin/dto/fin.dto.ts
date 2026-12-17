@@ -40,6 +40,8 @@ export class UpdateFinSettingsDto {
   @IsOptional() @Matches(/^[A-Z]{3}$/, { message: "currency must be a 3-letter code such as GHS" }) currency?: string;
   @IsOptional() @IsInt() @Min(1) @Max(12) fiscalYearStartMonth?: number;
   @IsOptional() @IsInt() @Min(1) @Max(31) fiscalYearStartDay?: number;
+  /** An expense budget is flagged as nearly used up from this percentage of the amount planned to date (50 to 100). */
+  @IsOptional() @IsInt() @Min(50) @Max(100) budgetWarnPercent?: number;
 }
 
 export class UpdateNumberSequenceDto {

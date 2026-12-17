@@ -7961,6 +7961,8 @@ model FinSettings {
   currency             String   @default("GHS") @db.VarChar(3)
   fiscalYearStartMonth Int      @default(1)
   fiscalYearStartDay   Int      @default(1)
+  // An expense budget is flagged as "nearly used up" from this share of the amount planned to date.
+  budgetWarnPercent    Int      @default(90)
   // The date this company starts keeping its books here; set during setup.
   goLiveDate           DateTime? @db.Date
   setupCompletedAt     DateTime?

@@ -5,7 +5,7 @@ import { openBalanceInBase } from "./fin-fx-math";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
 
-/** An expense budget is "nearly used up" from this share of the amount planned to date. */
+/** The default for "nearly used up": a share of the amount planned to date. Each company can change it in Finance settings. */
 export const BUDGET_WARN_AT = 0.9;
 
 export type AttentionItem = { key: string; severity: "late" | "soon" | "info"; title: string; sub: string; href: string };
@@ -97,7 +97,8 @@ export class FinAttentionService {
           })
           .filter((r) => r.planned > 0);
         const over = rows.filter((r) => r.done > r.planned).sort((a, b) => b.done / b.planned - a.done / a.planned);
-        const near = rows.filter((r) => r.done <= r.planned && r.done >= r.planned * BUDGET_WARN_AT);
+        const warnAt = ((await this.prisma.finSettings.findUnique({ where: { companyId }, select: { budgetWarnPercent: true } }))?.budgetWarnPercent ?? BUDGET_WARN_AT * 100) / 100;
+        const near = rows.filter((r) => r.done <= r.planned && r.done >= r.planned * warnAt);
         const pct = (r: { planned: number; done: number }) => `${Math.round((r.done / r.planned) * 100)}%`;
         if (over.length > 0) items.push({ key: "budget-over", severity: "late", title: `${plural(over.length, "budget is", "budgets are")} overspent`, sub: over.slice(0, 2).map((r) => `${r.name} ${pct(r)}`).join(", ") + (over.length > 2 ? ` and ${over.length - 2} more` : ""), href: "/fin/reports/budgets" });
         if (near.length > 0) items.push({ key: "budget-near", severity: "soon", title: `${plural(near.length, "budget is", "budgets are")} nearly used up`, sub: near.slice(0, 2).map((r) => `${r.name} ${pct(r)}`).join(", ") + (near.length > 2 ? ` and ${near.length - 2} more` : ""), href: "/fin/reports/budgets" });

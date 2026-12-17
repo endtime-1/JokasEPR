@@ -164,4 +164,28 @@ maybe("needs your attention (real database)", () => {
     expect((await attention.list(companyId, (p) => p === "fin.purchases.view")).items.some((i) => i.key.startsWith("budget"))).toBe(false);
     void month;
   });
+
+  it("budget alerts: each company chooses how early a budget is flagged as nearly used up (90% unless changed), and overspending is always flagged", async () => {
+    const companyId = randomUUID();
+    await chart.applyTemplate(companyId, user, meta);
+    const supplier = await contacts.create(companyId, user, { name: "Maize Co", isCustomer: false, isSupplier: true }, meta);
+    const d = await bills.createDraft(companyId, user, { contactId: supplier.id, billDate: ymd(0), dueDate: ymd(30), lines: [{ description: "Maize", quantity: 1, unitCost: "850" }] } as never, meta);
+    await bills.post(companyId, user, d.id, meta);
+    const year = parseDay(new Date()).getUTCFullYear();
+    const lines = await prisma.finJournalLine.findMany({ where: { journalEntry: { companyId } }, select: { accountId: true, debit: true } });
+    const expenseIds = new Set((await prisma.finAccount.findMany({ where: { companyId, type: "EXPENSE" }, select: { id: true } })).map((a) => a.id));
+    const spentAccount = lines.find((l) => Number(l.debit) > 0 && expenseIds.has(l.accountId))!.accountId;
+    await prisma.finBudget.create({ data: { companyId, year, accountId: spentAccount, months: Array.from({ length: 12 }, (_, m) => (m === 0 ? 100000 : 0)) as never } });
+    const keys = async () => (await attention.list(companyId, all)).items.map((i) => i.key).filter((k) => k.startsWith("budget"));
+    const setLevel = (budgetWarnPercent: number) => prisma.finSettings.upsert({ where: { companyId }, update: { budgetWarnPercent }, create: { companyId, budgetWarnPercent } });
+
+    expect(await keys()).toEqual([]); // 85% used, and no row yet means the default 90%
+    await setLevel(80);
+    expect(await keys()).toEqual(["budget-near"]); // the company asked to be told from 80%
+    await setLevel(100);
+    expect(await keys()).toEqual([]); // 100 means only when overspent
+    const more = await bills.createDraft(companyId, user, { contactId: supplier.id, billDate: ymd(0), dueDate: ymd(30), lines: [{ description: "Maize", quantity: 1, unitCost: "200" }] } as never, meta);
+    await bills.post(companyId, user, more.id, meta);
+    expect(await keys()).toEqual(["budget-over"]); // 1,050 of 1,000: flagged whatever the level
+  });
 });
