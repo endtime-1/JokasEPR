@@ -1,4 +1,5 @@
 import { applyLetterhead } from "./pdf-letterhead";
+import type { ReceiptBusiness } from "./pdf-receipt";
 
 /**
  * One design for the main-app documents that sit on the company letterhead (invoice, proforma, delivery note, payslip...).
@@ -9,6 +10,8 @@ import { applyLetterhead } from "./pdf-letterhead";
 export type DocTone = "good" | "warn" | "bad" | "neutral";
 
 export type LetterheadDoc = {
+  /** Set it to draw the business name, address and logo at the top (finance documents). Leave it out to sit on the company letterhead artwork. */
+  business?: ReceiptBusiness | null;
   title: string;
   /** Printed under the title in the company orange. */
   number?: string | null;
@@ -24,12 +27,14 @@ export type LetterheadDoc = {
   totals?: { label: string; value: string; strong?: boolean; highlight?: boolean }[];
   /** A full-width band with one big figure (net pay). */
   highlight?: { label: string; value: string } | null;
-  notes?: { title: string; text: string } | null;
+  notes?: { title: string; text: string } | { title: string; text: string }[] | null;
   /** Labels for signature lines, drawn in a row. */
   signatures?: string[];
   footerNote?: string | null;
   /** A faint diagonal word across every page ("VOID", "PROFORMA"). */
   watermark?: string | null;
+  /** The colour of the watermark: good = green (PAID), bad = red (VOID). Grey when left out. */
+  watermarkTone?: DocTone;
 };
 
 const INK = "#111827";
@@ -51,7 +56,7 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-  applyLetterhead(doc);
+  if (!d.business) applyLetterhead(doc);
 
   const left = () => doc.page.margins.left;
   const right = () => doc.page.width - doc.page.margins.right;
@@ -60,6 +65,22 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
   const limit = () => doc.page.height - doc.page.margins.bottom - 14;
   const ensure = (h: number) => { if (doc.y + h > limit()) doc.addPage(); };
   const textHeight = (s: string, w: number, font: string, size: number) => { doc.font(font).fontSize(size); return doc.heightOfString(s, { width: w }); };
+
+  // ── the business, drawn here unless the letterhead carries it ──
+  if (d.business) {
+    const b = d.business;
+    const y0 = doc.page.margins.top - 6;
+    let textX = left();
+    if (b.logo) {
+      try { doc.image(b.logo, left(), y0, { fit: [110, 54] }); textX = left() + 124; } catch { /* a bad image must never stop the document */ }
+    }
+    doc.fillColor(INK).font("Helvetica-Bold").fontSize(15).text(b.name || "Business", textX, y0, { width: right() - textX });
+    doc.font("Helvetica").fontSize(8.5).fillColor(MUTED);
+    for (const l of [...b.addressLines, b.tin ? `TIN: ${b.tin}` : null, b.contactLine]) if (l) doc.text(l, textX, doc.y, { width: right() - textX });
+    doc.y = Math.max(doc.y, y0 + 56) + 8;
+    doc.moveTo(left(), doc.y).lineTo(right(), doc.y).lineWidth(2).strokeColor(BRAND).stroke();
+    doc.y += 16;
+  }
 
   // ── title, status and the details box ──
   const top = doc.y;
@@ -204,14 +225,14 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
   }
 
   // ── notes ──
-  if (d.notes?.text) {
-    const h = textHeight(d.notes.text, width() - 24, "Helvetica", 8.5) + 28;
+  for (const n of (Array.isArray(d.notes) ? d.notes : d.notes ? [d.notes] : []).filter((x) => x.text)) {
+    const h = textHeight(n.text, width() - 24, "Helvetica", 8.5) + 28;
     ensure(h + 6);
     const y = doc.y;
     doc.roundedRect(left(), y, width(), h, 6).fill(SOFT);
-    doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(7.5).text(d.notes.title.toUpperCase(), left() + 12, y + 8, { width: width() - 24 });
-    doc.fillColor(INK).font("Helvetica").fontSize(8.5).text(d.notes.text, left() + 12, y + 19, { width: width() - 24 });
-    doc.y = y + h + 12;
+    doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(7.5).text(n.title.toUpperCase(), left() + 12, y + 8, { width: width() - 24 });
+    doc.fillColor(INK).font("Helvetica").fontSize(8.5).text(n.text, left() + 12, y + 19, { width: width() - 24 });
+    doc.y = y + h + 8;
   }
 
   // ── signatures ──
@@ -241,7 +262,7 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
     doc.switchToPage(i);
     if (range.count > 1) doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(`Page ${i + 1} of ${range.count}`, left(), limit() + 4, { width: width(), align: "right", lineBreak: false });
     if (d.watermark) {
-      doc.save().rotate(-30, { origin: [doc.page.width / 2, doc.page.height / 2] }).font("Helvetica-Bold").fontSize(90).fillColor("#9ca3af").fillOpacity(0.1);
+      doc.save().rotate(-30, { origin: [doc.page.width / 2, doc.page.height / 2] }).font("Helvetica-Bold").fontSize(90).fillColor(d.watermarkTone ? TONES[d.watermarkTone].fg : "#9ca3af").fillOpacity(0.12);
       doc.text(d.watermark, 0, doc.page.height / 2 - 50, { width: doc.page.width, align: "center", lineBreak: false });
       doc.restore();
     }

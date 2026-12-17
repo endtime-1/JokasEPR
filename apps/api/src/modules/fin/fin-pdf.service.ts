@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
-import { renderReceiptPdf } from "../../common/pdf-receipt";
+import { DocTone, renderLetterheadDocument } from "../../common/pdf-document";
+import { ReceiptBusiness, renderReceiptPdf } from "../../common/pdf-receipt";
 import type { Statement } from "./fin-statement.service";
 
 export type PdfBusiness = {
@@ -50,12 +51,6 @@ export type PdfReceipt = {
   allocations: { invoiceNumber: string | null; amount: string }[];
 };
 
-type Doc = PDFKit.PDFDocument;
-
-const INK = "#111827";
-const MUTED = "#6b7280";
-const LINE = "#e5e7eb";
-
 const nf = new Intl.NumberFormat("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (s: string | number) => nf.format(Number(s));
 
@@ -65,224 +60,109 @@ function logoBuffer(dataUrl: string | null): Buffer | null {
   return m ? Buffer.from(m[2], "base64") : null;
 }
 
-/** Renders finance documents as PDF with the business details and logo from Finance Settings. */
+const place = (x: { addressLine1: string | null; addressLine2: string | null; city: string | null; region: string | null }) =>
+  [x.addressLine1, x.addressLine2, [x.city, x.region].filter(Boolean).join(", ")].filter((l): l is string => !!l);
+
+const STATUS_TONE: Record<string, DocTone> = { PAID: "good", VOID: "bad", OVERDUE: "bad", PARTIAL: "warn", PARTIALLY_PAID: "warn" };
+
+/** Renders finance documents as PDF with the business details and logo from Finance Settings, on the shared document design. */
 @Injectable()
 export class FinPdfService {
-  private async start(): Promise<{ doc: Doc; done: Promise<Buffer> }> {
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4", bufferPages: true });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-    return { doc, done };
-  }
-
-  private header(doc: Doc, b: PdfBusiness, title: string, rightLines: string[]) {
-    const top = 44;
-    let textX = 48;
-    const logo = logoBuffer(b.logoDataUrl);
-    if (logo) {
-      try {
-        doc.image(logo, 48, top, { fit: [120, 54] });
-        textX = 180;
-      } catch {
-        /* a bad image must never stop the document from rendering */
-      }
-    }
-    doc.fillColor(INK).font("Helvetica-Bold").fontSize(14).text(b.businessName || "Business", textX, top, { width: 260 });
-    doc.font("Helvetica").fontSize(8.5).fillColor(MUTED);
-    const addr = [b.addressLine1, b.addressLine2, [b.city, b.region].filter(Boolean).join(", "), b.country].filter(Boolean).join(", ");
-    if (addr) doc.text(addr, textX, doc.y, { width: 260 });
-    if (b.tin) doc.text(`TIN: ${b.tin}`, textX, doc.y, { width: 260 });
-    const contact = [b.phone, b.email].filter(Boolean).join("  ·  ");
-    if (contact) doc.text(contact, textX, doc.y, { width: 260 });
-
-    doc.fillColor(INK).font("Helvetica-Bold").fontSize(20).text(title, 340, top, { width: 207, align: "right" });
-    doc.font("Helvetica").fontSize(9).fillColor(MUTED);
-    for (const l of rightLines) doc.text(l, 340, doc.y, { width: 207, align: "right" });
-    doc.y = Math.max(doc.y, 130) + 6;
-    doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor(LINE).lineWidth(1).stroke();
-    doc.y += 12;
-    doc.fillColor(INK);
+  private business(b: PdfBusiness): ReceiptBusiness {
+    return {
+      name: b.businessName || "Business",
+      legalName: b.legalName,
+      tin: b.tin,
+      addressLines: [...place(b), b.country].filter((l): l is string => !!l),
+      contactLine: [b.phone, b.email].filter(Boolean).join("  ·  ") || null,
+      logo: logoBuffer(b.logoDataUrl)
+    };
   }
 
   async invoice(b: PdfBusiness, inv: PdfInvoice): Promise<Buffer> {
-    const { doc, done } = await this.start();
     const cur = b.currency || "GHS";
-    this.header(doc, b, inv.displayStatus === "DRAFT" ? "DRAFT INVOICE" : "INVOICE", [
-      inv.number ? `No. ${inv.number}` : "Not yet issued", `Date: ${inv.issueDate}`, `Due: ${inv.dueDate}`
-    ]);
-
-    // Bill to
     const c = inv.contact;
-    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("BILL TO", 48, doc.y);
-    doc.font("Helvetica-Bold").fontSize(11).fillColor(INK).text(c.name, 48, doc.y + 2);
-    doc.font("Helvetica").fontSize(9).fillColor(MUTED);
-    for (const l of [c.addressLine1, c.addressLine2, [c.city, c.region].filter(Boolean).join(", "), c.phone, c.email, c.tin ? `TIN: ${c.tin}` : null]) if (l) doc.text(l, 48, doc.y);
-    doc.y += 12;
-
-    // Lines
-    const cols = { desc: 48, qty: 300, price: 345, disc: 410, tax: 450, amt: 490 };
-    const drawHead = () => {
-      const y = doc.y;
-      doc.rect(48, y - 3, 499, 17).fill("#f3f4f6");
-      doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8);
-      doc.text("DESCRIPTION", cols.desc + 4, y + 1, { width: 240 });
-      doc.text("QTY", cols.qty, y + 1, { width: 40, align: "right" });
-      doc.text("PRICE", cols.price, y + 1, { width: 60, align: "right" });
-      doc.text("DISC %", cols.disc, y + 1, { width: 35, align: "right" });
-      doc.text("TAX %", cols.tax, y + 1, { width: 35, align: "right" });
-      doc.text(`AMOUNT (${cur})`, cols.amt - 18, y + 1, { width: 75, align: "right" });
-      doc.y = y + 20;
-      doc.fillColor(INK).font("Helvetica").fontSize(9);
-    };
-    drawHead();
-    for (const l of inv.lines) {
-      if (doc.y > 720) {
-        doc.addPage();
-        doc.y = 48;
-        drawHead();
-      }
-      const y = doc.y;
-      const h = doc.heightOfString(l.description, { width: 244 });
-      doc.fillColor(INK).font("Helvetica").fontSize(9).text(l.description + (l.isCharge ? " (charge)" : ""), cols.desc + 4, y, { width: 244 });
-      doc.text(num(l.quantity).replace(/\.00$/, ""), cols.qty, y, { width: 40, align: "right" });
-      doc.text(num(l.unitPrice), cols.price, y, { width: 60, align: "right" });
-      doc.text(Number(l.discountPercent) ? num(l.discountPercent) : "", cols.disc, y, { width: 35, align: "right" });
-      doc.text(Number(l.taxRatePercent) ? String(Number(l.taxRatePercent)) : "", cols.tax, y, { width: 35, align: "right" });
-      doc.text(num(l.lineNet), cols.amt - 18, y, { width: 75, align: "right" });
-      doc.y = y + Math.max(h, 12) + 5;
-      doc.moveTo(48, doc.y - 2).lineTo(547, doc.y - 2).strokeColor(LINE).lineWidth(0.5).stroke();
-    }
-
-    // Totals
-    if (doc.y > 650) {
-      doc.addPage();
-      doc.y = 48;
-    }
-    doc.y += 8;
-    const row = (label: string, value: string, bold = false) => {
-      const y = doc.y;
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(bold ? 11 : 9.5).fillColor(INK);
-      doc.text(label, 340, y, { width: 110, align: "right" });
-      doc.text(value, 455, y, { width: 92, align: "right" });
-      doc.y = y + (bold ? 17 : 14);
-    };
-    row("Subtotal", num(inv.subtotal));
-    if (Number(inv.discountTotal)) row("Discount", `- ${num(inv.discountTotal)}`);
-    if (inv.taxBreakdown && inv.taxBreakdown.length > 1) for (const t of inv.taxBreakdown) row(t.name, num(t.amount));
-    else if (Number(inv.taxTotal)) row("Tax", num(inv.taxTotal));
-    row(`Total ${cur}`, num(inv.total), true);
-    if (Number(inv.paidAmount)) row("Paid", `- ${num(inv.paidAmount)}`);
-    if (Number(inv.creditedAmount)) row("Credits", `- ${num(inv.creditedAmount)}`);
-    if (inv.displayStatus !== "DRAFT") row("Balance due", num(inv.balanceDue), true);
-
-    if (inv.notes) {
-      doc.y += 10;
-      doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("NOTES", 48, doc.y);
-      doc.font("Helvetica").fontSize(9).fillColor(INK).text(inv.notes, 48, doc.y + 2, { width: 499 });
-    }
-    if (inv.terms) {
-      doc.y += 8;
-      doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("TERMS", 48, doc.y);
-      doc.font("Helvetica").fontSize(9).fillColor(INK).text(inv.terms, 48, doc.y + 2, { width: 499 });
-    }
-
-    // A large stamp for paid and void documents.
-    if (inv.displayStatus === "PAID" || inv.displayStatus === "VOID") {
-      const pages = doc.bufferedPageRange();
-      doc.switchToPage(pages.start);
-      doc.save().rotate(-25, { origin: [300, 400] }).font("Helvetica-Bold").fontSize(64).fillColor(inv.displayStatus === "PAID" ? "#16a34a" : "#dc2626").fillOpacity(0.15);
-      doc.text(inv.displayStatus, 150, 360, { width: 300, align: "center" });
-      doc.restore();
-    }
-    this.footer(doc);
-    doc.end();
-    return done;
+    const draft = inv.displayStatus === "DRAFT";
+    const tone = STATUS_TONE[inv.displayStatus] ?? "neutral";
+    const tax = inv.taxBreakdown && inv.taxBreakdown.length > 1 ? inv.taxBreakdown.map((t) => ({ label: t.name, value: num(t.amount) })) : Number(inv.taxTotal) ? [{ label: "Tax", value: num(inv.taxTotal) }] : [];
+    return renderLetterheadDocument({
+      business: this.business(b),
+      title: draft ? "DRAFT INVOICE" : "INVOICE",
+      number: inv.number ?? "Not yet issued",
+      status: { text: inv.displayStatus.replace(/_/g, " "), tone },
+      meta: [{ label: "Date", value: inv.issueDate }, { label: "Due date", value: inv.dueDate }],
+      parties: [{ label: "Bill to", name: c.name, lines: [...place(c), c.phone, c.email, c.tin ? `TIN: ${c.tin}` : null] }],
+      table: {
+        columns: [
+          { title: "Description", weight: 38 },
+          { title: "Qty", weight: 8, align: "right" },
+          { title: "Price", weight: 13, align: "right" },
+          { title: "Disc %", weight: 9, align: "right" },
+          { title: "Tax %", weight: 9, align: "right" },
+          { title: `Amount (${cur})`, weight: 16, align: "right" }
+        ],
+        rows: inv.lines.map((l) => [
+          l.description + (l.isCharge ? " (charge)" : ""),
+          num(l.quantity).replace(/\.00$/, ""),
+          num(l.unitPrice),
+          Number(l.discountPercent) ? num(l.discountPercent) : "",
+          Number(l.taxRatePercent) ? String(Number(l.taxRatePercent)) : "",
+          num(l.lineNet)
+        ])
+      },
+      totals: [
+        { label: "Subtotal", value: num(inv.subtotal) },
+        ...(Number(inv.discountTotal) ? [{ label: "Discount", value: `- ${num(inv.discountTotal)}` }] : []),
+        ...tax,
+        { label: `Total ${cur}`, value: num(inv.total), strong: true },
+        ...(Number(inv.paidAmount) ? [{ label: "Paid", value: `- ${num(inv.paidAmount)}` }] : []),
+        ...(Number(inv.creditedAmount) ? [{ label: "Credits", value: `- ${num(inv.creditedAmount)}` }] : []),
+        ...(draft ? [] : [{ label: "Balance due", value: `${cur} ${num(inv.balanceDue)}`, highlight: true }])
+      ],
+      notes: [...(inv.notes ? [{ title: "Notes", text: inv.notes }] : []), ...(inv.terms ? [{ title: "Terms", text: inv.terms }] : [])],
+      watermark: inv.displayStatus === "PAID" || inv.displayStatus === "VOID" ? inv.displayStatus : null,
+      watermarkTone: inv.displayStatus === "PAID" ? "good" : "bad"
+    });
   }
 
   async statement(b: PdfBusiness, s: Statement): Promise<Buffer> {
-    const { doc, done } = await this.start();
     const cur = b.currency || "GHS";
-    this.header(doc, b, "STATEMENT", [`${s.from} to ${s.to}`, `Customer ${s.contact.code}`]);
-
-    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MUTED).text("CUSTOMER", 48, doc.y);
-    doc.font("Helvetica-Bold").fontSize(11).fillColor(INK).text(s.contact.name, 48, doc.y + 2);
-    doc.font("Helvetica").fontSize(9).fillColor(MUTED);
-    for (const l of [...s.contact.address, s.contact.phone, s.contact.email]) if (l) doc.text(l, 48, doc.y);
-    doc.y += 12;
-
-    const cols = { date: 48, type: 106, ref: 180, desc: 250, debit: 380, credit: 445, bal: 490 };
-    const head = () => {
-      const y = doc.y;
-      doc.rect(48, y - 3, 499, 17).fill("#f3f4f6");
-      doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8);
-      doc.text("DATE", cols.date + 4, y + 1);
-      doc.text("TYPE", cols.type, y + 1);
-      doc.text("REFERENCE", cols.ref, y + 1);
-      doc.text("DETAILS", cols.desc, y + 1);
-      doc.text("CHARGES", cols.debit, y + 1, { width: 60, align: "right" });
-      doc.text("PAYMENTS", cols.credit, y + 1, { width: 45, align: "right" });
-      doc.text("BALANCE", cols.bal - 2, y + 1, { width: 59, align: "right" });
-      doc.y = y + 20;
-      doc.fillColor(INK).font("Helvetica").fontSize(8.5);
-    };
-    head();
-    const opening = doc.y;
-    doc.font("Helvetica-Oblique").text("Opening balance", cols.date + 4, opening);
-    doc.font("Helvetica").text(num(s.openingBalance), cols.bal - 2, opening, { width: 59, align: "right" });
-    doc.y = opening + 16;
     const typeLabel: Record<string, string> = { INVOICE: "Invoice", RECEIPT: "Payment", CREDIT_NOTE: "Credit", DEPOSIT_APPLIED: "Deposit" };
-    for (const r of s.rows) {
-      if (doc.y > 735) {
-        doc.addPage();
-        doc.y = 48;
-        head();
-      }
-      const y = doc.y;
-      doc.fillColor(INK).font("Helvetica").fontSize(8.5);
-      doc.text(r.date, cols.date + 4, y, { width: 54 });
-      doc.text(typeLabel[r.type] ?? r.type, cols.type, y, { width: 70 });
-      doc.text(r.reference, cols.ref, y, { width: 68 });
-      doc.text(r.description, cols.desc, y, { width: 126 });
-      if (r.debit) doc.text(num(r.debit), cols.debit, y, { width: 60, align: "right" });
-      if (r.credit) doc.text(num(r.credit), cols.credit, y, { width: 45, align: "right" });
-      doc.text(num(r.balance), cols.bal - 2, y, { width: 59, align: "right" });
-      const h = doc.heightOfString(r.description, { width: 126 });
-      doc.y = y + Math.max(h, 11) + 4;
-      doc.moveTo(48, doc.y - 2).lineTo(547, doc.y - 2).strokeColor(LINE).lineWidth(0.4).stroke();
-    }
-    if (s.rows.length === 0) doc.font("Helvetica-Oblique").fillColor(MUTED).text("No activity in this period.", cols.date + 4, doc.y + 4);
-
-    doc.y += 14;
-    const row = (label: string, value: string, bold = false) => {
-      const y = doc.y;
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(bold ? 11 : 9.5).fillColor(INK);
-      doc.text(label, 300, y, { width: 150, align: "right" });
-      doc.text(value, 455, y, { width: 92, align: "right" });
-      doc.y = y + (bold ? 17 : 14);
-    };
-    row("Total charges", num(s.totalDebits));
-    row("Total payments and credits", num(s.totalCredits));
-    row(`Balance due (${cur})`, num(s.closingBalance), true);
-    if (Number(s.unappliedDeposits) > 0) row("Deposits held (not yet applied)", num(s.unappliedDeposits));
-    this.footer(doc);
-    doc.end();
-    return done;
+    return renderLetterheadDocument({
+      business: this.business(b),
+      title: "STATEMENT",
+      number: `Customer ${s.contact.code}`,
+      meta: [{ label: "From", value: s.from }, { label: "To", value: s.to }, { label: "Currency", value: cur }],
+      parties: [{ label: "Customer", name: s.contact.name, lines: [...s.contact.address, s.contact.phone, s.contact.email] }],
+      table: {
+        columns: [
+          { title: "Date", weight: 12 },
+          { title: "Type", weight: 10 },
+          { title: "Reference", weight: 14 },
+          { title: "Details", weight: 24 },
+          { title: "Charges", weight: 13, align: "right" },
+          { title: "Payments", weight: 13, align: "right" },
+          { title: "Balance", weight: 14, align: "right" }
+        ],
+        rows: [
+          ["", "", "", "Opening balance", "", "", num(s.openingBalance)],
+          ...s.rows.map((r) => [r.date, typeLabel[r.type] ?? r.type, r.reference, r.description, r.debit ? num(r.debit) : "", r.credit ? num(r.credit) : "", num(r.balance)])
+        ]
+      },
+      totals: [
+        { label: "Total charges", value: num(s.totalDebits) },
+        { label: "Payments and credits", value: num(s.totalCredits) },
+        { label: "Balance due", value: `${cur} ${num(s.closingBalance)}`, highlight: true },
+        ...(Number(s.unappliedDeposits) > 0 ? [{ label: "Deposits held", value: num(s.unappliedDeposits) }] : [])
+      ],
+      footerNote: Number(s.unappliedDeposits) > 0 ? "Deposits held are customer money received but not yet applied to an invoice." : null
+    });
   }
 
   /** An A5 receipt (half of A4): the amount in figures and words, who paid, how, and what it was applied to. */
   async receipt(b: PdfBusiness, r: PdfReceipt): Promise<Buffer> {
-    const place = (x: { addressLine1: string | null; addressLine2: string | null; city: string | null; region: string | null }) => [x.addressLine1, x.addressLine2, [x.city, x.region].filter(Boolean).join(", ")].filter((l): l is string => !!l);
     return renderReceiptPdf({
-      business: {
-        name: b.businessName || "Business",
-        legalName: b.legalName,
-        tin: b.tin,
-        addressLines: [...place(b), b.country].filter((l): l is string => !!l),
-        contactLine: [b.phone, b.email].filter(Boolean).join("  ·  ") || null,
-        logo: logoBuffer(b.logoDataUrl)
-      },
+      business: this.business(b),
       number: r.number,
       date: r.receiptDate,
       status: r.status,
@@ -295,13 +175,5 @@ export class FinPdfService {
       creditKept: r.creditKept,
       notes: r.notes
     });
-  }
-
-  private footer(doc: Doc) {
-    const range = doc.bufferedPageRange();
-    for (let i = range.start; i < range.start + range.count; i++) {
-      doc.switchToPage(i);
-      doc.font("Helvetica").fontSize(7.5).fillColor(MUTED).fillOpacity(1).text(`Page ${i + 1} of ${range.count}`, 48, 800, { width: 499, align: "center" });
-    }
   }
 }
