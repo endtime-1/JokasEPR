@@ -14,7 +14,6 @@ import { nextRef } from "../../common/next-ref";
 import { roundMoney } from "../../common/utils/money";
 import { createLimiter } from "../../common/concurrency-limit";
 import { getCompanyBranding, CompanyBranding } from "../../common/company-branding";
-import { renderCompanyPdfHeader } from "../../common/pdf-company-header";
 import {
   AssignTaskDto,
   BulkAttendanceDto,
@@ -2094,15 +2093,6 @@ export class HRService {
 
   // ─── HR-F: PDF Letters (appointment, employment certificate, disciplinary, grievance) ──
 
-  private async pdfDoc() {
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 50, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-    return { doc, done };
-  }
-
   private async requireEmployeeForLetter(user: AuthenticatedUser, employeeId: string) {
     const employee = await this.prisma.employee.findFirst({
       where: { id: employeeId, companyId: user.companyId, deletedAt: null },
@@ -2272,48 +2262,12 @@ export class HRService {
     const generated = await this.buildLetterDraft(user, kind, id);
     const saved = edited ? null : await this.prisma.hrLetter.findUnique({ where: { companyId_kind_entityId: { companyId: user.companyId, kind, entityId: id } } });
     const draft = saved ? { ...generated, title: saved.title, body: saved.body } : generated;
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-    const { doc, done } = await this.pdfDoc();
-
-    renderCompanyPdfHeader(doc, branding, edited?.title?.trim() || draft.title);
-    doc.fontSize(9).font("Helvetica").text(new Date().toLocaleDateString("en-GH"), { align: "right" });
-    doc.moveDown(1);
-
-    // Lightweight markup: "## " at the start of a line = bold heading line,
-    // **text** = bold inside a paragraph. Blank line = new paragraph.
-    const writeParagraph = (lines: string[]) => {
-      if (!lines.length) return;
-      const para = lines.join("\n");
-      doc.fontSize(9);
-      if (!para.includes("**")) {
-        doc.font("Helvetica").text(para, { align: lines.length > 1 ? "left" : "justify" });
-        return;
-      }
-      const parts = para.split(/\*\*(.+?)\*\*/s);
-      parts.forEach((part, i) => {
-        if (!part) return;
-        doc.font(i % 2 === 1 ? "Helvetica-Bold" : "Helvetica").text(part, { continued: i < parts.length - 1, align: "left" });
-      });
-      doc.text("", { continued: false });
-    };
-    const text = (edited?.body ?? draft.body).replace(/\r\n/g, "\n");
-    for (const block of text.split(/\n{2,}/)) {
-      let pending: string[] = [];
-      for (const line of block.replace(/^\n+|\n+$/g, "").split("\n")) {
-        if (line.startsWith("## ")) {
-          writeParagraph(pending);
-          pending = [];
-          doc.fontSize(9).font("Helvetica-Bold").text(line.slice(3));
-        } else {
-          pending.push(line);
-        }
-      }
-      writeParagraph(pending);
-      if (block.trim()) doc.moveDown(0.8);
-    }
-
-    doc.end();
-    return { pdf: await done, filename: draft.filename };
+    const pdf = await renderLetterheadDocument({
+      title: edited?.title?.trim() || draft.title,
+      meta: [{ label: "Date", value: new Date().toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" }) }],
+      blocks: [{ type: "letter", text: (edited?.body ?? draft.body).replace(/\r\n/g, "\n") }]
+    });
+    return { pdf, filename: draft.filename };
   }
 
   async appointmentLetterPdf(user: AuthenticatedUser, employeeId: string) {

@@ -9,6 +9,17 @@ import type { ReceiptBusiness } from "./pdf-receipt";
 
 export type DocTone = "good" | "warn" | "bad" | "neutral";
 
+export type DocColumn = { title: string; weight?: number; align?: "left" | "right" | "center" };
+
+/** Free-form content blocks, drawn in order after the key-value sections: what reports and letters are made of. */
+export type DocBlock =
+  | { type: "fields"; title?: string; rows: { label: string; value: string }[]; image?: Buffer | string | null }
+  | { type: "text"; title?: string; text: string }
+  | { type: "kpis"; title?: string; items: { label: string; value: string }[] }
+  | { type: "table"; title?: string; columns: DocColumn[]; rows: string[][]; maxRows?: number }
+  /** A letter body. "## " at the start of a line is a bold heading, **text** is bold inside a paragraph, a blank line starts a new paragraph. */
+  | { type: "letter"; text: string };
+
 export type LetterheadDoc = {
   /** Set it to draw the business name, address and logo at the top (finance documents). Leave it out to sit on the company letterhead artwork. */
   business?: ReceiptBusiness | null;
@@ -22,6 +33,7 @@ export type LetterheadDoc = {
   parties?: { label: string; name: string; lines?: (string | null | undefined)[] }[];
   /** Key-value blocks, two to a row (employee details, earnings, deductions...). */
   sections?: { heading: string; rows: { label: string; value: string; strong?: boolean }[] }[];
+  blocks?: DocBlock[];
   table?: { columns: { title: string; weight: number; align?: "left" | "right" | "center" }[]; rows: string[][] };
   /** Right-aligned rows under the table. `highlight` fills the row with the company orange. */
   totals?: { label: string; value: string; strong?: boolean; highlight?: boolean }[];
@@ -57,12 +69,15 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
   if (!d.business) applyLetterhead(doc);
+  // A little extra bottom margin on every page, so nothing (letter text included) runs into the page number.
+  const bump = () => { doc.page.margins.bottom += 14; };
+  bump();
+  doc.on("pageAdded", bump);
 
   const left = () => doc.page.margins.left;
   const right = () => doc.page.width - doc.page.margins.right;
   const width = () => right() - left();
-  // Leave a little room above the letterhead's footer band for the page number.
-  const limit = () => doc.page.height - doc.page.margins.bottom - 14;
+  const limit = () => doc.page.height - doc.page.margins.bottom;
   const ensure = (h: number) => { if (doc.y + h > limit()) doc.addPage(); };
   const textHeight = (s: string, w: number, font: string, size: number) => { doc.font(font).fontSize(size); return doc.heightOfString(s, { width: w }); };
 
@@ -158,38 +173,151 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
     doc.y = y0 + rowsH + 8;
   }
 
-  // ── the table: the header repeats on every page ──
-  if (d.table) {
-    const cols = d.table.columns;
-    const totalWeight = cols.reduce((a, c) => a + c.weight, 0);
-    const widths = cols.map((c) => (c.weight / totalWeight) * width());
-    const xs = widths.map((_, i) => left() + widths.slice(0, i).reduce((a, b) => a + b, 0));
+  // ── tables: the header repeats on every page ──
+  const drawTable = (columns: { title: string; weight: number; align?: "left" | "right" | "center" }[], rowsIn: string[][], emptyText = "No items.") => {
+    const totalWeight = columns.reduce((acc, c) => acc + c.weight, 0);
+    const widths = columns.map((c) => (c.weight / totalWeight) * width());
+    const xs = widths.map((_, i) => left() + widths.slice(0, i).reduce((acc, v) => acc + v, 0));
     const pad = 6;
     const head = () => {
       const y = doc.y;
       doc.rect(left(), y, width(), 18).fill(BRAND);
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8);
-      cols.forEach((c, i) => doc.text(c.title.toUpperCase(), xs[i] + pad, y + 5.5, { width: widths[i] - pad * 2, align: c.align ?? "left", lineBreak: false }));
+      columns.forEach((c, i) => doc.text(c.title.toUpperCase(), xs[i] + pad, y + 5.5, { width: widths[i] - pad * 2, align: c.align ?? "left", lineBreak: false }));
       doc.y = y + 18;
     };
     ensure(60);
     head();
-    d.table.rows.forEach((row, ri) => {
+    rowsIn.forEach((row, ri) => {
       const h = Math.max(20, ...row.map((cell, i) => textHeight(cell, widths[i] - pad * 2, "Helvetica", 9) + 10));
       if (doc.y + h > limit()) { doc.addPage(); head(); }
       const y = doc.y;
       if (ri % 2 === 1) doc.rect(left(), y, width(), h).fill(ZEBRA);
       doc.fillColor(INK).font("Helvetica").fontSize(9);
-      row.forEach((cell, i) => doc.text(cell, xs[i] + pad, y + 5, { width: widths[i] - pad * 2, align: cols[i].align ?? "left" }));
+      row.forEach((cell, i) => doc.text(cell, xs[i] + pad, y + 5, { width: widths[i] - pad * 2, align: columns[i].align ?? "left" }));
       doc.moveTo(left(), y + h).lineTo(right(), y + h).lineWidth(0.4).strokeColor(LINE).stroke();
       doc.y = y + h;
     });
-    if (d.table.rows.length === 0) {
-      doc.fillColor(MUTED).font("Helvetica-Oblique").fontSize(9).text("No items.", left() + pad, doc.y + 6);
+    if (rowsIn.length === 0) {
+      doc.fillColor(MUTED).font("Helvetica-Oblique").fontSize(9).text(emptyText, left() + pad, doc.y + 6);
       doc.y += 10;
     }
     doc.y += 10;
+  };
+
+  /** A small heading with an orange bar, above a block. */
+  const heading = (title: string | undefined) => {
+    if (!title) return;
+    ensure(50);
+    const y = doc.y;
+    doc.rect(left(), y + 1, 3, 12).fill(BRAND);
+    doc.fillColor(INK).font("Helvetica-Bold").fontSize(11).text(title, left() + 10, y, { width: width() - 10 });
+    doc.y += 6;
+  };
+
+  const NUMERIC = /^[-+(]?\s?[A-Za-z]{0,3}\s?[\d,]+(\.\d+)?\s?%?\)?$/;
+  for (const blk of d.blocks ?? []) {
+    if (blk.type === "table") {
+      heading(blk.title);
+      const cap = blk.maxRows ?? 500;
+      const rows = blk.rows.slice(0, cap);
+      const columns = blk.columns.map((c, i) => {
+        const cells = rows.map((r) => r[i] ?? "").filter(Boolean);
+        const longest = Math.max(c.title.length, ...cells.slice(0, 60).map((x) => Math.min(x.length, 40)));
+        const numeric = cells.length > 0 && cells.every((x) => NUMERIC.test(x.trim()));
+        return { title: c.title, weight: c.weight ?? Math.min(40, Math.max(7, longest + 2)), align: c.align ?? (numeric ? ("right" as const) : ("left" as const)) };
+      });
+      drawTable(columns, rows);
+      if (blk.rows.length > cap) {
+        doc.fillColor(MUTED).font("Helvetica-Oblique").fontSize(8).text(`${blk.rows.length - cap} more rows are not shown. Narrow the report to see them.`, left(), doc.y - 4, { width: width() });
+        doc.y += 8;
+      }
+    } else if (blk.type === "kpis") {
+      heading(blk.title);
+      const perRow = Math.min(4, Math.max(1, blk.items.length));
+      const gap = 10;
+      const w = (width() - gap * (perRow - 1)) / perRow;
+      for (let i = 0; i < blk.items.length; i += perRow) {
+        ensure(56);
+        const y = doc.y;
+        blk.items.slice(i, i + perRow).forEach((it, k) => {
+          const x = left() + k * (w + gap);
+          doc.roundedRect(x, y, w, 46, 6).fill(SOFT);
+          doc.fillColor(INK).font("Helvetica-Bold").fontSize(13).text(it.value, x + 10, y + 8, { width: w - 20, lineBreak: false, ellipsis: true });
+          doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(it.label, x + 10, y + 28, { width: w - 20, lineBreak: false, ellipsis: true });
+        });
+        doc.y = y + 54;
+      }
+    } else if (blk.type === "fields") {
+      heading(blk.title);
+      let textX = left();
+      const y0 = doc.y;
+      if (blk.image) {
+        try { doc.image(blk.image, left(), y0, { fit: [62, 62] }); textX = left() + 76; } catch { /* an unreadable image must never stop the document */ }
+      }
+      const gap = 18;
+      const colW = (right() - textX - gap) / 2;
+      let rowBottom = y0;
+      for (let i = 0; i < blk.rows.length; i += 2) {
+        const pair = blk.rows.slice(i, i + 2);
+        const h = Math.max(...pair.map((r) => textHeight(r.value, colW, "Helvetica", 9.5))) + 20;
+        if (rowBottom + h > limit()) { doc.addPage(); rowBottom = doc.y; textX = left(); }
+        pair.forEach((r, k) => {
+          const x = textX + k * (colW + gap);
+          doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(7).text(r.label.toUpperCase(), x, rowBottom, { width: colW, lineBreak: false });
+          doc.fillColor(INK).font("Helvetica").fontSize(9.5).text(r.value, x, rowBottom + 10, { width: colW });
+        });
+        rowBottom += h;
+      }
+      doc.y = Math.max(rowBottom, blk.image ? y0 + 66 : rowBottom) + 6;
+    } else if (blk.type === "text") {
+      heading(blk.title);
+      const h = textHeight(blk.text, width() - 24, "Helvetica-Oblique", 9.5) + 20;
+      ensure(h + 6);
+      const y = doc.y;
+      doc.roundedRect(left(), y, width(), h, 6).fill(SOFT);
+      doc.fillColor(INK).font("Helvetica-Oblique").fontSize(9.5).text(blk.text, left() + 12, y + 10, { width: width() - 24 });
+      doc.y = y + h + 10;
+    } else if (blk.type === "letter") {
+      const writeParagraph = (lines: string[]) => {
+        if (!lines.length) return;
+        const para = lines.join("\n");
+        doc.fontSize(10).fillColor(INK);
+        doc.x = left();
+        if (!para.includes("**")) {
+          doc.font("Helvetica").text(para, left(), doc.y, { width: width(), align: lines.length > 1 ? "left" : "justify", lineGap: 2 });
+          return;
+        }
+        const parts = para.split(/\*\*(.+?)\*\*/s);
+        let first = true;
+        parts.forEach((part, i) => {
+          if (!part) return;
+          // The same options on every piece, or pdfkit starts a new line at each change of font.
+          const opts = { continued: i < parts.length - 1, align: "left" as const, lineGap: 2 };
+          const font = i % 2 === 1 ? "Helvetica-Bold" : "Helvetica";
+          if (first) { doc.font(font).text(part, left(), doc.y, opts); first = false; }
+          else doc.font(font).text(part, opts);
+        });
+        doc.text("", { continued: false });
+      };
+      for (const block of blk.text.replace(/\r\n/g, "\n").split(/\n{2,}/)) {
+        let pending: string[] = [];
+        for (const line of block.replace(/^\n+|\n+$/g, "").split("\n")) {
+          if (line.startsWith("## ")) {
+            writeParagraph(pending);
+            pending = [];
+            doc.x = left();
+            doc.fontSize(10.5).font("Helvetica-Bold").fillColor(INK).text(line.slice(3), left(), doc.y, { width: width() });
+            doc.moveDown(0.2);
+          } else pending.push(line);
+        }
+        writeParagraph(pending);
+        if (block.trim()) doc.moveDown(0.9);
+      }
+    }
   }
+
+  if (d.table) drawTable(d.table.columns.map((c) => ({ ...c })), d.table.rows);
 
   // ── totals ──
   const totals = d.totals ?? [];
@@ -260,7 +388,14 @@ export async function renderLetterheadDocument(d: LetterheadDoc, opts: { compres
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    if (range.count > 1) doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(`Page ${i + 1} of ${range.count}`, left(), limit() + 4, { width: width(), align: "right", lineBreak: false });
+    if (range.count > 1) {
+      // The number sits in the bottom margin; with that margin set to zero for a moment pdfkit does not start a new page for it.
+      const keep = doc.page.margins.bottom;
+      const numberY = limit() + 3;
+      doc.page.margins.bottom = 0;
+      doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(`Page ${i + 1} of ${range.count}`, left(), numberY, { width: width(), align: "right", lineBreak: false });
+      doc.page.margins.bottom = keep;
+    }
     if (d.watermark) {
       doc.save().rotate(-30, { origin: [doc.page.width / 2, doc.page.height / 2] }).font("Helvetica-Bold").fontSize(90).fillColor(d.watermarkTone ? TONES[d.watermarkTone].fg : "#9ca3af").fillOpacity(0.12);
       doc.text(d.watermark, 0, doc.page.height / 2 - 50, { width: doc.page.width, align: "center", lineBreak: false });

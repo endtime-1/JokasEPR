@@ -1,3 +1,4 @@
+import { DocBlock, renderLetterheadDocument } from "../../common/pdf-document";
 import { existsSync } from "fs";
 import { join } from "path";
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
@@ -6,7 +7,6 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { sanitizeFormulaCell } from "../../common/utils/csv";
-import { applyLetterhead, LETTERHEAD_MAX_Y } from "../../common/pdf-letterhead";
 import { ReportQueryDto, DocumentReportRunDto } from "./dto/report-query.dto";
 import { DOCUMENT_REPORTS, DocumentReport, DocumentReportDefinition } from "./report-documents";
 
@@ -521,55 +521,22 @@ export class ReportsService {
   }
 
   private async documentPdf(report: DocumentReport): Promise<Buffer> {
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-
-    applyLetterhead(doc);
-
-    doc.fontSize(18).font("Helvetica-Bold").text(report.title);
-    doc.fontSize(11).font("Helvetica").fillColor("#555").text(`${report.scope.label} — ${report.subtitle}`);
-    doc.fontSize(8).fillColor("#999").text(`Generated ${new Date(report.generatedAt).toLocaleString("en-GH")}`);
-    doc.fillColor("#000").moveDown(0.8);
-
+    // Charts render on the web; in the PDF the same data is tabulated so the numbers travel with the document.
+    const blocks: DocBlock[] = [];
     for (const s of report.sections) {
-      if (s.type === "header") {
-        const photoPath = this.resolveUploadPath(s.imageUrl);
-        const fieldsX = photoPath ? doc.x + 76 : doc.x;
-        const startY = doc.y;
-        if (photoPath) {
-          try {
-            doc.image(photoPath, doc.x, startY, { width: 60, height: 60, fit: [60, 60] });
-          } catch {
-            // Corrupt/unreadable image file — skip it, the text fields still render.
-          }
-        }
-        doc.x = fieldsX;
-        for (const f of s.fields) doc.fontSize(9).font("Helvetica-Bold").text(`${f.label}: `, fieldsX, doc.y, { continued: true }).font("Helvetica").text(f.value);
-        doc.x = doc.page.margins.left;
-        if (photoPath) doc.y = Math.max(doc.y, startY + 64);
-        doc.moveDown(0.5);
-      } else if (s.type === "narrative") {
-        doc.moveDown(0.3).fontSize(10).font("Helvetica-Oblique").fillColor("#333").text(s.text).fillColor("#000");
-      } else if (s.type === "kpis") {
-        doc.moveDown(0.4).fontSize(11).font("Helvetica-Bold").text("Summary");
-        doc.font("Helvetica").fontSize(9);
-        for (const i of s.items) doc.text(`${i.label}: ${i.value}`);
-      } else if (s.type === "table") {
-        this.pdfTable(doc, s.title, s.columns.map((c) => c.label), s.rows.map((r) => s.columns.map((c) => String(r[c.key] ?? ""))));
-      } else if (s.type === "line-chart" || s.type === "bar-chart") {
-        // Charts render on the web; in the PDF we tabulate the same data so
-        // the numbers travel with the document.
-        const head = [s.xKey, ...s.series.map((se) => se.name)];
-        this.pdfTable(doc, s.title, head, s.data.map((row) => [String(row[s.xKey] ?? ""), ...s.series.map((se) => String(row[se.key] ?? ""))]));
-      } else if (s.type === "timeline") {
-        this.pdfTable(doc, s.title, ["Date", "Event"], s.events.map((e) => [e.date, e.label]));
-      }
+      if (s.type === "header") blocks.push({ type: "fields", rows: s.fields.map((f) => ({ label: f.label, value: String(f.value ?? "") })), image: this.resolveUploadPath(s.imageUrl) ?? null });
+      else if (s.type === "narrative") blocks.push({ type: "text", text: s.text });
+      else if (s.type === "kpis") blocks.push({ type: "kpis", title: "Summary", items: s.items.map((i) => ({ label: i.label, value: String(i.value ?? "") })) });
+      else if (s.type === "table") blocks.push({ type: "table", title: s.title, columns: s.columns.map((c) => ({ title: c.label })), rows: s.rows.map((r) => s.columns.map((c) => String(r[c.key] ?? ""))) });
+      else if (s.type === "line-chart" || s.type === "bar-chart") blocks.push({ type: "table", title: s.title, columns: [s.xKey, ...s.series.map((se) => se.name)].map((title) => ({ title })), rows: s.data.map((row) => [String(row[s.xKey] ?? ""), ...s.series.map((se) => String(row[se.key] ?? ""))]) });
+      else if (s.type === "timeline") blocks.push({ type: "table", title: s.title, columns: [{ title: "Date", weight: 18 }, { title: "Event", weight: 82 }], rows: s.events.map((e) => [e.date, e.label]) });
     }
-    doc.end();
-    return done;
+    return renderLetterheadDocument({
+      title: report.title,
+      number: `${report.scope.label} — ${report.subtitle}`,
+      meta: [{ label: "Generated", value: new Date(report.generatedAt).toLocaleString("en-GH", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) }],
+      blocks
+    });
   }
 
   // Employee.photoUrl (and anything else that reuses the header image slot)
@@ -585,21 +552,6 @@ export class ReportsService {
     if (!relative || relative.includes("..")) return undefined;
     const full = join(process.cwd(), "uploads", relative);
     return existsSync(full) ? full : undefined;
-  }
-
-  private pdfTable(doc: PDFKit.PDFDocument, title: string, head: string[], rows: string[][]) {
-    if (doc.y > LETTERHEAD_MAX_Y - 60) doc.addPage();
-    doc.moveDown(0.5).fontSize(11).font("Helvetica-Bold").fillColor("#000").text(title);
-    doc.fontSize(8).font("Helvetica");
-    const preview = rows.slice(0, 40);
-    doc.font("Helvetica-Bold").text(head.join("   |   "));
-    doc.font("Helvetica");
-    for (const r of preview) {
-      if (doc.y > LETTERHEAD_MAX_Y - 12) doc.addPage();
-      doc.text(r.join("   |   "));
-    }
-    if (rows.length > preview.length) doc.fillColor("#999").text(`… ${rows.length - preview.length} more rows`).fillColor("#000");
-    doc.moveDown(0.3);
   }
 
   private getDefinition(id: string, user: AuthenticatedUser) {

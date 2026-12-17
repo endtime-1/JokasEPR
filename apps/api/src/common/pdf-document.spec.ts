@@ -29,7 +29,7 @@ describe("renderLetterheadDocument", () => {
     expect(pageCount(one)).toBe(1);
     const many = await renderLetterheadDocument(invoice(45));
     save("doc-invoice-long.pdf", many);
-    expect(pageCount(many)).toBeGreaterThan(1);
+    expect(pageCount(many)).toBe(3);
   });
 
   it("makes a delivery note with signature lines and a proforma with a watermark", async () => {
@@ -63,5 +63,36 @@ describe("renderLetterheadDocument", () => {
     });
     save("doc-payslip.pdf", pdf);
     expect(pageCount(pdf)).toBe(1);
+  });
+});
+
+describe("renderLetterheadDocument: reports and letters", () => {
+  const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+  it("makes a report from fields with a photo, a narrative, KPI tiles and tables, and pages a long table with the header repeated", async () => {
+    const rows = Array.from({ length: 80 }, (_, i) => [`2026-11-${String((i % 27) + 1).padStart(2, "0")}`, `House ${(i % 6) + 1}`, String(1200 + i), `${(70 + (i % 20)).toFixed(1)}%`, `GHS ${(i * 12.5).toLocaleString("en-GH", { minimumFractionDigits: 2 })}`]);
+    const pdf = await renderLetterheadDocument({
+      title: "Egg production report", number: "All farms — 1 Nov to 30 Nov 2026", meta: [{ label: "Generated", value: "17 Dec 2026, 09:12" }],
+      blocks: [
+        { type: "fields", rows: [{ label: "Farm", value: "Jokas Layer Farm" }, { label: "House", value: "All houses" }, { label: "Period", value: "1 Nov 2026 to 30 Nov 2026" }, { label: "Prepared for", value: "Owner dashboard" }], image: photo },
+        { type: "text", text: "Production held steady through the month, with a dip in the second week after the feed changeover." },
+        { type: "kpis", title: "Summary", items: [{ label: "Eggs collected", value: "184,320" }, { label: "Laying %", value: "82.4%" }, { label: "Cracked", value: "1.9%" }, { label: "Feed per bird", value: "118 g" }, { label: "Mortality", value: "0.4%" }] },
+        { type: "table", title: "Daily collection", columns: [{ title: "Date" }, { title: "House" }, { title: "Eggs" }, { title: "Laying %" }, { title: "Value" }], rows },
+        { type: "table", title: "Nothing to show", columns: [{ title: "A" }, { title: "B" }], rows: [] }
+      ]
+    });
+    save("doc-report.pdf", pdf);
+    // 80 rows plus the blocks above them fill four pages: no blank page is added for the page numbers
+    expect(pageCount(pdf)).toBe(4);
+  });
+
+  it("makes a letter with headings, bold words and justified paragraphs, and carries a long one onto a second page", async () => {
+    const para = "We are pleased to confirm your appointment as **Farm Supervisor** with effect from 1 January 2027, reporting to the Farm Manager. This letter sets out the main terms of your employment.";
+    const body = `Dear Ama Serwaa,\n\n${para}\n\n## 1. Duties\nYou will supervise daily operations of the layer houses, including feeding, egg collection and record keeping.\n\n## 2. Remuneration\nYour basic salary will be **GHS 3,500.00** per month, paid on the last working day of the month by bank transfer.\n\n${Array.from({ length: 14 }, () => para).join("\n\n")}\n\nYours sincerely,\n\n**Human Resources**`;
+    const pdf = await renderLetterheadDocument({ title: "Appointment letter", meta: [{ label: "Date", value: "17 Dec 2026" }], blocks: [{ type: "letter", text: body }] });
+    save("doc-letter.pdf", pdf);
+    expect(pageCount(pdf)).toBe(2);
+    const short = await renderLetterheadDocument({ title: "Employment certificate", meta: [{ label: "Date", value: "17 Dec 2026" }], blocks: [{ type: "letter", text: "To whom it may concern,\n\nThis is to certify that **Ama Serwaa** has been employed with us since 2023." }] });
+    expect(pageCount(short)).toBe(1);
   });
 });
