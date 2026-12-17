@@ -87,7 +87,7 @@ export type PosSession = {
   totals: { sales: number; salesTotal: string; refunds: number; refundsTotal: string; cash: string; momo: string; card: string };
 };
 
-export type Register = { id: string; name: string; cashAccountId: string; cashAccountName: string; isActive: boolean; openSession: { id: string; number: string; cashierName: string; openedAt: string } | null };
+export type Register = { id: string; name: string; cashAccountId: string; cashAccountName: string; isActive: boolean; costCentreId?: string | null; openSession: { id: string; number: string; cashierName: string; openedAt: string } | null };
 
 export type PosSettings = {
   momoPaymentAccountId: string | null;

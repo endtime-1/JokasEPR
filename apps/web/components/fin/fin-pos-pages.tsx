@@ -7,6 +7,7 @@ import { Download, Plus, Receipt as ReceiptIcon } from "lucide-react";
 import { FormField } from "../form-field";
 import { Badge, Modal, Spinner } from "../ui";
 import { downloadText, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
+import { CostCentreCell, CostCentreField, useCostCentres } from "./fin-cost-centre-ui";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { Pager, usePayAccounts, usePaged } from "./fin-banking-parts";
 import { METHOD_LABEL, Method, PosSession, PosSettings, Register, Sale, cedi, newKey, qty } from "./fin-pos-api";
@@ -299,6 +300,7 @@ export function FinPosSettingsPage() {
   useFinHeader(...HEADER);
   const canEdit = useFinPermission("fin.pos.approve");
   const { accounts } = usePayAccounts();
+  const centres = useCostCentres();
   const [s, setS] = useState<PosSettings | null>(null);
   const [form, setForm] = useState({ momo: "", card: "", source: "", maxDiscount: "10", refundAbove: "", header: "", footer: "" });
   const [registers, setRegisters] = useState<Register[]>([]);
@@ -323,6 +325,10 @@ export function FinPosSettingsPage() {
     setError("");
     try { await finSend("PATCH", `/pos/registers/${r.id}`, { isActive: !r.isActive }); load(); } catch (err) { setError(errMsg(err)); }
   }
+  async function setCentre(r: Register, id: string) {
+    setError("");
+    try { await finSend("PATCH", `/pos/registers/${r.id}`, { costCentreId: id || null }); load(); } catch (err) { setError(errMsg(err)); }
+  }
   const sel = (label: string, key: "momo" | "card" | "source", hint: string, filter: (t: string) => boolean) => (
     <FormField label={label} hint={hint}><select className={control} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} disabled={!canEdit}><option value="">Not set</option>{accounts.filter((a) => a.isActive && filter(a.type)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></FormField>
   );
@@ -335,7 +341,7 @@ export function FinPosSettingsPage() {
           <div className="flex items-center"><p className="flex-1 font-bold">Tills</p>{canEdit && <button className="app-button-secondary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden /> Add a till</button>}</div>
           <p className="text-sm text-ink/60">Each till has its own cash drawer account, so its cash is always known.</p>
           <ul className="divide-y divide-line text-sm">
-            {registers.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-3 py-2"><span className="font-semibold">{r.name}</span><span className="text-ink/55">drawer: {r.cashAccountName}</span>{r.openSession && <Badge variant="info">Open: {r.openSession.cashierName}</Badge>}{!r.isActive && <Badge variant="neutral">Off</Badge>}<div className="flex-1" />{canEdit && <button className="text-xs font-semibold text-brand hover:underline" onClick={() => toggle(r)}>{r.isActive ? "Switch off" : "Switch on"}</button>}</li>)}
+            {registers.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-3 py-2"><span className="font-semibold">{r.name}</span><span className="text-ink/55">drawer: {r.cashAccountName}</span>{centres.length > 0 && (canEdit ? <span className="w-36"><CostCentreCell value={r.costCentreId ?? ""} centres={centres} onChange={(id) => void setCentre(r, id)} /></span> : r.costCentreId ? <span className="text-ink/55">{centres.find((c) => c.id === r.costCentreId)?.code}</span> : null)}{r.openSession && <Badge variant="info">Open: {r.openSession.cashierName}</Badge>}{!r.isActive && <Badge variant="neutral">Off</Badge>}<div className="flex-1" />{canEdit && <button className="text-xs font-semibold text-brand hover:underline" onClick={() => toggle(r)}>{r.isActive ? "Switch off" : "Switch on"}</button>}</li>)}
             {registers.length === 0 && <li className="py-4 text-center text-ink/50">No tills yet.</li>}
           </ul>
         </div>
@@ -366,19 +372,21 @@ function AddRegisterModal({ open, onClose, onDone }: { open: boolean; onClose: (
   const { accounts } = usePayAccounts();
   const [name, setName] = useState("");
   const [account, setAccount] = useState("");
+  const [centre, setCentre] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setName(""); setAccount(""); setError(""); } }, [open]);
+  useEffect(() => { if (open) { setName(""); setAccount(""); setCentre(""); setError(""); } }, [open]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setError("");
-    try { await finSend("POST", "/pos/registers", { name: name.trim(), cashAccountId: account }); onDone(); } catch (err) { setError(errMsg(err, "Could not add the till.")); } finally { setBusy(false); }
+    try { await finSend("POST", "/pos/registers", { name: name.trim(), cashAccountId: account, ...(centre ? { costCentreId: centre } : {}) }); onDone(); } catch (err) { setError(errMsg(err, "Could not add the till.")); } finally { setBusy(false); }
   }
   return (
     <Modal open={open} onClose={onClose} title="Add a till" size="sm">
       <form onSubmit={submit} className="grid gap-4">
         <FormField label="Name" required><input className={control} value={name} onChange={(e) => setName(e.target.value)} placeholder="Till 1, Counter 2…" maxLength={80} required /></FormField>
         <FormField label="Cash drawer account" required hint="A cash payment account. Create one under Banking if you need another."><select className={control} value={account} onChange={(e) => setAccount(e.target.value)} required><option value="">Choose…</option>{accounts.filter((a) => a.isActive && a.type === "CASH").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></FormField>
+        <CostCentreField value={centre} onChange={setCentre} label="Cost centre for this till's sales" />
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2"><button type="button" className="app-button-secondary" onClick={onClose}>Cancel</button><button type="submit" className="app-button-primary" disabled={busy || !name.trim() || !account}>{busy ? <Spinner size="xs" /> : null} Add</button></div>
       </form>

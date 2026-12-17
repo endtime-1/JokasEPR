@@ -12,6 +12,8 @@ export class InboxAcceptDto {
   @IsOptional() @IsUUID() invoiceId?: string;
   @IsOptional() @IsUUID() billId?: string;
   @IsOptional() @IsBoolean() requireInvoice?: boolean;
+  /** The cost centre the income, expense, bill or invoice is charged to. */
+  @IsOptional() @IsUUID() costCentreId?: string;
 }
 
 export class InboxDismissDto {

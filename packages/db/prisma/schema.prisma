@@ -8952,6 +8952,8 @@ model FinPosRegister {
   name          String   @db.VarChar(80)
   cashAccountId String   @db.VarChar(36)
   isActive      Boolean  @default(true)
+  // The farm, shop or department this till's sales are charged to (optional).
+  costCentreId  String?  @db.VarChar(36)
   createdById   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt

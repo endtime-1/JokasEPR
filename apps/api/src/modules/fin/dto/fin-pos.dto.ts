@@ -18,12 +18,16 @@ export class CreateRegisterDto {
   @IsString() @MinLength(2) @MaxLength(80) name!: string;
   /** A cash payment account (the drawer). */
   @IsUUID() cashAccountId!: string;
+  /** The cost centre this till's sales are charged to. */
+  @IsOptional() @IsString() @MaxLength(36) costCentreId?: string | null;
 }
 
 export class UpdateRegisterDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
   @IsOptional() @IsUUID() cashAccountId?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
+  /** null takes the cost centre off; leaving it out changes nothing. */
+  @IsOptional() @IsString() @MaxLength(36) costCentreId?: string | null;
 }
 
 export class OpenSessionDto {

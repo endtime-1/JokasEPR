@@ -18,6 +18,8 @@ export type AcceptInput = {
   contactId?: string;
   invoiceId?: string;
   billId?: string;
+  /** The cost centre an income, expense, bill or invoice is charged to. */
+  costCentreId?: string;
   /** Used when accepting many at once: a payment with no invoice here must be looked at on its own. */
   requireInvoice?: boolean;
 };
@@ -150,7 +152,7 @@ export class FinInboxService {
       await this.refuseIfInvoiced(companyId, item);
       const account = input.accountId ? await this.prisma.finAccount.findFirst({ where: { id: input.accountId, companyId, type: "REVENUE", isActive: true, isPostable: true } }) : null;
       if (!account) throw new BadRequestException("Choose the income account.");
-      const entry = await this.ledger.post({ companyId, userId, entryDate: item.eventDate, description: `Sale received, ${label}`, sourceModule: "FIN_INBOX", sourceId: item.id, lines: [{ accountId: pa.ledgerAccountId, debit: amount }, { accountId: account.id, credit: amount }], meta });
+      const entry = await this.ledger.post({ companyId, userId, entryDate: item.eventDate, description: `Sale received, ${label}`, sourceModule: "FIN_INBOX", sourceId: item.id, lines: [{ accountId: pa.ledgerAccountId, debit: amount }, { accountId: account.id, credit: amount, ...(input.costCentreId ? { costCentreId: input.costCentreId } : {}) }], meta });
       return { type: "JOURNAL", id: entry.id };
     }
     if (input.action === "PAY_BILL") {
@@ -164,22 +166,22 @@ export class FinInboxService {
     if (input.action === "EXPENSE") {
       const pa = await money();
       if (!input.accountId) throw new BadRequestException("Choose the expense account.");
-      const expense = await this.expenses.create(companyId, userId, { payeeName: item.partyName, expenseDate: date, accountId: input.accountId, description: (item.detail || label).slice(0, 300), amount, paidFromAccountId: pa.ledgerAccountId, method }, meta);
+      const expense = await this.expenses.create(companyId, userId, { payeeName: item.partyName, expenseDate: date, accountId: input.accountId, description: (item.detail || label).slice(0, 300), amount, paidFromAccountId: pa.ledgerAccountId, method, costCentreId: input.costCentreId || undefined }, meta);
       return { type: "EXPENSE", id: (expense as { id: string }).id };
     }
-    if (input.action === "INVOICE" && item.source === "SALES_INVOICE") return this.issueSale(companyId, userId, item, meta);
+    if (input.action === "INVOICE" && item.source === "SALES_INVOICE") return this.issueSale(companyId, userId, item, meta, input.costCentreId);
     if (input.action === "INVOICE") {
       const customerId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "customer", meta));
-      const invoice = await this.invoices.createDraft(companyId, userId, { contactId: customerId, issueDate: date, lines: [{ description: (item.detail || label).slice(0, 300), quantity: 1, unitPrice: amount, accountId: input.accountId || undefined }] }, meta, { externalRef: `INBOX:${item.id}`, sourceLabel: label.slice(0, 80), sourceTotal: amount });
+      const invoice = await this.invoices.createDraft(companyId, userId, { contactId: customerId, issueDate: date, lines: [{ description: (item.detail || label).slice(0, 300), quantity: 1, unitPrice: amount, accountId: input.accountId || undefined }], costCentreId: input.costCentreId || undefined }, meta, { externalRef: `INBOX:${item.id}`, sourceLabel: label.slice(0, 80), sourceTotal: amount });
       return { type: "INVOICE", id: invoice.id };
     }
     const contactId = input.contactId ?? (await this.contactFor(companyId, userId, item.partyName, "supplier", meta));
-    const bill = await this.bills.createDraft(companyId, userId, { contactId, billDate: date, supplierRef: item.sourceRef, notes: item.detail ?? undefined, lines: [{ description: `Supplier invoice ${item.sourceRef}`, quantity: 1, unitCost: amount, accountId: input.accountId || undefined }] }, meta);
+    const bill = await this.bills.createDraft(companyId, userId, { contactId, billDate: date, supplierRef: item.sourceRef, notes: item.detail ?? undefined, costCentreId: input.costCentreId || undefined, lines: [{ description: `Supplier invoice ${item.sourceRef}`, quantity: 1, unitCost: amount, accountId: input.accountId || undefined }] }, meta);
     return { type: "BILL", id: bill.id };
   }
 
   /** One click for a sale: a finance invoice, issued, so the customer owes it and the income account is credited. */
-  private async issueSale(companyId: string, userId: string, item: Item, meta: RequestMeta): Promise<{ type: string; id: string }> {
+  private async issueSale(companyId: string, userId: string, item: Item, meta: RequestMeta, costCentreId?: string): Promise<{ type: string; id: string }> {
     const sale = await this.prisma.invoice.findFirst({
       where: { id: item.sourceId },
       select: { salesOrderId: true, salesOrder: { select: { items: { select: { quantity: true, lineTotal: true, product: { select: { name: true } } } } } } }
@@ -203,7 +205,7 @@ export class FinInboxService {
           : // An order discount or tax makes the lines differ from the total: one line for exactly what was invoiced.
             [{ description: (item.detail || item.sourceRef).slice(0, 300), quantity: 1, unitPrice: pesewasToDecimal(total), accountId: accountFor(item.detail ?? "") }];
       const contactId = await this.contactFor(companyId, userId, item.partyName, "customer", meta);
-      const draft = await this.invoices.createDraft(companyId, userId, { contactId, issueDate: dayString(item.eventDate), lines }, meta, { externalRef: ref, sourceLabel: item.sourceRef.slice(0, 80), sourceTotal: pesewasToDecimal(total) });
+      const draft = await this.invoices.createDraft(companyId, userId, { contactId, issueDate: dayString(item.eventDate), costCentreId: costCentreId || undefined, lines }, meta, { externalRef: ref, sourceLabel: item.sourceRef.slice(0, 80), sourceTotal: pesewasToDecimal(total) });
       draftId = draft.id;
     }
     await this.invoices.send(companyId, userId, draftId, meta);

@@ -229,4 +229,25 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect((await find(c.companyId, "PMT-1")).status).toBe("CANCELLED");
     expect((await inbox.sync(c.companyId)).added).toBe(0); // the moved item is not brought in again
   });
+
+  it("accepts into a cost centre: the income line, the expense and the bill are charged to it, and a centre that does not exist gives the item back", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const centre = await prisma.finCostCentre.create({ data: { companyId: c.companyId, code: "FARM", name: "Layer farm" } });
+
+    const sale = await find(c.companyId, "PMT-1");
+    await expect(inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500"), costCentreId: randomUUID() }, meta)).rejects.toThrow(/does not exist/);
+    expect((await find(c.companyId, "PMT-1")).status).toBe("PENDING");
+    const income = await inbox.accept(c.companyId, user, sale.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500"), costCentreId: centre.id }, meta);
+    const lines = await prisma.finJournalLine.findMany({ where: { journalEntryId: income.id }, include: { account: { select: { code: true } } } });
+    expect(lines.filter((l) => l.costCentreId === centre.id).map((l) => l.account.code)).toEqual(["4500"]); // only the income line, not the bank
+
+    const fuel = await find(c.companyId, "EXP-7");
+    const expense = await inbox.accept(c.companyId, user, fuel.id, { action: "EXPENSE", paymentAccountId: c.bank.id, accountId: await c.acc("6320"), costCentreId: centre.id }, meta);
+    expect((await prisma.finExpense.findUniqueOrThrow({ where: { id: expense.id } })).costCentreId).toBe(centre.id);
+
+    const supplierBill = await find(c.companyId, "SI-9");
+    const bill = await inbox.accept(c.companyId, user, supplierBill.id, { action: "BILL", costCentreId: centre.id }, meta);
+    expect((await prisma.finBill.findUniqueOrThrow({ where: { id: bill.id } })).costCentreId).toBe(centre.id);
+  });
 });

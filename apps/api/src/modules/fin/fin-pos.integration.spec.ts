@@ -8,6 +8,7 @@ import { ForbiddenException } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { FinAccountsService } from "./fin-accounts.service";
 import { FinAuditService } from "./fin-audit.service";
+import { FinCostCentresService } from "./fin-cost-centres.service";
 import { FinItemsService } from "./fin-items.service";
 import { FinLedgerService, dayString } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
@@ -75,6 +76,7 @@ maybe("finance v2 POS (real database)", () => {
   let items: FinItemsService;
   let stock: FinStockService;
   let pos: FinPosService;
+  let centres: FinCostCentresService;
   let tax: FinTaxService;
   let reports: FinReportsService;
   let payAccounts: FinPaymentAccountsService;
@@ -101,6 +103,7 @@ maybe("finance v2 POS (real database)", () => {
     stock = new FinStockService(p);
     items = new FinItemsService(p, audit, ledger, stock);
     pos = new FinPosService(p, audit, ledger, numbering, stock, tax);
+    centres = new FinCostCentresService(p, audit);
     process.env.FIN_LINK_SECRET = "pos-test-secret-long-enough-for-hmac";
     links = new FinLinksService();
     receipts = new FinPosReceiptService(p, pos, new FinSettingsService(p, audit, numbering), links);
@@ -343,6 +346,44 @@ maybe("finance v2 POS (real database)", () => {
       expect(await prisma.finStockMovement.count({ where: { companyId: c.companyId, type: "SALE" } })).toBe(1); // only the eggs
       await expect(sell(c, [{ description: "Nothing", quantity: "1", isCharge: true }], [cash("1")])).rejects.toThrow(/needs a price/);
       await expect(sell(c, [{ quantity: "1", unitPrice: "5" }], [cash("5")])).rejects.toThrow(/needs a description/);
+    });
+
+    it("COST CENTRES: a till's centre goes on the sales and the cost of goods sold, a refund follows it, and a switched-off centre never stops the till", async () => {
+      const c = await setup();
+      const shop = await centres.create(c.companyId, c.admin, { code: "SHOP", name: "Farm shop" }, meta);
+      await expect(pos.updateRegister(c.companyId, c.admin, c.reg.id, { costCentreId: randomUUID() }, meta)).rejects.toThrow(/does not exist/);
+      const set = await pos.updateRegister(c.companyId, c.admin, c.reg.id, { costCentreId: shop.id }, meta);
+      expect(set.costCentreId).toBe(shop.id);
+      await open(c, "0");
+      const sale = await sell(c, [item(c, "feed", "2")], [cash("230")]);
+      const tagged = async (entryId: string | null) => (await prisma.finJournalLine.findMany({ where: { journalEntryId: entryId! }, include: { account: { select: { code: true } } } })).filter((l) => l.costCentreId === shop.id).map((l) => l.account.code).sort();
+      // only income and cost lines carry the centre: the sales (General Sales) and the cost of goods; not cash, tax or stock
+      expect(await tagged(sale.journalEntryId)).toEqual(["4500", "5100"]);
+
+      const refunded = await pos.refund(c.companyId, c.user, { clientKey: key(), saleId: sale.id, reason: "Wrong feed", lines: [{ saleLineId: sale.lines[0].id, quantity: "1" }], payments: [{ method: "CASH", amount: "115" }] } as never, BOSS, meta);
+      const refundEntry = (await prisma.finPosRefund.findFirstOrThrow({ where: { saleId: sale.id } })).journalEntryId;
+      expect(refundEntry).toBeTruthy();
+      expect(refunded).toBeTruthy();
+      expect((await tagged(refundEntry)).length).toBe(2); // the sales return and the cost of goods reversed
+
+      // sales of 200 less 100 refunded; cost of 120 less 60 put back
+      const report = await centres.report(c.companyId, { from: "2020-01-01", to: "2099-12-31" });
+      const row = report.rows.find((r) => r.name === "Farm shop")!;
+      expect(row.income).toBe(100);
+      expect(row.expenses).toBe(60);
+
+      // switching the centre off does not stop the till: the next sale simply carries no centre
+      await centres.update(c.companyId, c.admin, shop.id, { isActive: false }, meta);
+      const next = await sell(c, [item(c, "eggs", "1")], [cash("55")]);
+      expect(next.status).toBe("COMPLETE");
+      expect(await tagged(next.journalEntryId)).toEqual([]);
+
+      // taking the centre off the till, and a till that never had one, post with none
+      const cleared = await pos.updateRegister(c.companyId, c.admin, c.reg.id, { costCentreId: null }, meta);
+      expect(cleared.costCentreId).toBeNull();
+      const second = await sell(c, [item(c, "eggs", "1")], [cash("55")]);
+      expect(await tagged(second.journalEntryId)).toEqual([]);
+      await balanced(c);
     });
   });
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { Badge, Modal, Spinner } from "../ui";
 import { FinAccount, amount, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
+import { CostCentreField } from "./fin-cost-centre-ui";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 import type { FinBook } from "./fin-book-switcher";
@@ -268,6 +269,7 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
   const [books, setBooks] = useState<FinBook[]>([]);
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [costCentreId, setCostCentreId] = useState("");
   const [docId, setDocId] = useState("");
   const [reason, setReason] = useState("");
   const [moveTo, setMoveTo] = useState("");
@@ -334,6 +336,7 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
             </select>
           </label>
         )}
+        {["INCOME", "EXPENSE", "BILL", "INVOICE"].includes(action) && <CostCentreField value={costCentreId} onChange={setCostCentreId} />}
         {(action === "RECEIPT" || action === "PAY_BILL") && (
           <label className="grid gap-1">{action === "RECEIPT" ? "Invoice paid (blank = keep as customer credit)" : "Bill paid"}
             <select className="app-control" value={docId} onChange={(e) => setDocId(e.target.value)}>
@@ -345,7 +348,7 @@ function ReviewModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
         <button
           className="app-button-primary"
           disabled={busy}
-          onClick={() => void send("accept", { action, ...(needsMoney && paymentAccountId ? { paymentAccountId } : {}), ...(accountId ? { accountId } : {}), ...(docId && action === "RECEIPT" ? { invoiceId: docId } : {}), ...(docId && action === "PAY_BILL" ? { billId: docId } : {}) })}
+          onClick={() => void send("accept", { action, ...(costCentreId && ["INCOME", "EXPENSE", "BILL", "INVOICE"].includes(action) ? { costCentreId } : {}), ...(needsMoney && paymentAccountId ? { paymentAccountId } : {}), ...(accountId ? { accountId } : {}), ...(docId && action === "RECEIPT" ? { invoiceId: docId } : {}), ...(docId && action === "PAY_BILL" ? { billId: docId } : {}) })}
         >
           Accept into the books
         </button>

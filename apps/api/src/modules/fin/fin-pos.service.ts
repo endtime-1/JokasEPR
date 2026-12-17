@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { FinPosPayMethod, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertCostCentre } from "./fin-cost-centres.service";
 import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import {
   CloseSessionDto, CreateRefundDto, CreateRegisterDto, CreateSaleDto, OpenSessionDto, PosListQueryDto, UpdatePosSettingsDto, UpdateRegisterDto
@@ -89,7 +90,7 @@ export class FinPosService {
     const name = new Map(accounts.map((a) => [a.id, a.name]));
     return regs.map((r) => {
       const s = open.find((o) => o.registerId === r.id);
-      return { id: r.id, name: r.name, cashAccountId: r.cashAccountId, cashAccountName: name.get(r.cashAccountId) ?? "", isActive: r.isActive, openSession: s ? { id: s.id, number: s.number, cashierName: s.cashierName, openedAt: s.openedAt } : null };
+      return { id: r.id, name: r.name, cashAccountId: r.cashAccountId, cashAccountName: name.get(r.cashAccountId) ?? "", isActive: r.isActive, costCentreId: r.costCentreId, openSession: s ? { id: s.id, number: s.number, cashierName: s.cashierName, openedAt: s.openedAt } : null };
     });
   }
 
@@ -97,8 +98,9 @@ export class FinPosService {
     const pa = await this.prisma.finPaymentAccount.findFirst({ where: { id: dto.cashAccountId, companyId } });
     if (!pa || pa.type !== "CASH" || !pa.isActive) throw new BadRequestException("Choose an active cash payment account for the drawer.");
     if (await this.prisma.finPosRegister.findFirst({ where: { companyId, cashAccountId: dto.cashAccountId } })) throw new ConflictException("Another till already uses that cash account. Each till needs its own drawer account.");
+    const costCentreId = await assertCostCentre(this.prisma, companyId, dto.costCentreId);
     try {
-      const r = await this.prisma.finPosRegister.create({ data: { companyId, name: dto.name.trim(), cashAccountId: dto.cashAccountId, createdById: userId } });
+      const r = await this.prisma.finPosRegister.create({ data: { companyId, name: dto.name.trim(), cashAccountId: dto.cashAccountId, costCentreId, createdById: userId } });
       await this.audit.write({ companyId, userId, area: "pos", action: "CREATE_REGISTER", entityType: "FinPosRegister", entityId: r.id, summary: `Added the till ${r.name}`, ...meta });
       return (await this.registers(companyId)).find((x) => x.id === r.id)!;
     } catch (e) {
@@ -115,6 +117,7 @@ export class FinPosService {
     const data: Prisma.FinPosRegisterUncheckedUpdateInput = {};
     if (dto.name) data.name = dto.name.trim();
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    if (dto.costCentreId !== undefined) data.costCentreId = await assertCostCentre(this.prisma, companyId, dto.costCentreId);
     if (dto.cashAccountId) {
       const pa = await this.prisma.finPaymentAccount.findFirst({ where: { id: dto.cashAccountId, companyId } });
       if (!pa || pa.type !== "CASH" || !pa.isActive) throw new BadRequestException("Choose an active cash payment account for the drawer.");
@@ -123,6 +126,13 @@ export class FinPosService {
     await this.prisma.finPosRegister.update({ where: { id }, data });
     await this.audit.write({ companyId, userId, area: "pos", action: "UPDATE_REGISTER", entityType: "FinPosRegister", entityId: id, summary: `Changed the till ${reg.name}`, ...meta });
     return (await this.registers(companyId)).find((x) => x.id === id)!;
+  }
+
+  /** The cost centre a till's sales are charged to. One that has since been switched off is left out, so the till never stops working. */
+  private async tillCentre(db: FinDb, companyId: string, id: string | null): Promise<{ costCentreId?: string }> {
+    if (!id) return {};
+    const c = await db.finCostCentre.findFirst({ where: { id, companyId, isActive: true }, select: { id: true } });
+    return c ? { costCentreId: c.id } : {};
   }
 
   // ─── till sessions ──────────────────────────────────────────────────────────
@@ -316,7 +326,9 @@ export class FinPosService {
     }
 
     // ── the ledger entry ──
-    const lines: { accountId?: string; role?: string; debit?: string; credit?: string; description?: string }[] = [];
+    // The till's cost centre goes on the sales and on the cost of what was sold, so profit can be read for each farm or shop.
+    const tag = await this.tillCentre(tx, companyId, session.register.costCentreId);
+    const lines: { accountId?: string; role?: string; debit?: string; credit?: string; description?: string; costCentreId?: string }[] = [];
     pays.forEach((p, k) => lines.push({ accountId: ledgerOf.get(payAccounts[k])!, debit: money(p.amount), description: `${p.method === "CASH" ? "Cash" : p.method === "MOMO" ? "MoMo" : "Card"} payment` }));
     const salesBy = new Map<string, { accountId?: string; role?: string; net: number }>();
     const cogsBy = new Map<string, { accountId?: string; role?: string; amount: number }>();
@@ -337,9 +349,9 @@ export class FinPosService {
         invBy.set(ik, ie);
       }
     });
-    for (const e of salesBy.values()) if (e.net !== 0) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), credit: money(e.net), description: "POS sales" });
+    for (const e of salesBy.values()) if (e.net !== 0) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), credit: money(e.net), description: "POS sales", ...tag });
     if (cart.taxTotal > 0) lines.push({ role: "tax_payable", credit: money(cart.taxTotal), description: "Tax on POS sales" });
-    for (const e of cogsBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), debit: money(e.amount), description: "Cost of goods sold" });
+    for (const e of cogsBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), debit: money(e.amount), description: "Cost of goods sold", ...tag });
     for (const e of invBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), credit: money(e.amount), description: "Stock sold" });
 
     const number = await this.numbering.next(companyId, "POS_SALE", tx, today);
@@ -580,9 +592,10 @@ export class FinPosService {
       }
     }
 
-    // The ledger entry: the mirror image of the sale.
-    const lines: { accountId?: string; role?: string; debit?: string; credit?: string; description?: string }[] = [];
-    if (net > 0) lines.push({ role: "sales_returns", debit: money(net), description: "POS refund" });
+    // The ledger entry: the mirror image of the sale, charged to the same cost centre.
+    const tag = await this.tillCentre(tx, companyId, session.register.costCentreId);
+    const lines: { accountId?: string; role?: string; debit?: string; credit?: string; description?: string; costCentreId?: string }[] = [];
+    if (net > 0) lines.push({ role: "sales_returns", debit: money(net), description: "POS refund", ...tag });
     if (taxTotal > 0) lines.push({ role: "tax_payable", debit: money(taxTotal), description: "Tax refunded" });
     pays.forEach((p, k) => lines.push({ accountId: ledgerOf.get(payAccounts[k])!, credit: money(p.amount), description: `${p.method === "CASH" ? "Cash" : p.method === "MOMO" ? "MoMo" : "Card"} refund` }));
     const invBy = new Map<string, { accountId?: string; role?: string; amount: number }>();
@@ -601,7 +614,7 @@ export class FinPosService {
       cogsBy.set(ck, ce);
     }
     for (const e of invBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), debit: money(e.amount), description: "Stock returned" });
-    for (const e of cogsBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), credit: money(e.amount), description: "Cost of goods sold reversed" });
+    for (const e of cogsBy.values()) lines.push({ ...(e.accountId ? { accountId: e.accountId } : { role: e.role }), credit: money(e.amount), description: "Cost of goods sold reversed", ...tag });
 
     const number = await this.numbering.next(companyId, "POS_REFUND", tx, today);
     const entry = await this.ledger.post({ companyId, userId: user.id, entryDate: today, description: `POS refund ${number} for sale ${sale.number}`.slice(0, 240), sourceModule: "FIN_POS_REFUND", sourceId: refundId, meta, lines }, tx);
