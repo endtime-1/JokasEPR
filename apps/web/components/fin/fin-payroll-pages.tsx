@@ -7,11 +7,12 @@ import { ArrowLeft, Download, Printer, Trash2 } from "lucide-react";
 import { downloadRowsAsCsv } from "../../lib/api";
 import { Badge, Modal, Spinner } from "../ui";
 import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
+import { CostCentreCell, useCostCentres } from "./fin-cost-centre-ui";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 
 type Totals = Record<"basic" | "allowances" | "overtime" | "deductions" | "bonus" | "nonTaxable" | "pension" | "gross" | "ssnitEmployee" | "ssnitEmployer" | "employerOther" | "paye" | "net", number>;
-type Line = Totals & { id: string; employeeCode: string; employeeName: string; bankName: string | null; bankAccount: string | null };
+type Line = Totals & { id: string; employeeCode: string; employeeName: string; bankName: string | null; bankAccount: string | null; costCentreId?: string | null };
 type Run = { id: string; period: string; payDate: string; status: "DRAFT" | "APPROVED" | "PAID" | "VOID"; employees: number; totals: Totals; payeSent: boolean; ssnitSent: boolean; lines?: Line[]; skippedNoSalary?: string[] };
 type Band = { width: number | null; rate: number };
 type Contribution = { name: string; pct: number; base: "BASIC" | "GROSS" };
@@ -121,6 +122,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
   const [date, setDate] = useState(today());
   const [reason, setReason] = useState("");
   const [slip, setSlip] = useState<Line | null>(null);
+  const centres = useCostCentres();
   useFinHeader(run ? `Payroll: ${monthName(run.period)}` : "Pay run", run ? `Pay date ${run.payDate}` : "");
 
   const load = useCallback(() => {
@@ -205,6 +207,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                 <thead className="border-b border-line text-left">
                   <tr>
                     <th className={th}>Employee</th>
+                    {centres.length > 0 && <th className={th}>Cost centre</th>}
                     {["Basic", "Allowances", "Not taxed", "Overtime", "Bonus", "Gross", "SSNIT", "PAYE", "Pension", "Deductions", "Net pay"].map((h) => <th key={h} className={`${th} text-right`}>{h}</th>)}
                     <th className={`${th} print:hidden`} />
                   </tr>
@@ -213,6 +216,13 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                   {run.lines.map((l) => (
                     <tr key={l.id} className="border-t border-line/60">
                       <td className="px-3 py-2">{l.employeeName}<span className="block font-mono text-xs text-ink/45">{l.employeeCode}</span></td>
+                      {centres.length > 0 && (
+                        <td className="px-3 py-2">
+                          {draft && canEdit
+                            ? <CostCentreCell value={l.costCentreId ?? ""} centres={centres} onChange={(id) => void act(() => finSend("PATCH", `/payroll/runs/${runId}/lines/${l.id}`, { costCentreId: id || null }))} />
+                            : <span className="text-ink/70">{centres.find((c) => c.id === l.costCentreId)?.code ?? "-"}</span>}
+                        </td>
+                      )}
                       <td className={num}>{editable(l, "basic")}</td>
                       <td className={num}>{editable(l, "allowances")}</td>
                       <td className={num}>{editable(l, "nonTaxable")}</td>
@@ -234,6 +244,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                 <tfoot className="border-t-2 border-line bg-field/50 font-bold">
                   <tr>
                     <td className="px-3 py-3">Total</td>
+                    {centres.length > 0 && <td />}
                     {(["basic", "allowances", "nonTaxable", "overtime", "bonus", "gross", "ssnitEmployee", "paye", "pension", "deductions", "net"] as const).map((k) => <td key={k} className={num}>{amount(run.totals[k])}</td>)}
                     <td className="print:hidden" />
                   </tr>

@@ -9536,6 +9536,8 @@ model FinPayLine {
   employerDetail Json?
   paye          Decimal   @db.Decimal(15, 2)
   net           Decimal   @db.Decimal(15, 2)
+  // The farm, flock or department this person's pay is charged to (optional). Carried over from last month.
+  costCentreId  String?   @db.VarChar(36)
   run           FinPayRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@unique([runId, employeeId])

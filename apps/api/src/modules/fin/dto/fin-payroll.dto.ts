@@ -43,6 +43,8 @@ export class PayLineDto {
   @IsOptional() @IsString() @MaxLength(20) bonus?: string;
   @IsOptional() @IsString() @MaxLength(20) nonTaxable?: string;
   @IsOptional() @IsString() @MaxLength(20) pension?: string;
+  /** The cost centre this person's pay is charged to. null takes it off; leaving it out changes nothing. */
+  @IsOptional() @IsString() @MaxLength(36) costCentreId?: string | null;
 }
 
 export class PayRunPayDto {

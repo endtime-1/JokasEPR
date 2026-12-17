@@ -7,6 +7,7 @@ import { randomUUID } from "crypto";
 import { PrismaClient } from "@prisma/client";
 import { FinAccountsService } from "./fin-accounts.service";
 import { FinAuditService } from "./fin-audit.service";
+import { FinCostCentresService } from "./fin-cost-centres.service";
 import { FinLedgerService } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
 import { FinPaymentAccountsService } from "./fin-payment-accounts.service";
@@ -47,6 +48,7 @@ maybe("finance v2 payroll (real database)", () => {
   let chart: FinAccountsService;
   let payAccounts: FinPaymentAccountsService;
   let reports: FinReportsService;
+  let centres: FinCostCentresService;
   const preparer = "user-preparer";
   const approver = "user-approver";
   const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
@@ -60,6 +62,7 @@ maybe("finance v2 payroll (real database)", () => {
     chart = new FinAccountsService(p, audit);
     payAccounts = new FinPaymentAccountsService(p, audit);
     reports = new FinReportsService(p);
+    centres = new FinCostCentresService(p, audit);
     // Stand-in for HR's employee table (the test database holds only the finance tables).
     const hr = { findMany: async ({ where }: { where: { companyId: string } }) => employees.filter((e) => e.companyId === where.companyId) };
     const db = new Proxy(prisma, { get: (t, k) => (k === "employee" ? hr : (t as never)[k as never]) });
@@ -206,5 +209,46 @@ maybe("finance v2 payroll (real database)", () => {
     const other = await build();
     await expect(payroll.get(other.companyId, jan.id)).rejects.toThrow(/not found/);
     expect(await payroll.list(other.companyId)).toHaveLength(0);
+  });
+
+  it("charges each person's pay to a cost centre: the salary cost is booked once per centre, the centres carry into next month, and a bad centre is refused", async () => {
+    const c = await build();
+    const farm = await centres.create(c.companyId, preparer, { code: "FARM", name: "Layer farm" }, meta);
+    const mill = await centres.create(c.companyId, preparer, { code: "MILL", name: "Feed mill" }, meta);
+    const jan = await run(c.companyId);
+    expect(jan.lines!.every((l) => !l.costCentreId)).toBe(true);
+    const ama = jan.lines!.find((l) => l.employeeName === "Ama")!;
+    const kofi = jan.lines!.find((l) => l.employeeName === "Kofi")!;
+    await payroll.updateLine(c.companyId, preparer, jan.id, ama.id, { costCentreId: farm.id }, meta);
+    const tagged = await payroll.updateLine(c.companyId, preparer, jan.id, kofi.id, { costCentreId: mill.id }, meta);
+    expect(tagged.lines!.map((l) => [l.employeeName, l.costCentreId])).toEqual([["Ama", farm.id], ["Kofi", mill.id]]);
+    // changing a figure leaves the tag alone; null takes it off; a missing or switched-off centre is refused
+    await payroll.updateLine(c.companyId, preparer, jan.id, kofi.id, { allowances: "10" }, meta);
+    expect((await payroll.get(c.companyId, jan.id)).lines!.find((l) => l.employeeName === "Kofi")!.costCentreId).toBe(mill.id);
+    await expect(payroll.updateLine(c.companyId, preparer, jan.id, kofi.id, { costCentreId: randomUUID() }, meta)).rejects.toThrow(/does not exist/);
+    await payroll.updateLine(c.companyId, preparer, jan.id, kofi.id, { allowances: "0" }, meta);
+
+    await payroll.approve(c.companyId, approver, jan.id, meta);
+    // Ama (basic 2,000): 2,000 pay + 200 employer SSNIT to the farm. Kofi (800): 800 + 80 to the mill.
+    const lines = await prisma.finJournalLine.findMany({ where: { journalEntry: { companyId: c.companyId, sourceModule: "FIN_PAYROLL" }, costCentreId: { not: null } }, select: { costCentreId: true, debit: true } });
+    const by = (id: string) => Math.round(lines.filter((l) => l.costCentreId === id).reduce((n, l) => n + Number(l.debit), 0) * 100) / 100;
+    expect(by(farm.id)).toBe(2200);
+    expect(by(mill.id)).toBe(880);
+    expect(await balance(c.companyId, "6200")).toBe(2800); // the totals are unchanged
+    expect((await reports.trialBalance(c.companyId, { asOf: "2027-12-31" })).balanced).toBe(true);
+    const report = await centres.report(c.companyId, { from: "2027-01-01", to: "2027-12-31" });
+    const row = (name: string) => report.rows.find((r) => r.name === name)!;
+    expect(row("Layer farm").expenses).toBe(2200);
+    expect(row("Feed mill").expenses).toBe(880);
+
+    // next month starts with the same centres; one switched off in between is not carried
+    const feb = await run(c.companyId, "2027-02");
+    expect(feb.lines!.map((l) => [l.employeeName, l.costCentreId])).toEqual([["Ama", farm.id], ["Kofi", mill.id]]);
+    await centres.update(c.companyId, preparer, mill.id, { isActive: false }, meta);
+    await expect(payroll.updateLine(c.companyId, preparer, feb.id, feb.lines![0].id, { costCentreId: mill.id }, meta)).rejects.toThrow(/switched off/);
+    const mar = await run(c.companyId, "2027-03");
+    expect(mar.lines!.map((l) => [l.employeeName, l.costCentreId])).toEqual([["Ama", farm.id], ["Kofi", null]]);
+    const cleared = await payroll.updateLine(c.companyId, preparer, mar.id, mar.lines![0].id, { costCentreId: null }, meta);
+    expect(cleared.lines![0].costCentreId).toBeNull();
   });
 });

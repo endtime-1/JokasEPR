@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { FinAuditService, RequestMeta } from "./fin-audit.service";
 import { bookScope } from "./fin-book-scope";
+import { assertCostCentre } from "./fin-cost-centres.service";
 import { FinLedgerService, FinPostLine, dayString, parseDay } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, pesewasToNumber, toPesewas } from "./fin-money";
 import { PayBand, PayExtra, PayInput, PayRates, computePay, employerContributions } from "./fin-payroll-math";
@@ -102,13 +103,14 @@ export class FinPayrollService {
     if (todo.length === 0) throw new BadRequestException("No active employee with a basic salary is left to pay for that month. Check salaries and branches in HR.");
     const previous = await this.prisma.finPayLine.findMany({ where: { employeeId: { in: todo.map((e) => e.id) }, periodKey: { lt: period } }, orderBy: { periodKey: "asc" } });
     const last = new Map(previous.map((l) => [l.employeeId, l]));
+    const activeCentres = new Set((await this.prisma.finCostCentre.findMany({ where: { companyId, isActive: true }, select: { id: true } })).map((c) => c.id));
 
     const rates = this.toRates(rate);
     const ytd = await this.bonusYtd(todo.map((e) => e.id), period);
     const lines = todo.map((e) => {
       const before = last.get(e.id);
       const input = { basic: decimalToPesewas(e.basicSalary), allowances: decimalToPesewas(before?.allowances), overtime: 0, deductions: decimalToPesewas(before?.deductions), bonus: 0, nonTaxable: decimalToPesewas(before?.nonTaxable), pension: decimalToPesewas(before?.pension), bonusYtdBefore: ytd.get(e.id) ?? 0 };
-      return { employeeId: e.id, periodKey: period, employeeCode: e.code, employeeName: e.fullName, bankName: e.bankName, bankAccount: e.bankAccount, ...this.money(input, rates, e.fullName) };
+      return { employeeId: e.id, periodKey: period, employeeCode: e.code, employeeName: e.fullName, bankName: e.bankName, bankAccount: e.bankAccount, costCentreId: before?.costCentreId && activeCentres.has(before.costCentreId) ? before.costCentreId : null, ...this.money(input, rates, e.fullName) };
     });
     const run = await this.prisma.finPayRun.create({ data: { companyId, period, periodKey: period, payDate: date, rateId: rate.id, createdById: userId, lines: { create: lines } } });
     await this.audit.write({ companyId, userId, area: "payroll", action: "CREATE_DRAFT", entityType: "FinPayRun", entityId: run.id, summary: `Started payroll for ${period} (${lines.length} employees)`, ...meta });
@@ -131,7 +133,7 @@ export class FinPayrollService {
     return out;
   }
 
-  async updateLine(companyId: string, userId: string, runId: string, lineId: string, dto: { basic?: Money; allowances?: Money; overtime?: Money; deductions?: Money; bonus?: Money; nonTaxable?: Money; pension?: Money }, meta: RequestMeta) {
+  async updateLine(companyId: string, userId: string, runId: string, lineId: string, dto: { basic?: Money; allowances?: Money; overtime?: Money; deductions?: Money; bonus?: Money; nonTaxable?: Money; pension?: Money; costCentreId?: string | null }, meta: RequestMeta) {
     const run = await this.load(companyId, runId);
     this.mustBe(run.status, "DRAFT");
     const line = run.lines.find((l) => l.id === lineId);
@@ -144,7 +146,8 @@ export class FinPayrollService {
     };
     const input = { basic: pick(dto.basic, line.basic, "Basic"), allowances: pick(dto.allowances, line.allowances, "Allowances"), overtime: pick(dto.overtime, line.overtime, "Overtime"), deductions: pick(dto.deductions, line.deductions, "Deductions"), bonus: pick(dto.bonus, line.bonus, "Bonus"), nonTaxable: pick(dto.nonTaxable, line.nonTaxable, "Non-taxable allowances"), pension: pick(dto.pension, line.pension, "Pension"), bonusYtdBefore: (await this.bonusYtd([line.employeeId], run.period)).get(line.employeeId) ?? 0 };
     const data = this.money(input, this.toRates(rate), line.employeeName);
-    await this.prisma.finPayLine.update({ where: { id: line.id }, data });
+    const centre = dto.costCentreId !== undefined ? await assertCostCentre(this.prisma, companyId, dto.costCentreId) : undefined;
+    await this.prisma.finPayLine.update({ where: { id: line.id }, data: { ...data, ...(centre !== undefined ? { costCentreId: centre } : {}) } });
     await this.audit.write({ companyId, userId, area: "payroll", action: "UPDATE", entityType: "FinPayRun", entityId: runId, summary: `Changed ${line.employeeName}'s pay for ${run.period}`, after: data, ...meta });
     return this.get(companyId, runId);
   }
@@ -185,9 +188,19 @@ export class FinPayrollService {
     if (t.deductions > 0 && !advances) throw new BadRequestException("Deductions are credited to account 1220 (Staff Advances and Loans). Add or switch on that account first.");
 
     const d = pesewasToDecimal;
-    const lines: FinPostLine[] = [{ role: "salaries_expense", debit: d(t.gross), description: "Gross pay" }];
-    if (t.ssnitEmployer > 0) lines.push({ ...(employerExpense ? { accountId: employerExpense.id } : { role: "salaries_expense" }), debit: d(t.ssnitEmployer), description: "Employer SSNIT" });
-    if (t.employerOther > 0) lines.push({ ...(employerExpense ? { accountId: employerExpense.id } : { role: "salaries_expense" }), debit: d(t.employerOther), description: "Employer pension and other contributions" });
+    // The salary cost is booked once for each cost centre the staff are charged to (staff with none are booked together),
+    // so profit can be read for each farm, flock or department. The credits below are the company's, not the centre's.
+    const byCentre = new Map<string | null, typeof run.lines>();
+    for (const l of run.lines) byCentre.set(l.costCentreId ?? null, [...(byCentre.get(l.costCentreId ?? null) ?? []), l]);
+    const lines: FinPostLine[] = [];
+    for (const [centre, group] of byCentre) {
+      const g = this.totals(group);
+      const tag = centre ? { costCentreId: centre } : {};
+      const employerAccount = employerExpense ? { accountId: employerExpense.id } : { role: "salaries_expense" };
+      if (g.gross > 0) lines.push({ role: "salaries_expense", debit: d(g.gross), description: "Gross pay", ...tag });
+      if (g.ssnitEmployer > 0) lines.push({ ...employerAccount, debit: d(g.ssnitEmployer), description: "Employer SSNIT", ...tag });
+      if (g.employerOther > 0) lines.push({ ...employerAccount, debit: d(g.employerOther), description: "Employer pension and other contributions", ...tag });
+    }
     if (t.paye > 0) lines.push({ role: "paye_payable", credit: d(t.paye), description: "PAYE" });
     if (t.ssnitEmployee + t.ssnitEmployer > 0) lines.push({ role: "ssnit_payable", credit: d(t.ssnitEmployee + t.ssnitEmployer), description: "SSNIT, employee and employer" });
     if (t.pension > 0 || t.employerOther > 0) await ensureWhtAccount(this.prisma as never, companyId, userId, "pension_payable");
@@ -289,7 +302,7 @@ export class FinPayrollService {
       payeSent: !!run.payeEntryId,
       ssnitSent: !!run.ssnitEntryId,
       lines: withLines
-        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: l.bankAccount, basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), employerOther: num(l.employerOther), paye: num(l.paye), net: num(l.net) }))
+        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: l.bankAccount, basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), employerOther: num(l.employerOther), paye: num(l.paye), net: num(l.net), costCentreId: l.costCentreId }))
         : undefined
     };
   }
