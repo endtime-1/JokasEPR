@@ -488,6 +488,96 @@ export class FinFinancialReportsService {
   // ─── dashboard ───────────────────────────────────────────────────────────────────────────
 
   /** The few figures an owner wants first: cash, who owes us, whom we owe, and how this month and year are going. */
+  /**
+   * Home-page snapshots for the financial year to date: where the income comes from and where the money goes, the biggest customers
+   * and suppliers, how old what is owed and owing is, and how cash moved over the last six months. Read-only, all in the base currency.
+   */
+  async snapshots(companyId: string) {
+    const DAY = 86_400_000;
+    const today = parseDay(new Date());
+    const map = await this.accounts(companyId);
+    const fyStart = await this.yearStart(companyId, today);
+    const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+    const sumOf = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    const base = (own: Prisma.Decimal, inBase: Prisma.Decimal) => (decimalToPesewas(inBase) > 0 ? decimalToPesewas(inBase) : decimalToPesewas(own));
+
+    const openWhere = { companyId, paymentStatus: { in: ["UNPAID" as const, "PARTIAL" as const] } };
+    const [yearSums, payAccounts, invoices, bills, openInvoices, openBills] = await Promise.all([
+      this.sums(companyId, { gte: fyStart, lte: today }, { excludeClosing: true }),
+      this.prisma.finPaymentAccount.findMany({ where: { companyId, isActive: true }, select: { ledgerAccountId: true } }),
+      this.prisma.finInvoice.findMany({ where: { companyId, status: "SENT", issueDate: { gte: fyStart, lte: today } }, select: { contactId: true, total: true, baseTotal: true } }),
+      this.prisma.finBill.findMany({ where: { companyId, status: "POSTED", billDate: { gte: fyStart, lte: today } }, select: { contactId: true, total: true, baseTotal: true } }),
+      this.prisma.finInvoice.findMany({ where: { ...openWhere, status: "SENT" }, select: { total: true, baseTotal: true, balanceDue: true, dueDate: true } }),
+      this.prisma.finBill.findMany({ where: { ...openWhere, status: "POSTED" }, select: { total: true, baseTotal: true, balanceDue: true, dueDate: true } })
+    ]);
+
+    // Income and spending by account: the biggest six, the rest together as "Other".
+    const mix = (type: "REVENUE" | "EXPENSE") => {
+      const rows: { name: string; amount: number }[] = [];
+      for (const [id, v] of yearSums) {
+        const a = map.get(id);
+        if (!a || a.type !== type) continue;
+        const amount = type === "REVENUE" ? v.credit - v.debit : v.debit - v.credit;
+        if (amount > 0) rows.push({ name: a.name, amount });
+      }
+      rows.sort((x, y) => y.amount - x.amount);
+      const total = sumOf(rows.map((r) => r.amount));
+      const top = rows.slice(0, 6);
+      const rest = sumOf(rows.slice(6).map((r) => r.amount));
+      if (rest > 0) top.push({ name: "Other", amount: rest });
+      return { total: pesewasToNumber(total), items: top.map((r) => ({ name: r.name, amount: pesewasToNumber(r.amount), share: share(r.amount, total) })) };
+    };
+
+    const topParties = async (rows: { contactId: string; total: Prisma.Decimal; baseTotal: Prisma.Decimal }[]) => {
+      const by = new Map<string, number>();
+      for (const r of rows) by.set(r.contactId, (by.get(r.contactId) ?? 0) + base(r.total, r.baseTotal));
+      const total = sumOf([...by.values()]);
+      const top = [...by.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5);
+      const people = top.length ? await this.prisma.finContact.findMany({ where: { companyId, id: { in: top.map((t) => t[0]) } }, select: { id: true, name: true } }) : [];
+      const name = new Map(people.map((p) => [p.id, p.name]));
+      return { total: pesewasToNumber(total), parties: by.size, items: top.map(([id, amount]) => ({ id, name: name.get(id) ?? "Unknown", amount: pesewasToNumber(amount), share: share(amount, total) })) };
+    };
+
+    // How long past its due date each open balance is.
+    const ageing = (rows: { total: Prisma.Decimal; baseTotal: Prisma.Decimal; balanceDue: Prisma.Decimal; dueDate: Date }[]) => {
+      const buckets = [0, 0, 0, 0, 0];
+      for (const r of rows) {
+        const owed = openBalanceInBase({ total: decimalToPesewas(r.total), baseTotal: decimalToPesewas(r.baseTotal), balanceDue: decimalToPesewas(r.balanceDue) });
+        const late = Math.floor((today.getTime() - r.dueDate.getTime()) / DAY);
+        buckets[late <= 0 ? 0 : late <= 30 ? 1 : late <= 60 ? 2 : late <= 90 ? 3 : 4] += owed;
+      }
+      const labels = ["Not yet due", "1 to 30 days late", "31 to 60 days late", "61 to 90 days late", "Over 90 days late"];
+      const total = sumOf(buckets);
+      return { total: pesewasToNumber(total), buckets: buckets.map((amount, i) => ({ label: labels[i], amount: pesewasToNumber(amount), share: share(amount, total) })) };
+    };
+
+    // Cash and bank at the end of each of the last six months (the latest is today).
+    const ends: { label: string; to: Date }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i + 1, 0));
+      ends.push({ label: monthEnd.toISOString().slice(0, 7), to: i === 0 ? today : monthEnd });
+    }
+    const ledgerIds = new Set(payAccounts.map((p) => p.ledgerAccountId));
+    const cash = await Promise.all(ends.map(async (e) => {
+      const s = await this.sums(companyId, { lte: e.to });
+      let total = 0;
+      for (const [id, v] of s) if (ledgerIds.has(id)) total += v.debit - v.credit;
+      return { month: e.label, balance: pesewasToNumber(total) };
+    }));
+
+    return {
+      from: fyStart.toISOString().slice(0, 10),
+      to: today.toISOString().slice(0, 10),
+      income: mix("REVENUE"),
+      spending: mix("EXPENSE"),
+      customers: await topParties(invoices),
+      suppliers: await topParties(bills),
+      receivablesAgeing: ageing(openInvoices),
+      payablesAgeing: ageing(openBills),
+      cash
+    };
+  }
+
   async dashboard(companyId: string) {
     const today = parseDay(new Date());
     const map = await this.accounts(companyId);

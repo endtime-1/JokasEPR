@@ -279,4 +279,36 @@ maybe("finance v2 statements (real database)", () => {
     expect((await reports.dashboard(other)).cash.total).toBe(0);
     expect((await reports.profitAndLoss(a.companyId, { from: "2026-01-01", to: "2026-12-31" })).totals.revenue).toBe(3400);
   });
+
+  it("snapshots: income and spending by account, biggest customers, ageing of what is owed, and cash over six months", async () => {
+    const c = await build();
+    const snap = await reports.snapshots(c.companyId);
+    expect(snap.from).toBe("2026-01-01");
+    // 2,000 cash sale + 1,000 + 400 invoiced; spending is the 300 fuel and the 200 spares (the claimable VAT is not an expense)
+    expect(snap.income.total).toBe(3400);
+    expect(snap.income.items.reduce((n, i) => n + i.share, 0)).toBeGreaterThan(99.8);
+    expect(snap.spending.total).toBe(500);
+    expect(snap.spending.items).toHaveLength(1);
+    expect(snap.spending.items[0].share).toBe(100);
+    // the one customer, billed 1,150 + 460 with VAT
+    expect(snap.customers).toMatchObject({ total: 1610, parties: 1 });
+    expect(snap.customers.items[0]).toMatchObject({ amount: 1610, share: 100 });
+    expect(snap.suppliers).toMatchObject({ total: 0, parties: 0, items: [] });
+    // the February invoice is long overdue, today's is not yet due
+    expect(snap.receivablesAgeing.total).toBe(1610);
+    expect(snap.receivablesAgeing.buckets.map((b) => b.amount)).toEqual([460, 0, 0, 0, 1150]);
+    expect(snap.payablesAgeing.total).toBe(0);
+    // cash box 10,000 + 2,000 - 300 - 230 - 1,000 - 500, plus 500 at the bank; nothing has moved since April
+    expect(snap.cash).toHaveLength(6);
+    expect(snap.cash[5].balance).toBe(10470);
+    expect(snap.cash[0].balance).toBe(10470);
+    expect(snap.cash.map((x) => x.month)).toEqual([...snap.cash.map((x) => x.month)].sort());
+    // companies are kept apart
+    const empty = randomUUID();
+    await chart.applyTemplate(empty, user, meta);
+    const none = await reports.snapshots(empty);
+    expect(none.income.total).toBe(0);
+    expect(none.customers.items).toEqual([]);
+    expect(none.cash.every((x) => x.balance === 0)).toBe(true);
+  });
 });

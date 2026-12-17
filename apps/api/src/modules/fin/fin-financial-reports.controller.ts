@@ -77,6 +77,12 @@ export class FinFinancialReportsController {
     return { data: await this.profitability.flocks(u.companyId, { includeClosed: includeClosed === "true" }) };
   }
 
+  @Get("snapshots")
+  @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
+  async snapshots(@CurrentUser() u: AuthenticatedUser) {
+    return { data: await this.reports.snapshots(u.companyId) };
+  }
+
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.FIN_REPORTS_VIEW)
   async dashboard(@CurrentUser() u: AuthenticatedUser) {

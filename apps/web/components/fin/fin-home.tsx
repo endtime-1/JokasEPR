@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CircleCheck, ChevronRight, Inbox, Landmark, Receipt, ShoppingCart, Users, Wallet } from "lucide-react";
 import { useAuth } from "../auth-context";
 import { amount, finGet, hasFinPermission } from "./fin-api";
+import { HomeSnapshots } from "./fin-home-snapshots";
 
 type Pl = { revenue: number; expenses: number; profit: number };
 type Dash = {
@@ -171,6 +172,8 @@ export function FinHome() {
           )}
         </article>
       </section>
+
+      {canReports && <HomeSnapshots />}
 
       {recent && recent.items.length > 0 && (
         <section aria-label="Recent activity" className="app-card p-5">
