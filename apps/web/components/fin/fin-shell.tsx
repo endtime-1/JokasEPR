@@ -182,7 +182,8 @@ const NAV: NavItem[] = [
       { href: "/fin/settings/currencies", label: "Currencies & rates" },
       { href: "/fin/settings/cost-centres", label: "Cost centres" },
       { href: "/fin/settings/integrations", label: "Integrations" },
-      { href: "/fin/settings/audit-log", label: "Audit log" }
+      { href: "/fin/settings/audit-log", label: "Audit log" },
+      { href: "/fin/settings/controls", label: "Controls review", permission: "audit.read" }
     ]
   }
 ];
