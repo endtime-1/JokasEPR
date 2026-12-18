@@ -12,7 +12,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../../components/auth-context";
-import { ExecutiveSections, type DashboardSection } from "../../../components/executive-sections";
+import { ExecutiveSections, OWNER_LAYOUT, type DashboardSection } from "../../../components/executive-sections";
+import { OwnerFilterBar } from "../../../components/owner-filter-bar";
 import { Skeleton } from "../../../components/ui";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../../../lib/api";
 
@@ -64,6 +65,7 @@ type Filters = {
   companyId: string;
   branchId: string;
   farmId: string;
+  flockBatchId: string;
   warehouseId: string;
   productionSiteId: string;
   businessUnit: string;
@@ -112,6 +114,7 @@ function defaultFilters(): Filters {
     companyId: "",
     branchId: "",
     farmId: "",
+    flockBatchId: "",
     warehouseId: "",
     productionSiteId: "",
     businessUnit: "",
@@ -201,7 +204,7 @@ const PRIMARY_ROUTE: [string, string][] = [
   ["poultry.read", "/poultry"],
   ["feed.read", "/feed-production"],
   ["soya.read", "/soya-processing"],
-  ["finance.read", "/finance"],
+  ["fin.dashboard.view", "/fin"],
   ["sales.read", "/sales"],
   ["hr.read", "/hr"],
   ["procurement.read", "/procurement"],
@@ -323,6 +326,25 @@ export default function DashboardPage() {
 
   return (
     <>
+      {OWNER_LAYOUT ? (
+        <OwnerFilterBar
+          filters={filters}
+          options={options}
+          today={todayStr()}
+          activePreset={activePreset}
+          loading={dashboardLoading}
+          updated={lastRefreshed ? timeAgoLabel(lastRefreshed) : null}
+          onRefresh={() => setRefreshKey((k) => k + 1)}
+          onChange={(change) => setFilters((f) => ({ ...f, ...change }))}
+          onPreset={(preset) => {
+            setActivePreset(preset);
+            setMetricMode(preset === "today" ? "day" : "period");
+            setFilters((f) => ({ ...f, ...applyPreset(preset), ...(preset === "today" ? { day: todayStr() } : {}) }));
+          }}
+          onDay={(day) => { setMetricMode("day"); setFilters((f) => ({ ...f, day })); }}
+          onDates={(change) => { setActivePreset(null); setFilters((f) => ({ ...f, ...change })); }}
+        />
+      ) : (<>
       {/* Page hero */}
       <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
         <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
@@ -434,7 +456,7 @@ export default function DashboardPage() {
                 <ArrowRight aria-hidden className="h-3.5 w-3.5" />
               </Link>
               <Link
-                href="/reports"
+                href="/reports/books"
                 className="flex items-center gap-1.5 rounded-lg border border-line bg-white/80 px-3 py-1.5 text-xs font-semibold text-ink/70 transition hover:bg-white hover:text-ink"
               >
                 Reports
@@ -573,15 +595,17 @@ export default function DashboardPage() {
         )}
       </div>
 
+      </>)}
+
       {/* Module sections */}
       {dashboardLoading ? (
         <DashboardSkeleton />
       ) : (
-        <ExecutiveSections sections={dashboard?.sections ?? []} />
+        <ExecutiveSections sections={dashboard?.sections ?? []} filters={filters} />
       )}
 
-      {/* Alerts */}
-      <section className="mt-6">
+      {/* Alerts: left off the owner's layout; they are still on the AI Alerts page. */}
+      {!OWNER_LAYOUT && <section className="mt-6">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-bold text-ink">AI & Operational Alerts</h2>
           {!dashboardLoading && (dashboard?.alerts.length ?? 0) > 0 && (
@@ -647,7 +671,7 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </>
   );
 }

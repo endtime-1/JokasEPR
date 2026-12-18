@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -21,6 +21,9 @@ import {
 import { InventoryShell } from "./inventory-shell";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { BarChart, bucketize } from "./soya-charts";
+import { Ring } from "./soya-visuals";
+import { ALL_TIME, Card, Hero, Kpi, MeterList, Period, PeriodBar, PlainWords, periodLabel, periodQuery } from "./dash-kit";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,6 +75,9 @@ type DashboardData = {
   expiryAlerts: ExpiryRow[];
   weekMovements: WeekMovement[];
   adjustmentStats: StatRow[];
+  movementsInPeriod?: number;
+  movementsByType?: Array<{ type: string; count: number }>;
+  chartIsLimited?: boolean;
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -82,19 +88,6 @@ function fmt(n: number | undefined | null, decimals = 0) {
 
 function fmtGhs(n: number | undefined | null) {
   return `GHS ${fmt(n, 2)}`;
-}
-
-function buildActivityTrend(raw: WeekMovement[], days = 7) {
-  const result: Array<{ label: string; value: number }> = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000);
-    const dateStr = d.toISOString().slice(0, 10);
-    result.push({
-      label: d.toLocaleDateString("en-US", { weekday: "short" }),
-      value: raw.filter((m) => String(m.date).slice(0, 10) === dateStr).length
-    });
-  }
-  return result;
 }
 
 function movementTypeColor(type: string) {
@@ -114,42 +107,6 @@ function movementTypeColor(type: string) {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-type KpiColor = "default" | "green" | "red" | "amber" | "blue" | "purple" | "teal";
-
-function KpiCard({
-  label, value, sub, icon: Icon, color = "default", href
-}: {
-  label: string; value: string; sub?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  icon: any; color?: KpiColor; href?: string;
-}) {
-  const styles: Record<KpiColor, { wrap: string; icon: string; dot: string; val: string }> = {
-    default: { wrap: "from-white border-line",           icon: "bg-brand/10 text-brand",         dot: "bg-brand",       val: "text-ink" },
-    green:   { wrap: "from-emerald-50 border-emerald-200", icon: "bg-emerald-100 text-emerald-600", dot: "bg-emerald-400", val: "text-emerald-700" },
-    red:     { wrap: "from-red-50 border-red-200",       icon: "bg-red-100 text-red-600",        dot: "bg-red-400",     val: "text-red-700" },
-    amber:   { wrap: "from-amber-50 border-amber-200",   icon: "bg-amber-100 text-amber-600",    dot: "bg-amber-400",   val: "text-caution" },
-    blue:    { wrap: "from-blue-50 border-blue-200",     icon: "bg-blue-100 text-blue-600",      dot: "bg-blue-400",    val: "text-blue-700" },
-    purple:  { wrap: "from-purple-50 border-purple-200", icon: "bg-purple-100 text-purple-600",  dot: "bg-purple-400",  val: "text-purple-700" },
-    teal:    { wrap: "from-teal-50 border-teal-200",     icon: "bg-teal-100 text-teal-600",      dot: "bg-teal-400",    val: "text-teal-700" }
-  };
-  const s = styles[color];
-  const inner = (
-    <article className={`group relative overflow-hidden rounded-2xl border bg-gradient-to-b ${s.wrap} to-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-soft`}>
-      <div className="flex items-start justify-between">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl shadow-sm ${s.icon}`}>
-          <Icon aria-hidden className="h-5 w-5" />
-        </span>
-        <span className={`h-2 w-2 rounded-full ${s.dot} mt-0.5 opacity-70`} />
-      </div>
-      <strong className={`mt-4 block font-display tabular-nums text-[26px] font-extrabold leading-none tracking-tight ${s.val}`}>
-        {value}
-      </strong>
-      <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink/50 leading-snug">{label}</p>
-      {sub && <p className="mt-1 truncate text-xs text-ink/40">{sub}</p>}
-    </article>
-  );
-  return href ? <Link href={href} className="block">{inner}</Link> : inner;
-}
 
 function AlertBanners({ data }: { data: DashboardData }) {
   const transfersPending = data.transfersPendingApproval ?? 0;
@@ -246,53 +203,6 @@ function AlertBanners({ data }: { data: DashboardData }) {
         )}
       </div>
     </section>
-  );
-}
-
-function ActivityChart({ points }: { points: Array<{ label: string; value: number }> }) {
-  const max = Math.max(...points.map((p) => p.value), 1);
-  const total = points.reduce((s, p) => s + p.value, 0);
-  const W = 500, PL = 10, PB = 72, PT = 8;
-  const chartW = W - PL - 10;
-  const chartH = PB - PT;
-  const pts = points.map((p, i) => ({
-    x: PL + (i / Math.max(points.length - 1, 1)) * chartW,
-    y: PB - (p.value / max) * chartH
-  }));
-  const ptStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-
-  return (
-    <div className="app-card overflow-hidden">
-      <div className="flex items-center justify-between border-b border-line px-4 py-3">
-        <h4 className="text-sm font-bold text-ink">7-Day Movement Activity</h4>
-        <span className="text-xs font-semibold text-ink/40">{total} movements this week</span>
-      </div>
-      <div className="px-4 pb-3 pt-4">
-        <svg viewBox={`0 0 ${W} ${PB + 18}`} className="h-28 w-full" aria-label="Activity trend">
-          <defs>
-            <linearGradient id="inv-activity-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.01" />
-            </linearGradient>
-          </defs>
-          {[0.5, 1].map((t) => (
-            <line key={t} x1={PL} y1={PB - t * chartH} x2={W - 10} y2={PB - t * chartH}
-              stroke="rgb(var(--c-line))" strokeWidth="1" strokeDasharray="4 6" />
-          ))}
-          <line x1={PL} y1={PB} x2={W - 10} y2={PB} stroke="rgb(var(--c-line))" strokeWidth="1.5" />
-          {pts.length > 1 && (
-            <>
-              <polygon points={`${pts[0].x},${PB} ${ptStr} ${pts[pts.length - 1].x},${PB}`} fill="url(#inv-activity-grad)" />
-              <polyline points={ptStr} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-              {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="3" fill="white" stroke="#3b82f6" strokeWidth="2" />)}
-            </>
-          )}
-        </svg>
-        <div className="mt-1 flex justify-between">
-          {points.map((p, i) => <span key={i} className="text-[10px] text-ink/35">{p.label}</span>)}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -548,12 +458,13 @@ export function InventoryDashboardPage() {
   const [loading, setLoading] = useState(!hasCached("/inventory/dashboard"));
   const [error, setError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(new Date());
+  const [period, setPeriod] = useState<Period>(ALL_TIME);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const response = await apiFetch<ApiEnvelope<DashboardData>>("/inventory/dashboard");
+      const response = await apiFetch<ApiEnvelope<DashboardData>>(`/inventory/dashboard${periodQuery(period)}`);
       setData(response.data);
       setLastRefresh(new Date());
     } catch (err) {
@@ -563,62 +474,79 @@ export function InventoryDashboardPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [period]);
   // The highest-traffic page in the module had no self-heal at all.
   useApiRecovery(!data, () => void load());
 
-  const activityTrend = buildActivityTrend(data?.weekMovements ?? []);
+  const plabel = periodLabel(period);
+  const IN = new Set(["PURCHASE_RECEIPT", "OPENING_BALANCE", "PRODUCTION_OUTPUT", "ADJUSTMENT_IN"]);
+  const OUT = new Set(["SALE_DISPATCH", "PRODUCTION_INPUT", "ADJUSTMENT_OUT", "WASTE"]);
+  const week = data?.weekMovements ?? [];
+  const dates = week.map((m) => String(m.date).slice(0, 10)).sort();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const cStart = period.startDate ?? dates[0] ?? todayIso;
+  const cEnd = period.endDate ?? dates[dates.length - 1] ?? todayIso;
+  const moveBuckets = bucketize(week.map((m) => ({ date: String(m.date), v: [IN.has(m.type) ? 1 : 0, OUT.has(m.type) ? 1 : 0, !IN.has(m.type) && !OUT.has(m.type) ? 1 : 0] })), cStart, cEnd, 3);
+  const itemCount = data?.itemCount ?? 0;
+  const lowCount = data?.lowStockCount ?? 0;
+  const healthyPct = itemCount > 0 ? Math.round(((itemCount - lowCount) / itemCount) * 100) : 100;
+  const healthColor = healthyPct >= 90 ? "#0a8a20" : healthyPct >= 70 ? "#d28e05" : "#dc3c3d";
+  const typeRows = [...(data?.movementsByType ?? [])].sort((x, y) => y.count - x.count).map((r) => ({ label: r.type.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()), value: r.count, color: IN.has(r.type) ? "#2f9e44" : OUT.has(r.type) ? "#dc3c3d" : "#2f6fd6" }));
+  const summaryLines: ReactNode[] = data ? [
+    <>The stores hold <b>{fmt(data.totalQuantity)}</b> units across <b>{data.skuCount}</b> products, worth <b>{fmtGhs(data.inventoryValue)}</b>.</>,
+    lowCount > 0 ? <><b>{lowCount}</b> item{lowCount === 1 ? " is" : "s are"} below the reorder level and need restocking.</> : <>Nothing is below its reorder level.</>,
+    data.expiryAlertCount > 0 ? <><b>{data.expiryAlertCount}</b> stock batch{data.expiryAlertCount === 1 ? "" : "es"} will expire soon.</> : <>No stock is close to expiry.</>,
+    <>{period.id === "all" ? "Since the start" : plabel}, <b>{fmt(data.movementsInPeriod ?? 0)}</b> stock movement{(data.movementsInPeriod ?? 0) === 1 ? " was" : "s were"} recorded.</>
+  ] : [];
 
   return (
     <InventoryShell>
-      {/* Premium hero header */}
-      <div className="mb-6 overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-white via-white to-field shadow-panel">
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
-          <div className="max-w-xl">
-            <p className="app-kicker flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-              Operations · Inventory
-            </p>
-            <h1 className="mt-2 font-display tabular-nums text-[28px] font-extrabold leading-tight tracking-tight text-ink">
-              Inventory Management
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
-              Stock balances, FIFO valuation, movements, low stock, expiry alerts, and approvals
-            </p>
-          </div>
-          <button onClick={() => void load()} disabled={loading} className="app-button-secondary">
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
-            {loading ? "Loading…" : `Updated ${lastRefresh.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`}
-          </button>
-        </div>
-      </div>
+      <Hero kicker="Operations · Inventory" title="Inventory Management" subtitle="What you hold, what it is worth, what is running low — at a glance" loading={loading} updatedAt={lastRefresh} onRefresh={() => void load()} />
+
+      <PeriodBar value={period} onChange={setPeriod} />
 
       {error && <div className="app-alert-warning mb-6">{error}</div>}
 
       {data && <AlertBanners data={data} />}
 
-      {/* KPI Row 1 */}
-      <section className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Inventory Value" value={fmtGhs(data?.inventoryValue ?? 0)} sub="FIFO basis" icon={TrendingUp} color="blue" href="/inventory/valuation" />
-        <KpiCard label="Unique SKUs" value={String(data?.skuCount ?? 0)} sub="Active products tracked" icon={Box} color="teal" href="/inventory/items" />
-        <KpiCard label="Inventory Items" value={String(data?.itemCount ?? 0)} sub="Warehouse × product slots" icon={Warehouse} color="purple" href="/inventory/items" />
-        <KpiCard label="Total Quantity" value={fmt(data?.totalQuantity ?? 0)} sub="All locations combined" icon={Package} href="/inventory/items" />
+      <PlainWords lines={summaryLines} />
+
+      <section className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Stock value" value={fmtGhs(data?.inventoryValue ?? 0)} sub="Worked out on a first-in, first-out basis" icon={TrendingUp} tone="blue" href="/inventory/valuation" />
+        <Kpi label="Products held" value={String(data?.skuCount ?? 0)} sub={<><b className="text-ink/75">{itemCount}</b> product-in-store slots</>} icon={Box} tone="teal" href="/inventory/items" />
+        <Kpi label="Total quantity" value={fmt(data?.totalQuantity ?? 0)} sub="All stores together" icon={Package} tone="violet" href="/inventory/items" />
+        <Kpi label="Stock movements" value={fmt(data?.movementsInPeriod ?? 0)} sub={period.id === "all" ? `${data?.movementsToday ?? 0} today · all time` : plabel} icon={Download} tone="slate" href="/inventory/movements" />
       </section>
 
-      {/* KPI Row 2 */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Low Stock Items" value={String(data?.lowStockCount ?? 0)} sub="Below reorder level" icon={Zap} color={(data?.lowStockCount ?? 0) > 0 ? "amber" : "green"} href="/inventory/low-stock" />
-        <KpiCard label="Expiry Alerts" value={String(data?.expiryAlertCount ?? 0)} sub="Expiring within 45 days" icon={Clock} color={(data?.expiryAlertCount ?? 0) > 0 ? "red" : "green"} href="/inventory/expiry-alerts" />
-        <KpiCard label="Pending Approvals" value={String(data?.pendingApprovals ?? 0)} sub="Adjustments awaiting sign-off" icon={CircleCheckBig} color={(data?.pendingApprovals ?? 0) > 0 ? "amber" : "green"} href="/inventory/adjustments" />
-        <KpiCard label="Movements Today" value={String(data?.movementsToday ?? 0)} sub="Stock events recorded today" icon={Download} color={(data?.movementsToday ?? 0) > 0 ? "blue" : "default"} href="/inventory/movements" />
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Running low" value={String(lowCount)} sub="Below the reorder level" icon={Zap} tone={lowCount > 0 ? "amber" : "green"} href="/inventory/low-stock" />
+        <Kpi label="Expiring soon" value={String(data?.expiryAlertCount ?? 0)} sub="Within 45 days" icon={Clock} tone={(data?.expiryAlertCount ?? 0) > 0 ? "red" : "green"} href="/inventory/expiry-alerts" />
+        <Kpi label="Waiting for sign-off" value={String(data?.pendingApprovals ?? 0)} sub="Adjustments to approve" icon={CircleCheckBig} tone={(data?.pendingApprovals ?? 0) > 0 ? "amber" : "green"} href="/inventory/adjustments" />
+        <Kpi label="Transfers on the road" value={String(data?.transfersInTransit ?? 0)} sub={`${data?.transfersPendingApproval ?? 0} waiting for approval`} icon={Truck} tone="orange" href="/inventory/transfers" />
       </section>
 
-      {/* Activity Chart + Adjustment Status */}
-      <section className="mb-8 grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <ActivityChart points={activityTrend} />
-        </div>
+      <section className="mb-6 grid gap-4 lg:grid-cols-3">
+        <Card title="Is stock healthy?" subtitle="Items that are not running low" icon={Warehouse}>
+          <div className="flex flex-col items-center p-5">
+            <Ring pct={healthyPct} color={healthColor} size={150}>
+              <div><p className="text-3xl font-extrabold leading-none tabular-nums text-ink">{healthyPct}%</p><p className="mt-1 text-xs font-semibold text-ink/50">well stocked</p></div>
+            </Ring>
+            <p className="mt-3 text-center text-sm font-semibold" style={{ color: healthColor }}>{healthyPct >= 90 ? "Stock levels are good" : healthyPct >= 70 ? "Some items need restocking" : "Many items are running low"}</p>
+            <p className="mt-1 text-center text-xs text-ink/50">{lowCount} of {itemCount} items are below their reorder level</p>
+          </div>
+        </Card>
+        <Card title="What moved" subtitle={`Stock events by kind · ${plabel.toLowerCase()}`} icon={Download}>
+          <div className="p-5">
+            {typeRows.length > 0 ? <MeterList color="#2f6fd6" rows={typeRows} /> : <p className="py-6 text-center text-sm text-ink/45">No movements in this period.</p>}
+            <p className="mt-3 text-xs text-ink/50"><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#2f9e44]" />Stock in <i className="ml-3 mr-1 inline-block h-2 w-2 rounded-full bg-[#dc3c3d]" />Stock out <i className="ml-3 mr-1 inline-block h-2 w-2 rounded-full bg-[#2f6fd6]" />Transfers</p>
+          </div>
+        </Card>
         <AdjustmentStatus stats={data?.adjustmentStats ?? []} />
+      </section>
+
+      <section className="mb-8">
+        <BarChart title="Stock activity" subtitle={data?.chartIsLimited ? "Movements per day — the last 180 days (pick a period to look further back)" : `Movements per day — ${plabel.toLowerCase()}`} unit=" movements"
+          series={[{ name: "Stock in", color: "#2f9e44" }, { name: "Stock out", color: "#dc3c3d" }, { name: "Transfers", color: "#2f6fd6" }]} buckets={moveBuckets} emptyText="No movements in this period." />
       </section>
 
       <LowStockTable rows={data?.lowStock ?? []} />

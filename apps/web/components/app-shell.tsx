@@ -16,6 +16,7 @@ import {
   Bot,
   Briefcase,
   Building2,
+  Calculator,
   ChevronRight,
   ClipboardList,
   Egg,
@@ -30,6 +31,7 @@ import {
   Menu,
   PackageSearch,
   QrCode,
+  ScanLine,
   ReceiptText,
   Search,
   Settings,
@@ -41,7 +43,6 @@ import {
   Target,
   UserCircle,
   Users,
-  Wallet,
   Wrench,
   X
 } from "lucide-react";
@@ -62,7 +63,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/dashboard", label: "Executive", icon: LayoutDashboard, permission: "executive.read" },
       { href: "/ai-assistant", label: "AI Assistant", icon: Bot, permission: "executive.read" },
       { href: "/alerts", label: "AI Alerts", icon: AlertTriangle, permission: "executive.read" },
-      { href: "/reports", label: "Reports", icon: FileDown, permission: "executive.read" }
+      { href: "/reports/books", label: "Reports", icon: FileDown, permission: "executive.read" }
     ]
   },
   {
@@ -75,7 +76,8 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/inventory", label: "Inventory", icon: PackageSearch, permission: "inventory.read" },
       { href: "/qr-labels", label: "QR Labels", icon: QrCode, permission: "inventory.read" },
       { href: "/maintenance", label: "Maintenance", icon: Wrench, permission: "maintenance.read" },
-      { href: "/quality", label: "Quality", icon: FlaskConical, permission: "quality.read" }
+      { href: "/quality", label: "Quality", icon: FlaskConical, permission: "quality.read" },
+      { href: "/hr/attendance/scan", label: "Attendance Scanner", icon: ScanLine, permission: "hr.attendance.scan" }
     ]
   },
   {
@@ -84,9 +86,8 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { href: "/sales", label: "Sales", icon: ReceiptText, permission: "sales.read" },
       { href: "/egg-sales", label: "Egg Sales", icon: Egg, permission: "egg-sales.read" },
       { href: "/storefront", label: "Storefront", icon: Globe, permission: "sales.read" },
-      { href: "/finance", label: "Finance", icon: Wallet, permission: "finance.read" },
-      { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" },
-      { href: "/quickbooks", label: "QuickBooks", icon: BookOpen, permission: "quickbooks.read" }
+      { href: "/fin", label: "Finance", icon: Calculator, permission: "fin.dashboard.view" },
+      { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" }
     ]
   },
   {
@@ -131,6 +132,8 @@ function hasAccess(
 // used to hide/show the sidebar link, so a user without the permission could still
 // open the page directly by URL. Reuse the same map to gate the page content itself.
 function permissionForPath(pathname: string): string | undefined {
+  // Module staff open Reports from their own module; the reports themselves check each module's permission.
+  if (pathname === "/reports" || pathname.startsWith("/reports/")) return "platform.read";
   const allItems = navGroups.flatMap((group) => group.items);
   const matches = allItems.filter(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
@@ -638,7 +641,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       : "Loading…"}
                   </span>
                   <span className="mx-1.5 text-ink/30">/</span>
-                  <span className="text-ink/55">Multi-farm ERP workspace</span>
+                  <span className="text-ink/55">Live Agribusiness Management System</span>
                 </div>
               </div>
             </div>

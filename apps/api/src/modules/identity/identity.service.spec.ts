@@ -373,3 +373,52 @@ describe("IdentityService — privilege escalation guards", () => {
     });
   });
 });
+
+describe("IdentityService — an account with more access cannot be taken over", () => {
+  const held = (level: string, ...keys: string[]) => [{ role: { level, permissions: keys.map((key) => ({ key })) } }];
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.user.findFirst.mockResolvedValue({ id: "target-1", status: "ACTIVE" });
+  });
+
+  it("refuses to reset the password of a higher-level user", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("SUPER_ADMIN"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).rejects.toThrow(ForbiddenException);
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a same-level user who holds a permission the actor lacks", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("OFFICER", "finance.manage"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).rejects.toThrow(ForbiddenException);
+  });
+
+  it("allows resetting a lower-level worker", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("WORKER", "poultry.record"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).resolves.toEqual({ data: { success: true } });
+  });
+
+  it("refuses an Auditor account, which sits below HR but reaches finance", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("AUDITOR", "finance.read", "audit.read"));
+    await expect(makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {})).rejects.toThrow(ForbiddenException);
+  });
+
+  it("refuses assigning a same-level finance role the actor does not hold", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("WORKER"));
+    mockPrisma.role.findMany.mockResolvedValue([{ id: "role-acc", level: "OFFICER", permissions: [{ key: "finance.manage" }] }]);
+    await expect(makeService().assignUserRoles(makeUser(), "target-1", { roleIds: ["role-acc"] }, {})).rejects.toThrow("finance, audit");
+  });
+
+  it("clears an account lock when an administrator resets the password", async () => {
+    mockPrisma.userRole.findMany.mockResolvedValueOnce(held("WORKER"));
+    await makeService().resetUserPassword(makeUser(), "target-1", { newPassword: "Str0ng!Passw0rd" } as never, {});
+    expect(mockPrisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ failedLoginAttempts: 0, lockedUntil: null }) }));
+  });
+
+  it("refuses a custom role named after a built-in one", async () => {
+    await expect(makeService().createRole(makeUser(), { name: " owner ", permissionIds: [] }, {})).rejects.toThrow("built-in role name");
+  });
+
+  it("refuses changing your own roles", async () => {
+    await expect(makeService().assignUserRoles(makeUser(), "actor-1", { roleIds: ["r"] }, {})).rejects.toThrow("your own roles");
+  });
+});

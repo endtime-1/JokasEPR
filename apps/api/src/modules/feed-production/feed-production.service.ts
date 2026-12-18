@@ -34,6 +34,7 @@ import {
   UpdateFeedQualityCheckStatusDto,
   UpdateIngredientDto
 } from "./dto/feed-production.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = {
   ipAddress?: string;
@@ -60,9 +61,12 @@ export class FeedProductionService {
     private readonly sales: SalesService
   ) {}
 
-  async dashboard(user: AuthenticatedUser) {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-    const [formulas, orders, batches, qualityChecks, finishedStockAgg, usageAgg, costs, stalledOrders, weekBatches, formulaStats, orderStats, systemAlerts] = await Promise.all([
+  // Optional period (startDate/endDate): narrows production, wastage and cost figures. With none, everything is all-time.
+  async dashboard(user: AuthenticatedUser, rawQuery: FeedProductionQueryDto = {}) {
+    const query: FeedProductionQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
+    const hasPeriod = !!(query.startDate || query.endDate);
+    const batchRel = hasPeriod ? { productionBatch: this.dateRange(query, "productionDate") } : {};
+    const [formulas, orders, batches, qualityChecks, finishedStockAgg, usageAgg, costs, stalledOrders, weekBatches, formulaStats, orderStats, systemAlerts, producedAgg, usageRows, stockRows] = await Promise.all([
       this.prisma.feedFormula.count({ where: this.formulaWhere(user, {}) }),
       this.prisma.feedProductionOrder.findMany({ where: this.orderWhere(user, {}), orderBy: { createdAt: "desc" }, take: 8 }),
       this.prisma.feedProductionBatch.findMany({
@@ -73,8 +77,8 @@ export class FeedProductionService {
       }),
       this.prisma.feedQualityCheck.count({ where: { ...this.qualityWhere(user, {}), status: "PENDING" } }),
       this.prisma.finishedFeedStock.aggregate({ where: this.finishedStockWhere(user, {}), _sum: { quantityKg: true, bag50KgCount: true } }),
-      this.prisma.feedRawMaterialUsage.aggregate({ where: this.usageWhere(user, {}), _sum: { quantityKg: true, wastageKg: true } }),
-      this.prisma.feedProductionCost.aggregate({ where: this.costWhere(user, {}), _sum: { rawMaterialCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedSalesValue: true } }),
+      this.prisma.feedRawMaterialUsage.aggregate({ where: { ...this.usageWhere(user, {}), ...batchRel }, _sum: { quantityKg: true, wastageKg: true } }),
+      this.prisma.feedProductionCost.aggregate({ where: { ...this.costWhere(user, {}), ...batchRel }, _sum: { rawMaterialCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedSalesValue: true } }),
       this.prisma.feedProductionOrder.findMany({
         where: { ...this.orderWhere(user, {}), status: { in: ["DRAFT", "APPROVED"] }, scheduledDate: { lt: new Date() } },
         select: { id: true, orderNumber: true, status: true, scheduledDate: true, plannedQuantityKg: true, formula: { select: { name: true, code: true } } },
@@ -82,7 +86,7 @@ export class FeedProductionService {
         take: 5
       }),
       this.prisma.feedProductionBatch.findMany({
-        where: { ...this.batchWhere(user, {}), productionDate: { gte: sevenDaysAgo } },
+        where: { ...this.batchWhere(user, {}), ...this.dateRange(query, "productionDate") },
         select: { productionDate: true, producedQuantityKg: true, wastageKg: true },
         orderBy: { productionDate: "asc" }
       }),
@@ -93,25 +97,34 @@ export class FeedProductionService {
         select: { id: true, title: true, message: true, severity: true, occurredAt: true },
         orderBy: { occurredAt: "desc" },
         take: 10
-      })
+      }),
+      this.prisma.feedProductionBatch.aggregate({ where: { ...this.batchWhere(user, {}), ...this.dateRange(query, "productionDate") }, _sum: { producedQuantityKg: true } }),
+      this.prisma.feedRawMaterialUsage.findMany({ where: { ...this.usageWhere(user, {}), ...batchRel }, select: { quantityKg: true, unitCost: true } }),
+      this.prisma.finishedFeedStock.findMany({ where: this.finishedStockWhere(user, {}), select: { quantityKg: true, unitCost: true } })
     ]);
 
-    const totalProducedKg = batches.reduce((sum, batch) => sum + Number(batch.producedQuantityKg), 0);
+    // All-time totals come from aggregates — `batches` above is only the 8 most recent rows.
+    const totalProducedKg = Number(producedAgg._sum.producedQuantityKg ?? 0);
     const totalFinishedKg = Number(finishedStockAgg._sum.quantityKg ?? 0);
-    const rawMaterialCost = Number(costs._sum.rawMaterialCost ?? 0);
+    // Ingredient spend straight from batch usage (what was actually consumed),
+    // falling back to separately-entered cost records only when there is none.
+    const usageCost = usageRows.reduce((sum, row) => sum + Number(row.quantityKg) * Number(row.unitCost), 0);
+    const rawMaterialCost = usageCost > 0 ? usageCost : Number(costs._sum.rawMaterialCost ?? 0);
+    const stockValue = stockRows.reduce((sum, row) => sum + Number(row.quantityKg) * Number(row.unitCost), 0);
     const wastageKg = Number(usageAgg._sum.wastageKg ?? 0);
-    const productionCost = Number(costs._sum.rawMaterialCost ?? 0) + Number(costs._sum.laborCost ?? 0) + Number(costs._sum.packagingCost ?? 0) + Number(costs._sum.overheadCost ?? 0);
+    const productionCost = rawMaterialCost + Number(costs._sum.laborCost ?? 0) + Number(costs._sum.packagingCost ?? 0) + Number(costs._sum.overheadCost ?? 0);
     const expectedSalesValue = Number(costs._sum.expectedSalesValue ?? 0);
 
     return {
       data: {
         formulaCount: formulas,
-        openOrders: orders.filter((order) => ["DRAFT", "APPROVED", "IN_PROGRESS"].includes(order.status)).length,
+        openOrders: orderStats.filter((row) => ["DRAFT", "APPROVED", "IN_PROGRESS"].includes(row.status)).reduce((sum, row) => sum + row._count.status, 0),
         pendingQualityChecks: qualityChecks,
         totalProducedKg,
+        producedBags: Math.round(totalProducedKg / 50),
         totalFinishedKg,
         bag50KgCount: finishedStockAgg._sum.bag50KgCount ?? 0,
-        finishedValue: Number(productionCost.toFixed(2)),
+        finishedValue: Number(stockValue.toFixed(2)),
         rawMaterialCost: Number(rawMaterialCost.toFixed(2)),
         wastageKg: Number(wastageKg.toFixed(2)),
         productionProfitMargin: this.margin(expectedSalesValue, productionCost),
@@ -689,7 +702,7 @@ export class FeedProductionService {
     // stock runs and must be able to approve and start them without waiting
     // for a demand signal from Sales or Market Planning.
     const millOriginated = !order.salesOrderId && !order.marketTargetId && !order.productionPlanId && !order.productionPlanItemId;
-    if (order.createdById === user.id && !millOriginated && (await this.requiresSeparateApprover(user.companyId))) {
+    if (order.createdById === user.id && !mayApproveOwnWork(user) && !millOriginated && (await this.requiresSeparateApprover(user.companyId))) {
       throw new ForbiddenException(
         "You cannot approve a production order you created — a different manager must approve it. " +
           "If you run production single-handed, an admin can turn off \"require a separate production approver\" under Settings → User Access."
@@ -1335,7 +1348,7 @@ export class FeedProductionService {
     }
     this.assertProductionSiteAccess(user, check.productionSiteId);
     // M2: the same person who performed the check cannot approve their own work
-    if (check.checkedById === user.id) {
+    if (check.checkedById === user.id && !mayApproveOwnWork(user)) {
       throw new ForbiddenException("You cannot approve a quality check you performed. A different user must review and sign off.");
     }
     // H-BACK-2: the quality-check status update and its corresponding
@@ -2137,6 +2150,32 @@ export class FeedProductionService {
       "A batch draws only from the raw material warehouse selected on the form — pick the warehouse that holds the stock, or transfer it there first.";
   }
 
+  // Takes dispatched feed off the stock lots, which stock value and later
+  // sales releases read: the batch's own lot first, then the oldest. If the
+  // lots hold less than the quantity (already out of step with on-hand), takes
+  // what is there rather than block a dispatch the on-hand figure allows.
+  private async drawFeedLotsTx(tx: Prisma.TransactionClient, companyId: string, inventoryItemId: string, batchNumber: string, quantityKg: number) {
+    const lots = await tx.stockBatch.findMany({
+      where: { companyId, inventoryItemId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
+      orderBy: { createdAt: "asc" }
+    });
+    const ordered = [...lots.filter((l) => l.batchNumber === batchNumber), ...lots.filter((l) => l.batchNumber !== batchNumber)];
+    let remaining = quantityKg;
+    for (const lot of ordered) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, Number(lot.quantityRemaining));
+      const updated = await tx.stockBatch.updateMany({
+        where: { id: lot.id, quantityRemaining: { gte: take } },
+        data: { quantityRemaining: { decrement: take } }
+      });
+      if (updated.count === 0) {
+        throw new BadRequestException("Stock lot was modified concurrently — please retry.");
+      }
+      await tx.stockBatch.updateMany({ where: { id: lot.id, quantityRemaining: 0 }, data: { status: "CONSUMED" } });
+      remaining -= take;
+    }
+  }
+
   private async moveFinishedFeed(
     user: AuthenticatedUser,
     input: {
@@ -2184,6 +2223,10 @@ export class FeedProductionService {
       if (!inventory || Number(inventory.quantityOnHand) < input.quantityKg) {
         throw new BadRequestException("Warehouse inventory is not sufficient for this movement.");
       }
+
+      // Lots before the inventory row, the same lock order as every other
+      // consumer of stock.
+      await this.drawFeedLotsTx(tx, user.companyId, inventory.id, input.batch.batchNumber, input.quantityKg);
 
       const invUpdate = await tx.inventoryItem.updateMany({
         where: { id: inventory.id, quantityOnHand: { gte: input.quantityKg } },

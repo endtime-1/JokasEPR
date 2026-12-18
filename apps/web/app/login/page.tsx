@@ -9,20 +9,34 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [challenge, setChallenge] = useState("");
+  const [code, setCode] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password })
-      });
+      const response = challenge
+        ? await fetch("/api/auth/login/2fa", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ challenge, code: code.trim() })
+          })
+        : await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, password })
+          });
       // Hard navigate so AuthProvider remounts fresh with the new session cookie,
       // triggering a clean loadProfile() call instead of stale null profile.
       if (response.ok) {
+        const body = await response.json().catch(() => null);
+        if (body?.data?.twoFactorRequired && typeof body.data.challenge === "string") {
+          setChallenge(body.data.challenge);
+          setCode("");
+          return;
+        }
         window.location.href = "/dashboard";
         return;
       }
@@ -36,7 +50,9 @@ export default function LoginPage() {
             const locked = typeof body.message === "string" && body.message.toLowerCase().includes("locked");
             message = locked
               ? "Your account is locked after too many failed attempts. Contact your administrator."
-              : "Invalid email or password. Please try again.";
+              : challenge
+                ? "That code did not work, or it has expired. Check the code and try again, or sign in again."
+                : "Invalid email or password. Please try again.";
           } else if (response.status === 400) {
             message = body.message ?? message;
           }
@@ -137,6 +153,35 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {challenge ? (
+            <div className="mb-5 grid gap-1.5">
+              <label htmlFor="code" className="text-sm font-semibold">
+                Verification code
+              </label>
+              <input
+                id="code"
+                className="app-control min-h-12 tracking-widest"
+                value={code}
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                placeholder="6-digit code"
+                onChange={(e) => setCode(e.target.value)}
+              />
+              <p className="text-xs text-ink/55">
+                Open your authenticator app and type the 6-digit code. Lost your phone? Use one of your recovery codes instead.
+              </p>
+              <button
+                type="button"
+                className="justify-self-start text-xs font-semibold text-brand underline"
+                onClick={() => { setChallenge(""); setCode(""); setError(""); setPassword(""); }}
+              >
+                Back to sign in
+              </button>
+            </div>
+          ) : (
+          <>
           <div className="mb-4 grid gap-1.5">
             <label htmlFor="email" className="text-sm font-semibold">
               Email address
@@ -168,6 +213,8 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
+          </>
+          )}
 
           {error && (
             <div
@@ -193,7 +240,7 @@ export default function LoginPage() {
               </>
             ) : (
               <>
-                Sign in
+                {challenge ? "Verify" : "Sign in"}
                 <ArrowRight aria-hidden className="h-4 w-4" />
               </>
             )}

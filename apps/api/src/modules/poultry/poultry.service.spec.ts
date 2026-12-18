@@ -1388,7 +1388,23 @@ describe("PoultryService.updateRecord — eggs correction adjusts the inventory 
       data: { quantityOnHand: { increment: 50 }, updatedById: "user-1" }
     });
     expect(mockTx.stockBatch.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ batchNumber: "ADJ-EGG-1", quantityReceived: 50, quantityRemaining: 50 })
+      data: expect.objectContaining({ batchNumber: expect.stringMatching(/^ADJ-EGG-1-/), quantityReceived: 50, quantityRemaining: 50 })
+    });
+  });
+
+  it("moves crates, not eggs, when egg stock is held in crates of 30", async () => {
+    mockPrisma.eggProductionRecord.findFirst.mockResolvedValue(existingEggRecord);
+    mockTx.eggProductionRecord.update.mockResolvedValue({ id: "egg-1", goodEggs: 130 });
+    mockTx.stockMovement.findFirst.mockResolvedValue(originalMovement);
+    mockTx.inventoryItem.findFirst.mockResolvedValue({ id: "inv-egg", branchId: "branch-1", farmId: "farm-1", uomId: "uom-1" });
+    mockTx.product.findFirst.mockResolvedValueOnce({ piecesPerUnit: 30 });
+
+    const service = makeService();
+    await service.updateRecord(makeUser({ farmIds: ["farm-1"] }), "eggs", "egg-1", { goodEggs: 130 }, {});
+
+    expect(mockTx.inventoryItem.update).toHaveBeenCalledWith({
+      where: { id: "inv-egg" },
+      data: { quantityOnHand: { increment: 1 }, updatedById: "user-1" }
     });
   });
 

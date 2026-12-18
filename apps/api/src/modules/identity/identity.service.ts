@@ -3,6 +3,7 @@ import { UserStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { AuthenticatedUser } from "@jokas/shared";
 import { AuditService } from "../audit/audit.service";
+import { RESERVED_ROLE_NAMES } from "../../common/services/permission-sync.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { AssignUserAccessDto } from "./dto/assign-user-access.dto";
@@ -31,6 +32,15 @@ const ROLE_LEVEL_RANK: Record<string, number> = {
   AUDITOR: 5
 };
 const LEAST_PRIVILEGED_RANK = Object.keys(ROLE_LEVEL_RANK).length;
+
+// Role level alone does not protect these: Accountant sits at the same level as
+// HR, and Auditor below it, yet both reach finance figures HR must not.
+const SENSITIVE_PERMISSION = /^(fin|finance|audit|settings|identity|approvals)\./;
+
+function holdsSensitiveBeyond(actor: AuthenticatedUser, roles: Array<{ permissions?: Array<{ key: string }> }>): boolean {
+  const mine = new Set(actor.permissions);
+  return roles.some((role) => (role.permissions ?? []).some((p) => SENSITIVE_PERMISSION.test(p.key) && !mine.has(p.key)));
+}
 
 function actorHighestRank(actor: AuthenticatedUser): number {
   if (actor.roles.length === 0) return LEAST_PRIVILEGED_RANK;
@@ -149,6 +159,7 @@ export class IdentityService {
 
   async updateUser(actor: AuthenticatedUser, userId: string, dto: UpdateUserDto, context: RequestContext) {
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     if (dto.email) {
       const conflict = await this.prisma.user.findFirst({
@@ -202,6 +213,7 @@ export class IdentityService {
   async deleteUser(actor: AuthenticatedUser, userId: string, context: RequestContext) {
     if (actor.id === userId) throw new BadRequestException("You cannot delete your own account.");
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     // @@unique([companyId, email]) isn't deletedAt-aware — without rewriting
     // the email here, deleting a user and recreating one with the same email
@@ -230,6 +242,7 @@ export class IdentityService {
 
   async updateUserStatus(actor: AuthenticatedUser, userId: string, dto: UpdateUserStatusDto, context: RequestContext) {
     const existing = await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
     const user = await this.prisma.user.update({
       where: { id: existing.id },
       data: { status: dto.status, updatedById: actor.id },
@@ -254,6 +267,8 @@ export class IdentityService {
 
   async assignUserRoles(actor: AuthenticatedUser, userId: string, dto: AssignUserRolesDto, context: RequestContext) {
     await this.getCompanyUser(actor.companyId, userId);
+    this.assertNotOwnAccess(actor, userId);
+    await this.assertActorCanManageUser(actor, userId);
     await this.assertActorCanAssignRoles(actor, dto.roleIds);
     const scoped = await this.prisma.user.findFirstOrThrow({
       where: { id: userId, companyId: actor.companyId },
@@ -298,11 +313,12 @@ export class IdentityService {
   async resetUserPassword(actor: AuthenticatedUser, userId: string, dto: ResetUserPasswordDto, context: RequestContext) {
     if (actor.id === userId) throw new ForbiddenException("Use /auth/change-password to update your own password.");
     await this.getCompanyUser(actor.companyId, userId);
+    await this.assertActorCanManageUser(actor, userId);
 
     const newHash = await bcrypt.hash(dto.newPassword, 12);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: newHash, passwordChangedAt: new Date(), updatedById: actor.id }
+      data: { passwordHash: newHash, passwordChangedAt: new Date(), updatedById: actor.id, failedLoginAttempts: 0, lockedUntil: null }
     });
 
     // Revoke all active sessions so the user must log in with the new password
@@ -329,6 +345,8 @@ export class IdentityService {
 
   async assignUserAccess(actor: AuthenticatedUser, userId: string, dto: AssignUserAccessDto, context: RequestContext) {
     await this.getCompanyUser(actor.companyId, userId);
+    this.assertNotOwnAccess(actor, userId);
+    await this.assertActorCanManageUser(actor, userId);
     const access = {
       branchIds: dto.branchIds ?? [],
       farmIds: dto.farmIds ?? [],
@@ -395,7 +413,14 @@ export class IdentityService {
     return { data };
   }
 
+  private assertRoleNameAllowed(actor: AuthenticatedUser, name: string) {
+    if (!actor.hasGlobalAccess && RESERVED_ROLE_NAMES.has(name.trim().toLowerCase())) {
+      throw new ForbiddenException(`"${name}" is a built-in role name. Choose another name.`);
+    }
+  }
+
   async createRole(actor: AuthenticatedUser, dto: CreateRoleDto, context: RequestContext) {
+    this.assertRoleNameAllowed(actor, dto.name);
     await this.assertActorCanGrantPermissions(actor, dto.permissionIds);
     const role = await this.prisma.role.create({
       data: {
@@ -439,6 +464,7 @@ export class IdentityService {
     const existing = await this.prisma.role.findFirst({ where: { id, companyId: actor.companyId, deletedAt: null } });
     if (!existing) throw new NotFoundException("Role was not found.");
     this.assertRoleIsEditable(existing);
+    if (dto.name && dto.name !== existing.name) this.assertRoleNameAllowed(actor, dto.name);
 
     if (dto.permissionIds) await this.assertActorCanGrantPermissions(actor, dto.permissionIds);
 
@@ -546,10 +572,34 @@ export class IdentityService {
     );
   }
 
+  // identity.manage alone must not let someone take over a more powerful account by
+  // changing its password, email, roles or status. Without company-wide access you may
+  // only manage users below your level, or at your level with no permission you lack.
+  private async assertActorCanManageUser(actor: AuthenticatedUser, userId: string) {
+    if (actor.hasGlobalAccess || actor.id === userId) return;
+    const held = await this.prisma.userRole.findMany({
+      where: { userId, companyId: actor.companyId },
+      select: { role: { select: { level: true, permissions: { select: { key: true } } } } }
+    });
+    const targetRank = Math.min(LEAST_PRIVILEGED_RANK, ...held.map((h) => ROLE_LEVEL_RANK[h.role.level] ?? LEAST_PRIVILEGED_RANK));
+    const actorRank = actorHighestRank(actor);
+    const sensitive = holdsSensitiveBeyond(actor, held.map((h) => h.role));
+    if (targetRank > actorRank && !sensitive) return;
+    const mine = new Set(actor.permissions);
+    if (!sensitive && targetRank === actorRank && held.every((h) => h.role.permissions.every((p) => mine.has(p.key)))) return;
+    throw new ForbiddenException("You cannot change an account with more access than your own. Ask an administrator.");
+  }
+
+  private assertNotOwnAccess(actor: AuthenticatedUser, userId: string) {
+    if (!actor.hasGlobalAccess && actor.id === userId) {
+      throw new ForbiddenException("You cannot change your own roles or access. Ask an administrator.");
+    }
+  }
+
   private async assertActorCanAssignRoles(actor: AuthenticatedUser, roleIds: string[]) {
     const roles = await this.prisma.role.findMany({
       where: { companyId: actor.companyId, id: { in: roleIds }, deletedAt: null },
-      select: { id: true, level: true }
+      select: { id: true, level: true, permissions: { select: { key: true } } }
     });
     if (roles.length !== roleIds.length) {
       throw new BadRequestException("One or more roles are invalid for this Company.");
@@ -560,6 +610,9 @@ export class IdentityService {
     const tooPrivileged = roles.some((role) => (ROLE_LEVEL_RANK[role.level] ?? LEAST_PRIVILEGED_RANK) < actorRank);
     if (tooPrivileged) {
       throw new ForbiddenException("You cannot assign a role more privileged than your own.");
+    }
+    if (holdsSensitiveBeyond(actor, roles)) {
+      throw new ForbiddenException("This role gives access to finance, audit, settings, user accounts or own-work approval that you do not have. Ask an administrator to assign it.");
     }
   }
 

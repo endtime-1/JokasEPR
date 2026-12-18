@@ -32,6 +32,13 @@ type RequestContext = {
 
 // Deliveries above this average moisture are held until a manager decides (the owner can change it).
 export const DEFAULT_MAX_MOISTURE_PERCENT = 13;
+// Oil allocated for every kg of beans processed (12.75%). It is the setting "expectedOilYieldPct" and can be changed per company.
+export const DEFAULT_EXPECTED_OIL_YIELD_PCT = 12.75;
+
+/** Oil (litres) a run is credited with when nobody measured it: the yield % of the beans used, to 3 decimals. */
+export function allocatedOilLitres(beansKg: number, yieldPct: number): number {
+  return Math.round(beansKg * yieldPct * 10) / 1000;
+}
 
 export type MoistureState = "NOT_TESTED" | "WITHIN_LIMIT" | "HELD" | "APPROVED_OVER_LIMIT" | "REJECTED";
 
@@ -73,29 +80,35 @@ export class SoyaProcessingService {
     await this.warehousePurpose.assert(user, wh, op, { overrideReason, context });
   }
 
-  async dashboard(user: AuthenticatedUser) {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers] = await Promise.all([
-      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, {}), select: { quantityKg: true, totalCost: true } }),
-      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, {}), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
-      this.prisma.soyaOilOutput.findMany({ where: this.outputWhere(user, {}), select: { quantityLitres: true, unitCost: true } }),
-      this.prisma.soyaCakeOutput.findMany({ where: this.outputWhere(user, {}), select: { quantityKg: true, unitCost: true } }),
-      this.prisma.soyaWasteRecord.findMany({ where: this.outputWhere(user, {}), select: { quantityKg: true } }),
-      this.prisma.soyaProductionCost.findMany({ where: this.outputWhere(user, {}), select: { rawBeanCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedOilSalesValue: true, expectedCakeSalesValue: true } }),
+  async dashboard(user: AuthenticatedUser, rawQuery: SoyaQueryDto = {}) {
+    // Period selector: every figure is scoped to startDate..endDate (whole end day included).
+    // With no period the dashboard shows all time (trend charts cover every batch).
+    const query: SoyaQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
+    const hasPeriod = !!(query.startDate || query.endDate);
+    const batchRel = hasPeriod ? { productionBatch: this.dateRange(query, "processingDate") } : {};
+    const trendFrom = {};
+    const [intakes, batches, oilOutputs, cakeOutputs, wastes, costs, pendingQc, sales, weekBatches, batchStats, recentIntakes, intakeStats, transferStats, pendingTransferQty, recentTransfers, processed, batchCount, periodTransfers, stockNow] = await Promise.all([
+      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, query), select: { quantityKg: true, totalCost: true, receivedAt: true } }),
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, query), include: { oilOutputs: true, cakeOutputs: true, wasteRecords: true, costs: true }, orderBy: { processingDate: "desc" }, take: 8 }),
+      this.prisma.soyaOilOutput.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityLitres: true, unitCost: true } }),
+      this.prisma.soyaCakeOutput.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityKg: true, unitCost: true } }),
+      this.prisma.soyaWasteRecord.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { quantityKg: true } }),
+      this.prisma.soyaProductionCost.findMany({ where: { ...this.outputWhere(user, query), ...batchRel }, select: { rawBeanCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedOilSalesValue: true, expectedCakeSalesValue: true } }),
+      // Pending sign-offs are a to-do list, not a period figure, so they stay all-time.
       this.prisma.soyaQualityCheck.count({ where: { ...this.outputWhere(user, {}), status: "PENDING" } }),
-      this.prisma.soyaSalesLink.findMany({ where: this.salesWhere(user, {}), select: { totalAmount: true } }),
+      this.prisma.soyaSalesLink.findMany({ where: { ...this.salesWhere(user, query), ...this.dateRange(query, "saleDate") }, select: { totalAmount: true, outputType: true, quantity: true, customerName: true, saleDate: true } }),
       this.prisma.soyaProcessingBatch.findMany({
-        where: { ...this.batchWhere(user, {}), processingDate: { gte: sevenDaysAgo } },
+        where: { ...this.batchWhere(user, query), ...trendFrom },
         include: { oilOutputs: { select: { quantityLitres: true } }, cakeOutputs: { select: { quantityKg: true } }, wasteRecords: { select: { quantityKg: true } } },
         orderBy: { processingDate: "asc" }
       }),
-      this.prisma.soyaProcessingBatch.groupBy({ by: ["status"], where: { companyId: user.companyId, deletedAt: null }, _count: { status: true } }),
-      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, {}), include: { warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true } } }, orderBy: { receivedAt: "desc" }, take: 5 }),
-      this.prisma.soyaBeanIntake.groupBy({ by: ["qualityStatus"], where: { companyId: user.companyId, deletedAt: null }, _count: { qualityStatus: true } }),
-      this.prisma.soyaInternalTransfer.groupBy({ by: ["status"], where: this.transferWhere(user, {}), _count: { status: true } }),
+      this.prisma.soyaProcessingBatch.groupBy({ by: ["status"], where: this.batchWhere(user, query), _count: { status: true } }),
+      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, query), include: { warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true } } }, orderBy: { receivedAt: "desc" }, take: 5 }),
+      this.prisma.soyaBeanIntake.groupBy({ by: ["qualityStatus"], where: this.intakeWhere(user, query), _count: { qualityStatus: true } }),
+      this.prisma.soyaInternalTransfer.groupBy({ by: ["status"], where: this.transferWhere(user, query), _count: { status: true } }),
       this.prisma.soyaInternalTransfer.groupBy({ by: ["outputType"], where: { ...this.transferWhere(user, {}), status: "PENDING" }, _sum: { quantity: true } }),
       this.prisma.soyaInternalTransfer.findMany({
-        where: this.transferWhere(user, {}),
+        where: this.transferWhere(user, query),
         include: {
           product: { select: { name: true } },
           fromWarehouse: { select: { name: true } },
@@ -104,18 +117,92 @@ export class SoyaProcessingService {
         },
         orderBy: { transferDate: "desc" },
         take: 5
-      })
+      }),
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, query), select: { beansUsedKg: true } }),
+      this.prisma.soyaProcessingBatch.count({ where: this.batchWhere(user, query) }),
+      // Every transfer in the period (cancelled ones excluded), with where it went.
+      this.prisma.soyaInternalTransfer.findMany({
+        where: { ...this.transferWhere(user, query), status: { not: "CANCELLED" } },
+        select: { outputType: true, quantity: true, transferDate: true, toWarehouse: { select: { id: true, name: true, type: true } } }
+      }),
+      this.stockNowSnapshot(user)
     ]);
+    const round1 = (n: number) => Math.round(n * 10) / 10;
+    const kindOf = (w: { name?: string | null; type?: string | null }) => this.warehouseKind(w);
+    const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+    // Where the oil and cake went in this period. 1 litre of oil = 1 kg, so both are shown in one unit family.
+    const destMap = new Map<string, { warehouseId: string; warehouseName: string; kind: string; oilL: number; cakeKg: number; count: number }>();
+    const flowTotals = { OIL: { feedRoom: 0, other: 0 }, CAKE: { feedRoom: 0, other: 0 } };
+    for (const t of periodTransfers) {
+      const kind = kindOf(t.toWarehouse);
+      const qty = Number(t.quantity);
+      const d = destMap.get(t.toWarehouse.id) ?? { warehouseId: t.toWarehouse.id, warehouseName: t.toWarehouse.name, kind, oilL: 0, cakeKg: 0, count: 0 };
+      if (t.outputType === "OIL") d.oilL += qty; else d.cakeKg += qty;
+      d.count += 1;
+      destMap.set(t.toWarehouse.id, d);
+      flowTotals[t.outputType][kind === "FEED_ROOM" ? "feedRoom" : "other"] += qty;
+    }
+    const salesBy = (type: "OIL" | "CAKE") => {
+      const rows = sales.filter((s) => s.outputType === type);
+      const qty = rows.reduce((s, r) => s + Number(r.quantity), 0);
+      const amount = rows.reduce((s, r) => s + Number(r.totalAmount), 0);
+      return { qty: round1(qty), amount: Math.round(amount * 100) / 100, avgPrice: qty > 0 ? Math.round((amount / qty) * 100) / 100 : 0, count: rows.length };
+    };
+    const customerMap = new Map<string, { name: string; amount: number; oilL: number; cakeKg: number }>();
+    for (const s of sales) {
+      const c = customerMap.get(s.customerName) ?? { name: s.customerName, amount: 0, oilL: 0, cakeKg: 0 };
+      c.amount += Number(s.totalAmount);
+      if (s.outputType === "OIL") c.oilL += Number(s.quantity); else c.cakeKg += Number(s.quantity);
+      customerMap.set(s.customerName, c);
+    }
     const totalCost = costs.reduce((sum, cost) => sum + this.totalCost(cost), 0);
     const expectedSalesValue = costs.reduce((sum, cost) => sum + Number(cost.expectedOilSalesValue) + Number(cost.expectedCakeSalesValue), 0);
     const beansKg = this.sum(intakes, "quantityKg");
     const oilLitres = this.sum(oilOutputs, "quantityLitres");
     const cakeKg = this.sum(cakeOutputs, "quantityKg");
+    const processedKg = this.sum(processed ?? [], "beansUsedKg");
+    // Expected oil is worked out from the beans processed so far, so it moves with every batch
+    // instead of waiting for a whole delivery to be used up.
+    const expectedOilPct = await this.expectedOilYieldPct(user.companyId);
+    const expectedOilLitres = Math.round(processedKg * expectedOilPct) / 100;
+    // Lifetime bean account: independent of the period picker. Beans not yet processed are stock, never waste.
+    const [ltIn, ltProc, ltOil, ltCake, ltWaste] = await Promise.all([
+      this.prisma.soyaBeanIntake.aggregate({ where: this.intakeWhere(user, {}), _sum: { quantityKg: true }, _count: { _all: true } }),
+      this.prisma.soyaProcessingBatch.aggregate({ where: this.batchWhere(user, {}), _sum: { beansUsedKg: true }, _count: { _all: true } }),
+      this.prisma.soyaOilOutput.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityLitres: true } }),
+      this.prisma.soyaCakeOutput.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityKg: true } }),
+      this.prisma.soyaWasteRecord.aggregate({ where: this.outputWhere(user, {}), _sum: { quantityKg: true } })
+    ]);
+    const ltDelivered = Number(ltIn._sum.quantityKg ?? 0);
+    const ltProcessed = Number(ltProc._sum.beansUsedKg ?? 0);
+    const ltOilL = Number(ltOil._sum.quantityLitres ?? 0);
+    const ltCakeKg = Number(ltCake._sum.quantityKg ?? 0);
+    const ltWasteKg = Number(ltWaste._sum.quantityKg ?? 0);
+    const lifetime = {
+      deliveries: ltIn._count._all,
+      batches: ltProc._count._all,
+      deliveredKg: round1(ltDelivered),
+      processedKg: round1(ltProcessed),
+      // Delivered minus processed: beans still waiting to be processed (stock, not a loss).
+      toProcessKg: round1(ltDelivered - ltProcessed),
+      oilL: round1(ltOilL),
+      cakeKg: round1(ltCakeKg),
+      wasteKg: round1(ltWasteKg),
+      // Processed beans that came out as none of oil, cake or recorded waste (moisture, dust, shrinkage).
+      processLossKg: round1(Math.max(ltProcessed - ltOilL - ltCakeKg - ltWasteKg, 0)),
+      oilYieldPct: ltProcessed > 0 ? Math.round((ltOilL / ltProcessed) * 1000) / 10 : 0,
+      cakeYieldPct: ltProcessed > 0 ? Math.round((ltCakeKg / ltProcessed) * 1000) / 10 : 0
+    };
     return {
       data: {
+        lifetime,
+        beansProcessedKg: processedKg,
+        expectedOilYieldPct: expectedOilPct,
+        expectedOilLitres,
+        oilVarianceLitres: Math.round((oilLitres - expectedOilLitres) * 100) / 100,
         beansReceivedKg: beansKg,
         beansReceivedCost: this.sum(intakes, "totalCost"),
-        activeBatches: batches.length,
+        activeBatches: batchCount,
         oilProducedLitres: oilLitres,
         cakeProducedKg: cakeKg,
         wasteKg: this.sum(wastes, "quantityKg"),
@@ -124,13 +211,30 @@ export class SoyaProcessingService {
         pendingQualityChecks: pendingQc,
         externalSalesValue: this.sum(sales, "totalAmount"),
         profitabilityMargin: this.margin(expectedSalesValue, totalCost),
-        oilYieldPct: beansKg > 0 ? Math.round((oilLitres / beansKg) * 1000) / 10 : 0,
-        cakeYieldPct: beansKg > 0 ? Math.round((cakeKg / beansKg) * 1000) / 10 : 0,
-        recentBatches: batches.map((batch) => ({ ...batch, metrics: this.batchMetrics(batch) })),
+        oilYieldPct: processedKg > 0 ? Math.round((oilLitres / processedKg) * 1000) / 10 : 0,
+        cakeYieldPct: processedKg > 0 ? Math.round((cakeKg / processedKg) * 1000) / 10 : 0,
+        recentBatches: batches.map((batch) => ({ ...batch, expectedOilLitres: Math.round(Number(batch.beansUsedKg) * expectedOilPct) / 100, metrics: this.batchMetrics(batch) })),
         recentIntakes,
+        // Oil and cake after production: sold, sent to the feed room, sent elsewhere, and what is in store right now.
+        flow: {
+          oil: { producedL: round1(oilLitres), soldL: salesBy("OIL").qty, soldAmount: salesBy("OIL").amount, toFeedRoomL: round1(flowTotals.OIL.feedRoom), toOtherStoresL: round1(flowTotals.OIL.other), inStoreL: stockNow.oil.total },
+          cake: { producedKg: round1(cakeKg), soldKg: salesBy("CAKE").qty, soldAmount: salesBy("CAKE").amount, toFeedRoomKg: round1(flowTotals.CAKE.feedRoom), toOtherStoresKg: round1(flowTotals.CAKE.other), inStoreKg: stockNow.cake.total }
+        },
+        sales: {
+          oil: salesBy("OIL"),
+          cake: salesBy("CAKE"),
+          totalAmount: Math.round(this.sum(sales, "totalAmount") * 100) / 100,
+          topCustomers: [...customerMap.values()].sort((a, b) => b.amount - a.amount).slice(0, 5).map((c) => ({ ...c, amount: Math.round(c.amount * 100) / 100, oilL: round1(c.oilL), cakeKg: round1(c.cakeKg) }))
+        },
+        transferDestinations: [...destMap.values()].sort((a, b) => (b.oilL + b.cakeKg) - (a.oilL + a.cakeKg)).map((d) => ({ ...d, oilL: round1(d.oilL), cakeKg: round1(d.cakeKg) })),
+        stockNow,
         trends: {
+          deliveries: intakes.map((i) => ({ date: day(i.receivedAt), kg: Number(i.quantityKg) })),
+          sales: sales.map((s) => ({ date: day(s.saleDate), oilKg: s.outputType === "OIL" ? Number(s.quantity) : 0, cakeKg: s.outputType === "CAKE" ? Number(s.quantity) : 0, amountOil: s.outputType === "OIL" ? Number(s.totalAmount) : 0, amountCake: s.outputType === "CAKE" ? Number(s.totalAmount) : 0 })),
+          toFeedRoom: periodTransfers.filter((t) => kindOf(t.toWarehouse) === "FEED_ROOM").map((t) => ({ date: day(t.transferDate), oilKg: t.outputType === "OIL" ? Number(t.quantity) : 0, cakeKg: t.outputType === "CAKE" ? Number(t.quantity) : 0 })),
           processing: weekBatches.map((b) => ({
             date: b.processingDate,
+            beansKg: Number(b.beansUsedKg),
             oilLitres: b.oilOutputs.reduce((s, o) => s + Number(o.quantityLitres), 0),
             cakeKg: b.cakeOutputs.reduce((s, c) => s + Number(c.quantityKg), 0),
             wasteKg: b.wasteRecords.reduce((s, w) => s + Number(w.quantityKg), 0)
@@ -158,11 +262,53 @@ export class SoyaProcessingService {
     };
   }
 
+  // Where a transfer's destination sits: the feed room (raw material for feed production), or any other store.
+  private warehouseKind(w: { name?: string | null; type?: string | null }): "FEED_ROOM" | "STORE" {
+    return w.type === "FEED_STORE" || /feed/i.test(w.name ?? "") ? "FEED_ROOM" : "STORE";
+  }
+
+  // What is physically in store right now (not period-based): beans, oil and cake, per warehouse. 1 L of oil = 1 kg.
+  private async stockNowSnapshot(user: AuthenticatedUser) {
+    const co = { companyId: user.companyId, deletedAt: null };
+    const [beanIds, oilIds, cakeIds] = await Promise.all([
+      this.prisma.soyaBeanIntake.groupBy({ by: ["productId"], where: co }),
+      this.prisma.soyaOilOutput.groupBy({ by: ["productId"], where: co }),
+      this.prisma.soyaCakeOutput.groupBy({ by: ["productId"], where: co })
+    ]);
+    const kindByProduct = new Map<string, "beans" | "oil" | "cake">();
+    beanIds.forEach((r) => kindByProduct.set(r.productId, "beans"));
+    cakeIds.forEach((r) => kindByProduct.set(r.productId, "cake"));
+    oilIds.forEach((r) => kindByProduct.set(r.productId, "oil"));
+    const empty = () => ({ total: 0, byWarehouse: [] as { warehouseId: string; name: string; kind: string; qty: number }[] });
+    const result = { beans: empty(), oil: empty(), cake: empty() };
+    if (kindByProduct.size === 0) return result;
+    const items = await this.prisma.inventoryItem.findMany({
+      where: {
+        ...co, productId: { in: [...kindByProduct.keys()] }, quantityOnHand: { gt: 0 },
+        ...(user.hasGlobalAccess || user.warehouseIds.length === 0 ? {} : { warehouseId: { in: user.warehouseIds } })
+      },
+      select: { warehouseId: true, productId: true, quantityOnHand: true, warehouse: { select: { name: true, type: true } } }
+    });
+    for (const it of items) {
+      const bucket = result[kindByProduct.get(it.productId)!];
+      const qty = Number(it.quantityOnHand);
+      bucket.total += qty;
+      const existing = bucket.byWarehouse.find((w) => w.warehouseId === it.warehouseId);
+      if (existing) existing.qty += qty;
+      else bucket.byWarehouse.push({ warehouseId: it.warehouseId, name: it.warehouse.name, kind: this.warehouseKind(it.warehouse), qty });
+    }
+    for (const k of ["beans", "oil", "cake"] as const) {
+      result[k].total = Math.round(result[k].total * 10) / 10;
+      result[k].byWarehouse = result[k].byWarehouse.map((w) => ({ ...w, qty: Math.round(w.qty * 10) / 10 })).sort((a, b) => b.qty - a.qty);
+    }
+    return result;
+  }
+
   async options(user: AuthenticatedUser) {
     const cacheKey = `soya:opts:${user.companyId}:${user.hasGlobalAccess ? "g" : user.id}`;
     const cached = this.lookupCache.get<{ data: Record<string, unknown> }>(cacheKey);
     // The delivery list changes with every intake and processing run (kg left), so it is never cached.
-    if (cached) return { data: { ...cached.data, intakes: await this.intakeOptions(user) } };
+    if (cached) return { data: { ...cached.data, intakes: await this.intakeOptions(user), beanLots: await this.beanLotOptions(user) } };
 
     const [productionSites, warehouses, products, batches] = await Promise.all([
       this.prisma.productionSite.findMany({
@@ -191,7 +337,28 @@ export class SoyaProcessingService {
     const scopedWarehouses = await this.warehousePurpose.filterForOperation(user.companyId, warehouses, "soya.bean-intake");
     const result = { data: { productionSites, warehouses: scopedWarehouses, products, batches } };
     this.lookupCache.set(cacheKey, result);
-    return { data: { ...result.data, intakes: await this.intakeOptions(user) } };
+    return { data: { ...result.data, intakes: await this.intakeOptions(user), beanLots: await this.beanLotOptions(user) } };
+  }
+
+  // Bean stock that has no delivery record of its own (moved in by a transfer, adjusted in, or
+  // received into another store and moved on). Offered so every kg in the store can be processed.
+  private async beanLotOptions(user: AuthenticatedUser) {
+    const soyaProducts = await this.prisma.product.findMany({ where: { companyId: user.companyId, deletedAt: null, OR: [{ name: { contains: "soy" } }, { sku: { contains: "soy" } }] }, select: { id: true } });
+    if (!soyaProducts.length) return [];
+    const lots = await this.prisma.stockBatch.findMany({
+      where: {
+        companyId: user.companyId, deletedAt: null, status: "AVAILABLE", quantityRemaining: { gt: 0 }, productId: { in: soyaProducts.map((p) => p.id) },
+        ...(user.hasGlobalAccess || user.warehouseIds.length === 0 ? {} : { warehouseId: { in: user.warehouseIds } }),
+      },
+      select: { id: true, batchNumber: true, warehouseId: true, productId: true, quantityRemaining: true, createdAt: true },
+      orderBy: { createdAt: "asc" }, take: 200,
+    });
+    const own = lots.filter((l) => !/-(OIL|CAKE)$/i.test(l.batchNumber ?? ""));
+    const receipts = [...new Set(own.map((l) => (l.batchNumber ?? "").toUpperCase()))];
+    const intakes = receipts.length ? await this.prisma.soyaBeanIntake.findMany({ where: { companyId: user.companyId, deletedAt: null, receiptNumber: { in: receipts } }, select: { receiptNumber: true, warehouseId: true, productId: true } }) : [];
+    return own
+      .filter((l) => !intakes.some((i) => i.receiptNumber.toUpperCase() === (l.batchNumber ?? "").toUpperCase() && i.warehouseId === l.warehouseId && i.productId === l.productId))
+      .map((l) => ({ id: l.id, batchNumber: l.batchNumber as string, warehouseId: l.warehouseId, productId: l.productId, remainingKg: Number(l.quantityRemaining), receivedAt: l.createdAt }));
   }
 
   // Bean deliveries for the pickers: how many kg are left in each, and whether it is on hold.
@@ -210,7 +377,7 @@ export class SoyaProcessingService {
       const lot = lots.find((l) => l.batchNumber === i.receiptNumber.toUpperCase() && l.warehouseId === i.warehouseId && l.productId === i.productId);
       const avg = Number(i.moisturePercent) > 0 ? Number(i.moisturePercent) : null;
       return {
-        id: i.id, receiptNumber: i.receiptNumber, supplierName: i.supplierName, quantityKg: i.quantityKg, productId: i.productId, receivedAt: i.receivedAt,
+        id: i.id, receiptNumber: i.receiptNumber, supplierName: i.supplierName, quantityKg: i.quantityKg, productId: i.productId, warehouseId: i.warehouseId, receivedAt: i.receivedAt,
         // null = no stock lot on record (older delivery): the form falls back to the oldest stock
         remainingKg: lot ? Number(lot.quantityRemaining) : null,
         onHold: lot ? lot.status === "QUARANTINED" : false,
@@ -225,13 +392,19 @@ export class SoyaProcessingService {
     return Number.isFinite(v) && v > 0 ? v : DEFAULT_MAX_MOISTURE_PERCENT;
   }
 
+  private async expectedOilYieldPct(companyId: string): Promise<number> {
+    const row = await this.prisma.systemSetting.findFirst({ where: { companyId, key: "soya.settings", deletedAt: null }, select: { value: true } });
+    const v = Number(((row?.value ?? {}) as { expectedOilYieldPct?: number }).expectedOilYieldPct);
+    return Number.isFinite(v) && v > 0 ? v : DEFAULT_EXPECTED_OIL_YIELD_PCT;
+  }
+
   async getSettings(user: AuthenticatedUser) {
-    return { data: { maxMoisturePercent: await this.maxMoisture(user.companyId) } };
+    return { data: { maxMoisturePercent: await this.maxMoisture(user.companyId), expectedOilYieldPct: await this.expectedOilYieldPct(user.companyId) } };
   }
 
   async updateSettings(user: AuthenticatedUser, dto: UpdateSoyaSettingsDto, context: RequestContext) {
     const existing = await this.prisma.systemSetting.findFirst({ where: { companyId: user.companyId, key: "soya.settings", deletedAt: null } });
-    const value = { maxMoisturePercent: dto.maxMoisturePercent };
+    const value = { ...((existing?.value ?? {}) as Record<string, unknown>), maxMoisturePercent: dto.maxMoisturePercent, ...(dto.expectedOilYieldPct !== undefined ? { expectedOilYieldPct: dto.expectedOilYieldPct } : {}) };
     if (existing) await this.prisma.systemSetting.update({ where: { id: existing.id }, data: { value: value as never, updatedById: user.id } });
     else await this.prisma.systemSetting.create({ data: { companyId: user.companyId, key: "soya.settings", value: value as never, description: "Soya processing settings", createdById: user.id } });
     await this.writeAudit(user, "UPDATE", "SystemSetting", existing?.id ?? "soya.settings", `Set the soya bean moisture limit to ${dto.maxMoisturePercent}%`, context, {});
@@ -256,12 +429,13 @@ export class SoyaProcessingService {
     const [rows, limit] = await Promise.all([
       this.prisma.soyaBeanIntake.findMany({
         where: this.intakeWhere(user, query),
-        include: { product: { select: { name: true, sku: true } }, warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true, code: true } }, moistureReadings: { where: { deletedAt: null }, orderBy: { readAt: "asc" } } },
+        include: { product: { select: { name: true, sku: true, piecesPerUnit: true } }, warehouse: { select: { name: true, code: true } }, productionSite: { select: { name: true, code: true } }, moistureReadings: { where: { deletedAt: null }, orderBy: { readAt: "asc" } } },
         orderBy: { receivedAt: "desc" }
       }),
       this.maxMoisture(user.companyId),
     ]);
-    return { data: rows.map((r) => this.withMoisture(r, limit)) };
+    // One bag of soya beans is 50 kg unless the product says otherwise (piecesPerUnit of 1 is just the column default).
+    return { data: rows.map((r) => ({ ...this.withMoisture(r, limit), kgPerBag: Number(r.product?.piecesPerUnit) > 1 ? Number(r.product?.piecesPerUnit) : 50 })) };
   }
 
   // Quarantines (held = true) or releases the stock lot a delivery created. A held lot is
@@ -457,6 +631,10 @@ export class SoyaProcessingService {
     if (!intake) throw new NotFoundException("Soya bean intake was not found.");
     this.assertProductionSiteAccess(user, intake.productionSiteId);
     this.assertWarehouseAccess(user, intake.warehouseId);
+    const newReceipt = dto.receiptNumber?.toUpperCase();
+    if (newReceipt && newReceipt !== intake.receiptNumber.toUpperCase()) {
+      await this.prisma.stockBatch.updateMany({ where: { companyId: user.companyId, productId: intake.productId, batchNumber: intake.receiptNumber.toUpperCase(), deletedAt: null }, data: { batchNumber: newReceipt } });
+    }
     const data = await this.prisma.soyaBeanIntake.update({
       where: { id },
       data: {
@@ -485,6 +663,10 @@ export class SoyaProcessingService {
     // the previous (opposite) order. Retry still covers whatever risk
     // remains from other transient DB errors.
     await withDbRetry(() => this.prisma.$transaction(async (tx) => {
+      const lots = (await tx.stockBatch.findMany({ where: { companyId: user.companyId, productId: intake.productId, batchNumber: intake.receiptNumber.toUpperCase(), deletedAt: null } })) ?? [];
+      if (lots.some((l) => Number(l.quantityRemaining) + 0.0001 < Number(l.quantityReceived))) {
+        throw new BadRequestException("Cannot delete this intake: some of its beans have already been used (processed, moved or sold). Delete those records first.");
+      }
       const inventory = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: intake.warehouseId, productId: intake.productId, deletedAt: null } });
       if (inventory) {
         // Best-effort retirement of the StockBatch lot this intake created
@@ -546,6 +728,10 @@ export class SoyaProcessingService {
       if (existing) return { data: existing };
     }
     this.assertProductionSiteAccess(user, dto.productionSiteId);
+    // No measured oil: allocate the expected yield of the beans used (12.75% unless the company changed it).
+    const oilMeasured = dto.oilProducedLitres !== undefined && dto.oilProducedLitres !== null;
+    const oilYieldPct = await this.expectedOilYieldPct(user.companyId);
+    const oilProducedLitres = oilMeasured ? dto.oilProducedLitres! : allocatedOilLitres(dto.beansUsedKg, oilYieldPct);
     this.assertWarehouseAccess(user, dto.rawWarehouseId);
     this.assertWarehouseAccess(user, dto.oilWarehouseId);
     this.assertWarehouseAccess(user, dto.cakeWarehouseId);
@@ -576,6 +762,8 @@ export class SoyaProcessingService {
       if (!intake) throw new NotFoundException("Soya bean intake was not found.");
       if (intake.qualityStatus === "REJECTED") throw new BadRequestException(`Delivery ${intake.receiptNumber} was rejected and can't be processed.`);
       preferredReceipt = intake.receiptNumber?.toUpperCase();
+    } else if (dto.beanLotNumber) {
+      preferredReceipt = dto.beanLotNumber.toUpperCase();
     }
     const batchNumber = dto.batchNumber?.toUpperCase() ?? (await nextRef(this.prisma, user.companyId, "SPB"));
     // M10: previously always costed from the most-recently-received intake
@@ -616,7 +804,7 @@ export class SoyaProcessingService {
       if (invUpdate.count === 0) {
         throw new BadRequestException("Soya bean stock was modified concurrently — please retry.");
       }
-      const batch = await tx.soyaProcessingBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, intakeId: dto.intakeId, beanProductId: dto.beanProductId, batchNumber, beansUsedKg: dto.beansUsedKg, processingDate: dto.processingDate ? new Date(dto.processingDate) : new Date(), status: dto.status ?? "POSTED", idempotencyKey: dto.idempotencyKey, createdById: user.id } });
+      const batch = await tx.soyaProcessingBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, intakeId: dto.intakeId, beanProductId: dto.beanProductId, batchNumber, beansUsedKg: dto.beansUsedKg, processingDate: dto.processingDate ? new Date(dto.processingDate) : new Date(), status: dto.status ?? "POSTED", notes: oilMeasured ? undefined : `Oil allocated at ${oilYieldPct}% of the beans (not measured)`, idempotencyKey: dto.idempotencyKey, createdById: user.id } });
       await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.beanProductId, inventoryItemId: beanInventory.id, fromWarehouseId: dto.rawWarehouseId, productionSiteId: site.id, uomId: beanProduct.uomId, movementType: "PRODUCTION_INPUT", quantity: dto.beansUsedKg, unitCost: rawBeanCost / dto.beansUsedKg, referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya beans issued for ${batch.batchNumber}`, createdById: user.id } });
       // Remember exactly which deliveries this run used, so yield can be reported per delivery.
       if (consumed.lots.length) {
@@ -626,19 +814,19 @@ export class SoyaProcessingService {
         await tx.soyaBatchLot.createMany({ data: consumed.lots.map((l) => ({ companyId: user.companyId, productionBatchId: batch.id, intakeId: l.batchNumber ? intakeByReceipt.get(l.batchNumber.toUpperCase()) : undefined, stockBatchId: l.stockBatchId, receiptNumber: l.batchNumber, quantityKg: l.kg, unitCost: l.unitCost })) });
       }
 
-      const oilInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId } }, update: { deletedAt: null, quantityOnHand: { increment: dto.oilProducedLitres }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, uomId: oilProduct.uomId, quantityOnHand: dto.oilProducedLitres, createdById: user.id } });
+      const oilInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId } }, update: { deletedAt: null, quantityOnHand: { increment: oilProducedLitres }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, uomId: oilProduct.uomId, quantityOnHand: oilProducedLitres, createdById: user.id } });
       const cakeInventory = await tx.inventoryItem.upsert({ where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: dto.cakeWarehouseId, productId: dto.cakeProductId } }, update: { deletedAt: null, quantityOnHand: { increment: dto.cakeProducedKg }, updatedById: user.id }, create: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, productId: dto.cakeProductId, uomId: cakeProduct.uomId, quantityOnHand: dto.cakeProducedKg, createdById: user.id } });
-      await tx.soyaOilOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId, quantityLitres: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), createdById: user.id } });
+      await tx.soyaOilOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.oilWarehouseId, productId: dto.oilProductId, quantityLitres: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), createdById: user.id } });
       await tx.soyaCakeOutput.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, warehouseId: dto.cakeWarehouseId, productId: dto.cakeProductId, quantityKg: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), createdById: user.id } });
       // H3: soya never wrote StockBatch rows for its outputs — valuation and
       // expiry-alert logic both derive entirely from summing StockBatch, so
       // every soya oil/cake SKU reported $0 valuation and could never
       // trigger an expiry alert regardless of real stock level or age.
-      await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, inventoryItemId: oilInventory.id, uomId: oilProduct.uomId, batchNumber: `${batchNumber}-OIL`, quantityReceived: dto.oilProducedLitres, quantityRemaining: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), createdById: user.id } });
+      await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, productId: dto.oilProductId, inventoryItemId: oilInventory.id, uomId: oilProduct.uomId, batchNumber: `${batchNumber}-OIL`, quantityReceived: oilProducedLitres, quantityRemaining: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), createdById: user.id } });
       await tx.stockBatch.create({ data: { companyId: user.companyId, branchId: site.branchId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, productId: dto.cakeProductId, inventoryItemId: cakeInventory.id, uomId: cakeProduct.uomId, batchNumber: `${batchNumber}-CAKE`, quantityReceived: dto.cakeProducedKg, quantityRemaining: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), createdById: user.id } });
       await tx.soyaWasteRecord.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, quantityKg: dto.wasteKg ?? Math.max(0, dto.beansUsedKg - dto.cakeProducedKg), reason: "Processing loss", createdById: user.id } });
       await tx.soyaProductionCost.create({ data: { companyId: user.companyId, branchId: site.branchId, productionSiteId: site.id, productionBatchId: batch.id, rawBeanCost, laborCost: dto.laborCost ?? 0, packagingCost: dto.packagingCost ?? 0, overheadCost: dto.overheadCost ?? 0, expectedOilSalesValue: dto.expectedOilSalesValue ?? 0, expectedCakeSalesValue: dto.expectedCakeSalesValue ?? 0, createdById: user.id } });
-      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.oilProductId, inventoryItemId: oilInventory.id, toWarehouseId: dto.oilWarehouseId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, uomId: oilProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: dto.oilProducedLitres, unitCost: (dto.oilProducedLitres > 0 ? oilCost / dto.oilProducedLitres : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya oil output from ${batch.batchNumber}`, createdById: user.id } });
+      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.oilProductId, inventoryItemId: oilInventory.id, toWarehouseId: dto.oilWarehouseId, warehouseId: dto.oilWarehouseId, productionSiteId: site.id, uomId: oilProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: oilProducedLitres, unitCost: (oilProducedLitres > 0 ? oilCost / oilProducedLitres : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya oil output from ${batch.batchNumber}`, createdById: user.id } });
       await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: site.branchId, productId: dto.cakeProductId, inventoryItemId: cakeInventory.id, toWarehouseId: dto.cakeWarehouseId, warehouseId: dto.cakeWarehouseId, productionSiteId: site.id, uomId: cakeProduct.uomId, movementType: "PRODUCTION_OUTPUT", quantity: dto.cakeProducedKg, unitCost: (dto.cakeProducedKg > 0 ? cakeCost / dto.cakeProducedKg : 0), referenceType: "SoyaProcessingBatch", referenceId: batch.id, notes: `Soya cake output from ${batch.batchNumber}`, createdById: user.id } });
       return batch;
       }), { label: "SoyaProcessingService.createBatch" });
@@ -712,7 +900,7 @@ export class SoyaProcessingService {
         const inv = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, deletedAt: null } });
         // Lock order: StockBatch lot first, then the guarded InventoryItem
         // decrement — see createBatch above for why.
-        await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, batchNumber: `${batch.batchNumber}-OIL`, quantityRemaining: { gte: qty } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: qty } } });
+        await this.withdrawFromLotsTx(tx, user.companyId, output.warehouseId, output.productId, `${batch.batchNumber}-OIL`, qty);
         const guarded = inv ? await tx.inventoryItem.updateMany({ where: { id: inv.id, quantityOnHand: { gte: qty } }, data: { quantityOnHand: { decrement: qty }, updatedById: user.id } }) : { count: 0 };
         if (guarded.count === 0) throw new BadRequestException("Cannot delete this batch — its oil output has already moved on (transferred or sold), so reversing it would drive inventory negative.");
         await tx.soyaOilOutput.update({ where: { id: output.id }, data: { deletedAt: new Date() } });
@@ -723,7 +911,7 @@ export class SoyaProcessingService {
         const inv = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, deletedAt: null } });
         // Lock order: StockBatch lot first, then the guarded InventoryItem
         // decrement — see createBatch above for why.
-        await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: output.warehouseId, productId: output.productId, batchNumber: `${batch.batchNumber}-CAKE`, quantityRemaining: { gte: qty } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: qty } } });
+        await this.withdrawFromLotsTx(tx, user.companyId, output.warehouseId, output.productId, `${batch.batchNumber}-CAKE`, qty);
         const guarded = inv ? await tx.inventoryItem.updateMany({ where: { id: inv.id, quantityOnHand: { gte: qty } }, data: { quantityOnHand: { decrement: qty }, updatedById: user.id } }) : { count: 0 };
         if (guarded.count === 0) throw new BadRequestException("Cannot delete this batch — its cake output has already moved on (transferred or sold), so reversing it would drive inventory negative.");
         await tx.soyaCakeOutput.update({ where: { id: output.id }, data: { deletedAt: new Date() } });
@@ -875,9 +1063,9 @@ export class SoyaProcessingService {
     // then InventoryItem — see deleteIntake above for why.
     await withDbRetry(() => this.prisma.$transaction(async (tx) => {
       const destination = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: transfer.toWarehouseId, productId: transfer.productId, deletedAt: null } });
-      // Best-effort retirement of the destination StockBatch lot this
-      // transfer created (H3) — see the equivalent note in deleteIntake.
-      await tx.stockBatch.updateMany({ where: { companyId: user.companyId, warehouseId: transfer.toWarehouseId, productId: transfer.productId, batchNumber: `${transfer.id}-TRF`, quantityRemaining: { gte: quantity } }, data: { deletedAt: new Date(), quantityRemaining: { decrement: quantity } } });
+      // Take the stock back off the destination's lots, retiring the lot this
+      // transfer created (H3).
+      await this.withdrawFromLotsTx(tx, user.companyId, transfer.toWarehouseId, transfer.productId, `${transfer.id}-TRF`, quantity);
       const guarded = destination ? await tx.inventoryItem.updateMany({ where: { id: destination.id, quantityOnHand: { gte: quantity } }, data: { quantityOnHand: { decrement: quantity }, updatedById: user.id } }) : { count: 0 };
       if (guarded.count === 0) {
         throw new BadRequestException("Cannot delete this transfer — the destination stock has already moved on, so reversing it would drive inventory negative.");
@@ -887,6 +1075,7 @@ export class SoyaProcessingService {
       if (source) {
         await tx.inventoryItem.update({ where: { id: source.id }, data: { quantityOnHand: { increment: quantity }, updatedById: user.id } });
       }
+      await this.returnToLots(tx, user.companyId, transfer.fromWarehouseId, transfer.productId, quantity);
 
       // Retire this record's own movements instead of posting reversals —
       // see deleteIntake.
@@ -974,6 +1163,7 @@ export class SoyaProcessingService {
       if (inventory) {
         await tx.inventoryItem.update({ where: { id: inventory.id }, data: { quantityOnHand: { increment: quantity }, updatedById: user.id } });
       }
+      await this.returnToLots(tx, user.companyId, sale.warehouseId, sale.productId, quantity);
       // Retire this record's own movements instead of posting reversals —
       // see deleteIntake.
       await tx.stockMovement.updateMany({ where: { companyId: user.companyId, referenceType: "SoyaSalesLink", referenceId: id, deletedAt: null }, data: { deletedAt: new Date() } });
@@ -981,6 +1171,193 @@ export class SoyaProcessingService {
     });
     await this.writeAudit(user, "DELETE", "SoyaSalesLink", id, `Deleted soya sale to ${sale.customerName}`, context, { branchId: sale.branchId, warehouseId: sale.warehouseId, productionSiteId: sale.productionSiteId });
     return { data: { id } };
+  }
+
+  // Weekly (or any period) production & stock report for soya: beans in, beans processed, oil and cake out,
+  // where the output went, what is in store, quality and cost. Same idea as the feed mill report.
+  // 1 litre of oil = 1 kg, so oil and cake can be added together as kg.
+  async weeklyReport(user: AuthenticatedUser, rawQuery: SoyaQueryDto) {
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const addDays = (s: string, n: number) => iso(new Date(new Date(`${s.slice(0, 10)}T00:00:00Z`).getTime() + n * 86400000));
+    const now = iso(new Date());
+    const monday = addDays(now, -((new Date(`${now}T00:00:00Z`).getUTCDay() + 6) % 7));
+    const startDate = (rawQuery.startDate ?? monday).slice(0, 10);
+    const endDate = (rawQuery.endDate ?? addDays(monday, 6)).slice(0, 10);
+    const days = Math.max(1, Math.round((new Date(`${endDate}T00:00:00Z`).getTime() - new Date(`${startDate}T00:00:00Z`).getTime()) / 86400000) + 1);
+    const periodQuery = (s: string, e: string): SoyaQueryDto => ({ branchId: rawQuery.branchId, productionSiteId: rawQuery.productionSiteId, startDate: s, endDate: `${e}T23:59:59.999Z` });
+    const q = periodQuery(startDate, endDate);
+    const prevQ = periodQuery(addDays(startDate, -days), addDays(startDate, -1));
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const pct = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : null);
+
+    const totalsFor = async (pq: SoyaQueryDto) => {
+      const rel = { productionBatch: this.dateRange(pq, "processingDate") };
+      const [dl, pr, oil, cake, waste, sal] = await Promise.all([
+        this.prisma.soyaBeanIntake.aggregate({ where: this.intakeWhere(user, pq), _sum: { quantityKg: true, totalCost: true } }),
+        this.prisma.soyaProcessingBatch.aggregate({ where: this.batchWhere(user, pq), _sum: { beansUsedKg: true }, _count: { _all: true } }),
+        this.prisma.soyaOilOutput.aggregate({ where: { ...this.outputWhere(user, pq), ...rel }, _sum: { quantityLitres: true } }),
+        this.prisma.soyaCakeOutput.aggregate({ where: { ...this.outputWhere(user, pq), ...rel }, _sum: { quantityKg: true } }),
+        this.prisma.soyaWasteRecord.aggregate({ where: { ...this.outputWhere(user, pq), ...rel }, _sum: { quantityKg: true } }),
+        this.prisma.soyaSalesLink.aggregate({ where: { ...this.salesWhere(user, pq), ...this.dateRange(pq, "saleDate") }, _sum: { totalAmount: true } })
+      ]);
+      return {
+        deliveredKg: Number(dl._sum.quantityKg ?? 0), deliveredCost: Number(dl._sum.totalCost ?? 0), processedKg: Number(pr._sum.beansUsedKg ?? 0), batches: pr._count._all,
+        oilL: Number(oil._sum.quantityLitres ?? 0), cakeKg: Number(cake._sum.quantityKg ?? 0), wasteKg: Number(waste._sum.quantityKg ?? 0), salesAmount: Number(sal._sum.totalAmount ?? 0)
+      };
+    };
+
+    const rel = { productionBatch: this.dateRange(q, "processingDate") };
+    const [cur, prev, expectedPct, deliveries, batches, sales, transfers, costs, qcGroups, stockNow, pendingTransfers] = await Promise.all([
+      totalsFor(q),
+      totalsFor(prevQ),
+      this.expectedOilYieldPct(user.companyId),
+      this.prisma.soyaBeanIntake.findMany({ where: this.intakeWhere(user, q), include: { warehouse: { select: { name: true } } }, orderBy: { receivedAt: "asc" } }),
+      this.prisma.soyaProcessingBatch.findMany({ where: this.batchWhere(user, q), include: { oilOutputs: { select: { quantityLitres: true } }, cakeOutputs: { select: { quantityKg: true } }, wasteRecords: { select: { quantityKg: true } }, costs: true }, orderBy: { processingDate: "asc" } }),
+      this.prisma.soyaSalesLink.findMany({ where: { ...this.salesWhere(user, q), ...this.dateRange(q, "saleDate") }, select: { outputType: true, quantity: true, unitPrice: true, totalAmount: true, customerName: true, saleDate: true } }),
+      this.prisma.soyaInternalTransfer.findMany({ where: { ...this.transferWhere(user, q), status: { not: "CANCELLED" } }, select: { outputType: true, quantity: true, transferDate: true, toWarehouse: { select: { id: true, name: true, type: true } } } }),
+      this.prisma.soyaProductionCost.findMany({ where: { ...this.outputWhere(user, q), ...rel }, select: { rawBeanCost: true, laborCost: true, packagingCost: true, overheadCost: true, expectedOilSalesValue: true, expectedCakeSalesValue: true } }),
+      this.prisma.soyaQualityCheck.groupBy({ by: ["status"], where: { ...this.outputWhere(user, {}), ...this.dateRange(q, "checkedAt") }, _count: { status: true } }),
+      this.stockNowSnapshot(user),
+      this.prisma.soyaInternalTransfer.count({ where: { ...this.transferWhere(user, {}), status: "PENDING" } })
+    ]);
+
+    // Daily rows for every day of the period.
+    const daily = Array.from({ length: days }, (_, i) => addDays(startDate, i)).map((date) => ({ date, deliveredKg: 0, processedKg: 0, oilL: 0, cakeKg: 0, wasteKg: 0, soldOilL: 0, soldCakeKg: 0, salesAmount: 0, batches: 0 }));
+    const dayRow = (d: Date) => daily.find((r) => r.date === iso(d));
+    for (const i of deliveries) { const r = dayRow(i.receivedAt); if (r) r.deliveredKg += Number(i.quantityKg); }
+    for (const b of batches) {
+      const r = dayRow(b.processingDate); if (!r) continue;
+      r.batches += 1; r.processedKg += Number(b.beansUsedKg);
+      r.oilL += b.oilOutputs.reduce((s, o) => s + Number(o.quantityLitres), 0);
+      r.cakeKg += b.cakeOutputs.reduce((s, c) => s + Number(c.quantityKg), 0);
+      r.wasteKg += b.wasteRecords.reduce((s, w) => s + Number(w.quantityKg), 0);
+    }
+    for (const s of sales) { const r = dayRow(s.saleDate); if (!r) continue; if (s.outputType === "OIL") r.soldOilL += Number(s.quantity); else r.soldCakeKg += Number(s.quantity); r.salesAmount += Number(s.totalAmount); }
+
+    // Where the output went.
+    const destMap = new Map<string, { warehouseId: string; warehouseName: string; kind: string; oilL: number; cakeKg: number; count: number }>();
+    const sent = { OIL: { feedRoom: 0, other: 0 }, CAKE: { feedRoom: 0, other: 0 } };
+    for (const t of transfers) {
+      const kind = this.warehouseKind(t.toWarehouse);
+      const qty = Number(t.quantity);
+      const d = destMap.get(t.toWarehouse.id) ?? { warehouseId: t.toWarehouse.id, warehouseName: t.toWarehouse.name, kind, oilL: 0, cakeKg: 0, count: 0 };
+      if (t.outputType === "OIL") d.oilL += qty; else d.cakeKg += qty;
+      d.count += 1; destMap.set(t.toWarehouse.id, d);
+      sent[t.outputType][kind === "FEED_ROOM" ? "feedRoom" : "other"] += qty;
+    }
+    const soldBy = (type: "OIL" | "CAKE") => {
+      const rows = sales.filter((s) => s.outputType === type);
+      const qty = rows.reduce((a, r) => a + Number(r.quantity), 0);
+      const amount = rows.reduce((a, r) => a + Number(r.totalAmount), 0);
+      return { qty: r1(qty), amount: r2(amount), avgPrice: qty > 0 ? r2(amount / qty) : 0, count: rows.length };
+    };
+    const customers = new Map<string, { customer: string; oilL: number; cakeKg: number; amount: number; sales: number }>();
+    for (const s of sales) {
+      const c = customers.get(s.customerName) ?? { customer: s.customerName, oilL: 0, cakeKg: 0, amount: 0, sales: 0 };
+      if (s.outputType === "OIL") c.oilL += Number(s.quantity); else c.cakeKg += Number(s.quantity);
+      c.amount += Number(s.totalAmount); c.sales += 1; customers.set(s.customerName, c);
+    }
+
+    const costSum = (k: "rawBeanCost" | "laborCost" | "packagingCost" | "overheadCost") => costs.reduce((a, c) => a + Number(c[k]), 0);
+    const totalCost = costSum("rawBeanCost") + costSum("laborCost") + costSum("packagingCost") + costSum("overheadCost");
+    const expectedSales = costs.reduce((a, c) => a + Number(c.expectedOilSalesValue) + Number(c.expectedCakeSalesValue), 0);
+    const qc = { passed: 0, pending: 0, failed: 0 };
+    for (const g of qcGroups) { if (g.status === "PENDING") qc.pending += g._count.status; else if (g.status === "REJECTED") qc.failed += g._count.status; else qc.passed += g._count.status; }
+    const deliveryQuality = { accepted: 0, pending: 0, rejected: 0 };
+    for (const d of deliveries) { if (d.qualityStatus === "PENDING") deliveryQuality.pending++; else if (d.qualityStatus === "REJECTED") deliveryQuality.rejected++; else deliveryQuality.accepted++; }
+
+    const expectedOilL = r1((cur.processedKg * expectedPct) / 100);
+    const oilVariancePct = expectedOilL > 0 ? r1(((cur.oilL - expectedOilL) / expectedOilL) * 100) : null;
+    const wastePct = cur.processedKg > 0 ? r1((cur.wasteKg / cur.processedKg) * 100) : 0;
+    const avgDailyProcessed = cur.processedKg / days;
+    const daysOfBeans = avgDailyProcessed > 0 ? r1(stockNow.beans.total / avgDailyProcessed) : null;
+
+    const insights: Array<{ level: "critical" | "warning" | "info" | "good"; text: string }> = [];
+    if (cur.batches === 0) insights.push({ level: "info", text: "No beans were processed in this period." });
+    if (oilVariancePct !== null) {
+      if (oilVariancePct < -5) insights.push({ level: "warning", text: `Oil is ${Math.abs(oilVariancePct)}% below the ${expectedPct}% expectation (${r1(cur.oilL)} L against ${expectedOilL} L expected).` });
+      else insights.push({ level: "good", text: `Oil is on target: ${r1(cur.oilL)} L against ${expectedOilL} L expected at ${expectedPct}% of beans processed.` });
+    }
+    if (deliveryQuality.pending > 0) insights.push({ level: "warning", text: `${deliveryQuality.pending} bean deliver${deliveryQuality.pending === 1 ? "y is" : "ies are"} still waiting for a moisture decision.` });
+    if (wastePct > 3) insights.push({ level: "warning", text: `Waste is ${wastePct}% of the beans processed.` });
+    if (daysOfBeans !== null && daysOfBeans < 7) insights.push({ level: daysOfBeans < 3 ? "critical" : "warning", text: `Beans in store cover about ${daysOfBeans} days at this period's processing rate.` });
+    if (pendingTransfers > 0) insights.push({ level: "info", text: `${pendingTransfers} transfer${pendingTransfers === 1 ? " is" : "s are"} still pending.` });
+    if (qc.pending > 0) insights.push({ level: "info", text: `${qc.pending} quality check${qc.pending === 1 ? "" : "s"} awaiting sign-off.` });
+
+    return {
+      data: {
+        period: { startDate, endDate, days },
+        expectedOilYieldPct: expectedPct,
+        summary: {
+          deliveries: deliveries.length, deliveredKg: r1(cur.deliveredKg), deliveredCost: r2(cur.deliveredCost), batches: cur.batches, processedKg: r1(cur.processedKg),
+          oilL: r1(cur.oilL), expectedOilL, oilVarianceL: r1(cur.oilL - expectedOilL), oilVariancePct, oilYieldPct: cur.processedKg > 0 ? r1((cur.oilL / cur.processedKg) * 100) : 0,
+          cakeKg: r1(cur.cakeKg), cakeYieldPct: cur.processedKg > 0 ? r1((cur.cakeKg / cur.processedKg) * 100) : 0, wasteKg: r1(cur.wasteKg), wastePct,
+          beansInStoreKg: stockNow.beans.total, oilInStoreL: stockNow.oil.total, cakeInStoreKg: stockNow.cake.total,
+          salesAmount: r2(cur.salesAmount), avgDailyProcessedKg: r1(avgDailyProcessed), daysOfBeans
+        },
+        comparison: {
+          deliveredKgChangePct: pct(cur.deliveredKg, prev.deliveredKg), processedKgChangePct: pct(cur.processedKg, prev.processedKg), oilChangePct: pct(cur.oilL, prev.oilL),
+          cakeChangePct: pct(cur.cakeKg, prev.cakeKg), wasteChangePct: pct(cur.wasteKg, prev.wasteKg), salesChangePct: pct(cur.salesAmount, prev.salesAmount)
+        },
+        flow: {
+          oil: { producedL: r1(cur.oilL), soldL: soldBy("OIL").qty, soldAmount: soldBy("OIL").amount, toFeedRoomL: r1(sent.OIL.feedRoom), toOtherStoresL: r1(sent.OIL.other), inStoreL: stockNow.oil.total },
+          cake: { producedKg: r1(cur.cakeKg), soldKg: soldBy("CAKE").qty, soldAmount: soldBy("CAKE").amount, toFeedRoomKg: r1(sent.CAKE.feedRoom), toOtherStoresKg: r1(sent.CAKE.other), inStoreKg: stockNow.cake.total }
+        },
+        sales: { oil: soldBy("OIL"), cake: soldBy("CAKE"), totalAmount: r2(cur.salesAmount), customers: [...customers.values()].sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, oilL: r1(c.oilL), cakeKg: r1(c.cakeKg), amount: r2(c.amount) })) },
+        transferDestinations: [...destMap.values()].sort((a, b) => (b.oilL + b.cakeKg) - (a.oilL + a.cakeKg)).map((d) => ({ ...d, oilL: r1(d.oilL), cakeKg: r1(d.cakeKg) })),
+        stockNow,
+        daily: daily.map((d) => ({ ...d, deliveredKg: r1(d.deliveredKg), processedKg: r1(d.processedKg), oilL: r1(d.oilL), cakeKg: r1(d.cakeKg), wasteKg: r1(d.wasteKg), soldOilL: r1(d.soldOilL), soldCakeKg: r1(d.soldCakeKg), salesAmount: r2(d.salesAmount) })),
+        deliveries: deliveries.map((d) => ({ id: d.id, receivedAt: d.receivedAt, receiptNumber: d.receiptNumber, supplierName: d.supplierName, warehouse: d.warehouse.name, quantityKg: Number(d.quantityKg), unitCost: Number(d.unitCost), totalCost: Number(d.totalCost), moisturePercent: d.moisturePercent === null ? null : Number(d.moisturePercent), qualityStatus: d.qualityStatus })),
+        batches: batches.map((b) => {
+          const oil = b.oilOutputs.reduce((s, o) => s + Number(o.quantityLitres), 0);
+          const used = Number(b.beansUsedKg);
+          const expected = (used * expectedPct) / 100;
+          return { id: b.id, batchNumber: b.batchNumber, processingDate: b.processingDate, status: b.status, beansUsedKg: r1(used), oilL: r1(oil), expectedOilL: r1(expected), oilVarianceL: r1(oil - expected), cakeKg: r1(b.cakeOutputs.reduce((s, c) => s + Number(c.quantityKg), 0)), wasteKg: r1(b.wasteRecords.reduce((s, w) => s + Number(w.quantityKg), 0)) };
+        }),
+        quality: { deliveries: deliveryQuality, batchChecks: { ...qc, total: qc.passed + qc.pending + qc.failed, passRatePct: qc.passed + qc.failed > 0 ? Math.round((qc.passed / (qc.passed + qc.failed)) * 100) : null } },
+        costs: { beans: r2(costSum("rawBeanCost")), labor: r2(costSum("laborCost")), packaging: r2(costSum("packagingCost")), overhead: r2(costSum("overheadCost")), total: r2(totalCost), expectedSales: r2(expectedSales), profitMarginPct: this.margin(expectedSales, totalCost) },
+        insights
+      }
+    };
+  }
+
+  async weeklyReportCsv(user: AuthenticatedUser, query: SoyaQueryDto, context: RequestContext) {
+    const { data } = await this.weeklyReport(user, query);
+    const s = data.summary;
+    const r = (n: number) => Math.round(n * 10) / 10;
+    const rows: Array<Array<string | number>> = [
+      ["Soya Processing Report", `${data.period.startDate} to ${data.period.endDate}`],
+      [],
+      ["SUMMARY (1 bag = 50 kg, 1 litre of oil = 1 kg)"],
+      ["Beans delivered (kg)", s.deliveredKg], ["Beans delivered (bags)", r(s.deliveredKg / 50)], ["Bean cost (GHS)", s.deliveredCost],
+      ["Beans processed (kg)", s.processedKg], ["Batches", s.batches],
+      ["Oil produced (L)", s.oilL], [`Expected oil at ${data.expectedOilYieldPct}% (L)`, s.expectedOilL], ["Oil variance (L)", s.oilVarianceL], ["Oil yield %", s.oilYieldPct],
+      ["Cake produced (kg)", s.cakeKg], ["Cake produced (bags)", r(s.cakeKg / 50)], ["Cake yield %", s.cakeYieldPct], ["Waste (kg)", s.wasteKg], ["Waste %", s.wastePct],
+      ["Beans in store now (kg)", s.beansInStoreKg], ["Oil in store now (L)", s.oilInStoreL], ["Cake in store now (kg)", s.cakeInStoreKg], ["Sales (GHS)", s.salesAmount],
+      [],
+      ["WHERE THE OUTPUT WENT"],
+      ["", "Produced", "Sold", "Sold GHS", "To feed room", "To other stores", "In store now"],
+      ["Oil (L)", data.flow.oil.producedL, data.flow.oil.soldL, data.flow.oil.soldAmount, data.flow.oil.toFeedRoomL, data.flow.oil.toOtherStoresL, data.flow.oil.inStoreL],
+      ["Cake (kg)", data.flow.cake.producedKg, data.flow.cake.soldKg, data.flow.cake.soldAmount, data.flow.cake.toFeedRoomKg, data.flow.cake.toOtherStoresKg, data.flow.cake.inStoreKg],
+      [],
+      ["TRANSFERS BY DESTINATION"], ["Warehouse", "Type", "Oil L", "Cake kg", "Transfers"],
+      ...data.transferDestinations.map((d) => [d.warehouseName, d.kind === "FEED_ROOM" ? "Feed room" : "Store", d.oilL, d.cakeKg, d.count]),
+      [],
+      ["SALES BY CUSTOMER"], ["Customer", "Oil L", "Cake kg", "Amount GHS", "Sales"],
+      ...data.sales.customers.map((c) => [c.customer, c.oilL, c.cakeKg, c.amount, c.sales]),
+      [],
+      ["BEAN DELIVERIES"], ["Date", "Receipt", "Supplier", "Warehouse", "Bags", "Kg", "Cost per bag", "Cost per kg", "Total cost", "Moisture %", "Status"],
+      ...data.deliveries.map((d) => [String(d.receivedAt).slice(0, 10), d.receiptNumber, d.supplierName, d.warehouse, r(d.quantityKg / 50), d.quantityKg, r(d.unitCost * 50), d.unitCost, d.totalCost, d.moisturePercent ?? "", d.qualityStatus]),
+      [],
+      ["BATCHES"], ["Batch", "Date", "Beans used kg", "Oil L", "Expected oil L", "Variance L", "Cake kg", "Waste kg", "Status"],
+      ...data.batches.map((b) => [b.batchNumber, String(b.processingDate).slice(0, 10), b.beansUsedKg, b.oilL, b.expectedOilL, b.oilVarianceL, b.cakeKg, b.wasteKg, b.status]),
+      [],
+      ["DAILY"], ["Date", "Delivered kg", "Processed kg", "Oil L", "Cake kg", "Waste kg", "Oil sold L", "Cake sold kg", "Sales GHS"],
+      ...data.daily.map((d) => [d.date, d.deliveredKg, d.processedKg, d.oilL, d.cakeKg, d.wasteKg, d.soldOilL, d.soldCakeKg, d.salesAmount])
+    ];
+    await this.audit.write({ companyId: user.companyId, actorUserId: user.id, action: "EXPORT", entityType: "Report", entityId: "soya-processing.weekly", summary: `Exported soya report ${data.period.startDate} to ${data.period.endDate}`, ipAddress: context.ipAddress, userAgent: context.userAgent });
+    return rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
   }
 
   async reportCsv(user: AuthenticatedUser, query: SoyaQueryDto, context: RequestContext) {
@@ -1098,50 +1475,43 @@ export class SoyaProcessingService {
   // as accurate as the lot history it has, which improves automatically as
   // older un-batched stock sells through and is replaced by batched stock.
   // Like consumeStockBatchesFifo but returns WHICH lot (bean delivery) was used and how many kg.
-  // One run uses ONE delivery, so that delivery's oil and cake are measured, not estimated:
-  //  - a delivery chosen on the form is used on its own (an error says how much it has left if short);
-  //  - with none chosen, the oldest delivery that can cover the whole run is used;
-  //  - only when no single delivery can cover it (or old stock has no lot record) does it fall back
-  //    to oldest-first across lots.
+  // All usable beans in the store are one pool, so no delivery is left with a stranded remainder:
+  //  - oldest delivery first, carrying straight on into the next one until the run is covered;
+  //  - a delivery chosen on the form is used first, then the others oldest-first if it is not enough;
+  //  - nothing is ever written off: whatever is left stays in the store for the next run.
   // Lots on hold (moisture above the limit, or rejected) are never used.
   private async consumeBeanLots(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number, chosenReceipt?: string) {
-    let remaining = quantity;
+    // Stock is kept to 4 decimals: rounding each step stops floating point dust being left behind on a lot.
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    let remaining = exact(quantity);
     let costTotal = 0;
     let costedQty = 0;
     const used: { stockBatchId: string; batchNumber?: string; kg: number; unitCost: number }[] = [];
+    // A lot that still holds beans is usable even if an earlier reversal left it marked as used up.
     let batches = await tx.stockBatch.findMany({
-      where: { companyId, warehouseId, productId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
+      where: { companyId, warehouseId, productId, quantityRemaining: { gt: 0 }, status: { in: ["AVAILABLE", "CONSUMED"] }, deletedAt: null },
       orderBy: { createdAt: "asc" }
     });
-    const round = (n: number) => Math.round(n * 100) / 100;
 
     if (chosenReceipt) {
+      const mine = (l: { batchNumber: string | null }) => (l.batchNumber ?? "").toUpperCase() === chosenReceipt;
       const own = await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, batchNumber: chosenReceipt, deletedAt: null } });
-      if (own.length > 0) {
-        const availKg = own.filter((l) => l.status === "AVAILABLE").reduce((a, l) => a + Number(l.quantityRemaining), 0);
-        const heldKg = own.filter((l) => l.status === "QUARANTINED").reduce((a, l) => a + Number(l.quantityRemaining), 0);
-        if (availKg + 0.0001 < quantity) {
-          if (availKg === 0 && heldKg > 0) {
-            throw new BadRequestException(`Delivery ${chosenReceipt} is on hold (moisture above the limit, or rejected). Accept or reject it under Soya, Delivery analysis first.`);
-          }
-          throw new BadRequestException(`Delivery ${chosenReceipt} has only ${round(availKg)} kg left. Record ${round(availKg)} kg as this run, and the rest as a separate run from the next delivery, so each delivery's oil and cake stay separate.`);
-        }
-        batches = batches.filter((l) => (l.batchNumber ?? "").toUpperCase() === chosenReceipt);
+      const onHold = own.some((l) => l.status === "QUARANTINED" && Number(l.quantityRemaining) > 0);
+      if (onHold && !batches.some(mine)) {
+        throw new BadRequestException(`Delivery ${chosenReceipt} is on hold (moisture above the limit, or rejected). Accept or reject it under Soya, Delivery analysis first.`);
       }
-    } else {
-      // No delivery chosen: use the oldest single delivery that can cover the whole run.
-      const single = batches.find((l) => Number(l.quantityRemaining) + 0.0001 >= quantity);
-      if (single) batches = [single];
+      batches = [...batches.filter(mine), ...batches.filter((l) => !mine(l))];
     }
 
     for (const sb of batches) {
       if (remaining <= 0) break;
-      const consumed = Math.min(remaining, Number(sb.quantityRemaining));
+      const consumed = exact(Math.min(remaining, Number(sb.quantityRemaining)));
+      if (consumed <= 0) continue;
       const batchUpdate = await tx.stockBatch.updateMany({ where: { id: sb.id, quantityRemaining: { gte: consumed } }, data: { quantityRemaining: { decrement: consumed } } });
       if (batchUpdate.count === 0) continue;
       costTotal += consumed * Number(sb.unitCost);
       costedQty += consumed;
-      remaining -= consumed;
+      remaining = exact(remaining - consumed);
       used.push({ stockBatchId: sb.id, batchNumber: sb.batchNumber ?? undefined, kg: consumed, unitCost: Number(sb.unitCost ?? 0) });
     }
     if (remaining > 0.0001) {
@@ -1152,6 +1522,41 @@ export class SoyaProcessingService {
       }
     }
     return { costTotal, costedQty, lots: used };
+  }
+
+  /** Puts stock back on the lots it was taken from: the most recently drawn-down first, never above what each received. */
+  private async returnToLots(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number) {
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    let left = exact(quantity);
+    const lots = (await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, deletedAt: null }, orderBy: { createdAt: "desc" } })) ?? [];
+    for (const lot of lots) {
+      if (left <= 0) break;
+      const back = exact(Math.min(left, Number(lot.quantityReceived) - Number(lot.quantityRemaining)));
+      if (!(back > 0)) continue;
+      await tx.stockBatch.updateMany({ where: { id: lot.id }, data: { quantityRemaining: { increment: back }, ...(lot.status === "CONSUMED" ? { status: "AVAILABLE" as const } : {}) } });
+      left = exact(left - back);
+    }
+  }
+
+  // Undoing an entry takes its quantity off the stock lots: its own lot first,
+  // then the oldest others for any part already moved on. Without that last step
+  // the on-hand figure dropped while the lots did not. Takes what there is; the
+  // caller's on-hand guard decides whether the delete is allowed at all.
+  private async withdrawFromLotsTx(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, ownLotNumber: string, quantity: number) {
+    const exact = (n: number) => Math.round(n * 10_000) / 10_000;
+    const lots = await tx.stockBatch.findMany({ where: { companyId, warehouseId, productId, deletedAt: null }, orderBy: { createdAt: "asc" } });
+    const own = lots.find((l) => l.batchNumber === ownLotNumber);
+    const others = lots.filter((l) => l !== own && (l.status === "AVAILABLE" || l.status === "CONSUMED"));
+    let left = exact(quantity);
+    for (const lot of own ? [own, ...others] : others) {
+      const take = exact(Math.min(left, Number(lot.quantityRemaining)));
+      if (take > 0) {
+        const updated = await tx.stockBatch.updateMany({ where: { id: lot.id, quantityRemaining: { gte: take } }, data: { quantityRemaining: { decrement: take } } });
+        if (updated.count === 0) throw new BadRequestException("Soya stock was modified concurrently — please retry.");
+        left = exact(left - take);
+      }
+    }
+    if (own) await tx.stockBatch.updateMany({ where: { id: own.id }, data: { deletedAt: new Date() } });
   }
 
   private async consumeStockBatchesFifo(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantity: number) {

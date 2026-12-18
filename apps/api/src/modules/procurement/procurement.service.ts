@@ -34,6 +34,7 @@ import {
   UpdatePurchaseOrderDto,
   UpdateSupplierDto,
 } from "./dto/procurement.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -351,7 +352,7 @@ export class ProcurementService {
     const row = await this.prisma.purchaseRequest.findFirst({ where: { id, companyId: user.companyId, deletedAt: null } });
     if (!row) throw new NotFoundException("Purchase Request not found");
     if (row.status !== "SUBMITTED") throw new BadRequestException("Only SUBMITTED requests can be approved");
-    if (row.createdById === user.id && (await this.requiresSeparateApprover(user.companyId))) {
+    if (row.createdById === user.id && !mayApproveOwnWork(user) && (await this.requiresSeparateApprover(user.companyId))) {
       throw new ForbiddenException(
         "You cannot approve a purchase request you created yourself. If one person runs procurement here, an admin can turn off \"require a separate procurement approver\" under Settings → User Access."
       );
@@ -583,7 +584,7 @@ export class ProcurementService {
     const row = await this.prisma.purchaseOrder.findFirst({ where: { id, companyId: user.companyId, deletedAt: null } });
     if (!row) throw new NotFoundException("Purchase Order not found");
     if (row.status !== "PENDING_APPROVAL") throw new BadRequestException("Only PENDING_APPROVAL orders can be approved");
-    if (row.createdById === user.id && (await this.requiresSeparateApprover(user.companyId))) {
+    if (row.createdById === user.id && !mayApproveOwnWork(user) && (await this.requiresSeparateApprover(user.companyId))) {
       throw new ForbiddenException(
         "You cannot approve a purchase order you created yourself. If one person runs procurement here, an admin can turn off \"require a separate procurement approver\" under Settings → User Access."
       );

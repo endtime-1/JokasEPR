@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowLeftRight, BellRing, Bird, Boxes, ChartBar, CircleCheckBig, ClipboardList, Factory, FileDown, FileText,
+  ArrowLeftRight, BellRing, Bird, BookOpen, Boxes, ChartBar, CircleCheckBig, ClipboardList, Factory, FileDown, FileText,
   FlaskConical, HeartPulse, LayoutDashboard, MapPinned, PackageSearch, Receipt, ShoppingBag, ShoppingCart, Sprout, Store,
   Target, Truck, Users, Bot, Wallet, Wrench, Cpu, CalendarClock
 } from "lucide-react";
@@ -14,7 +14,7 @@ export const POULTRY_GROUPS: ModuleNavGroup[] = [
     { href: "/poultry", label: "Dashboard", exact: true }, { href: "/poultry/farms", label: "Farm overview" },
     { href: "/poultry/houses", label: "Houses & pens" }, { href: "/poultry/batches", label: "Batches" } ] },
   { label: "Operations", icon: ClipboardList, items: [
-    { href: "/poultry/daily-records", label: "Daily entry" }, { href: "/poultry/feed-store", label: "Feed store" } ] },
+    { href: "/poultry/daily-records", label: "Daily entry" }, { href: "/poultry/recount", label: "Bird recount" }, { href: "/poultry/feed-store", label: "Feed store" } ] },
   // Day-to-day logging goes through Daily entry; these are for reviewing or fixing one kind of record.
   { label: "Records", icon: FileText, items: [
     { href: "/poultry/egg-production", label: "Egg records" }, { href: "/poultry/feed-consumption", label: "Feed records" },
@@ -28,7 +28,7 @@ export const POULTRY_GROUPS: ModuleNavGroup[] = [
 
 export const INVENTORY_GROUPS: ModuleNavGroup[] = [
   { label: "Overview", icon: LayoutDashboard, items: [
-    { href: "/inventory", label: "Dashboard", exact: true }, { href: "/inventory/items", label: "Items" }, { href: "/inventory/movements", label: "Movements" } ] },
+    { href: "/inventory", label: "Dashboard", exact: true }, { href: "/inventory/items", label: "Items" }, { href: "/inventory/movements", label: "Movements" }, { href: "/inventory/stock-ledger", label: "Stock ledger" } ] },
   { label: "Operations", icon: ArrowLeftRight, items: [
     { href: "/inventory/stock-in", label: "Stock in" }, { href: "/inventory/stock-out", label: "Stock out" },
     { href: "/inventory/transfers", label: "Transfers" }, { href: "/inventory/adjustments", label: "Adjustments" } ] },
@@ -58,13 +58,14 @@ export const FEED_GROUPS: ModuleNavGroup[] = [
 
 export const SOYA_GROUPS: ModuleNavGroup[] = [
   { label: "Overview", icon: LayoutDashboard, items: [
-    { href: "/soya-processing", label: "Dashboard", exact: true }, { href: "/soya-processing/intakes", label: "Intakes" },
+    { href: "/soya-processing", label: "Dashboard", exact: true }, { href: "/soya-processing/intakes", label: "Deliveries" },
     { href: "/soya-processing/delivery-analysis", label: "Delivery analysis" } ] },
   { label: "Production", icon: Sprout, items: [
     { href: "/soya-processing/batches", label: "Batches" }, { href: "/soya-processing/quality-control", label: "Quality control" } ] },
   { label: "Stock", icon: PackageSearch, items: [
     { href: "/soya-processing/oil-stock", label: "Oil stock" }, { href: "/soya-processing/cake-stock", label: "Cake stock" },
-    { href: "/soya-processing/internal-transfer", label: "Transfers" }, { href: "/soya-processing/sales", label: "Sales" } ] },
+    { href: "/soya-processing/internal-transfer", label: "Transfers" }, { href: "/soya-processing/sales", label: "Sales" },
+    { href: "/soya-processing/opening-stock", label: "Close & open stock" } ] },
   { label: "Reports", icon: FileDown, items: [{ href: "/soya-processing/reports", label: "Reports" }] },
 ];
 
@@ -72,6 +73,12 @@ export const MARKET_PLANNING_GROUPS: ModuleNavGroup[] = [
   { label: "Overview", icon: LayoutDashboard, items: [
     { href: "/market-planning", label: "Dashboard", exact: true }, { href: "/market-planning/targets", label: "Targets" },
     { href: "/market-planning/markets", label: "Markets" } ] },
+  // Each marketer's weekly customer plan against the sales actually made. The weekly tab also
+  // covers a plan's own page and the plan form, which live under /ledger/.
+  { label: "Marketing ledger", icon: BookOpen, items: [
+    { href: "/market-planning/ledger", label: "Weekly ledger",
+      isActive: (p) => p === "/market-planning/ledger" || (p.startsWith("/market-planning/ledger/") && !p.startsWith("/market-planning/ledger/scorecard")) },
+    { href: "/market-planning/ledger/scorecard", label: "Scorecard" } ] },
   { label: "Planning", icon: Target, items: [
     { href: "/market-planning/production-plans", label: "Production plans" }, { href: "/market-planning/mrp", label: "MRP" },
     { href: "/market-planning/availability", label: "Availability" } ] },

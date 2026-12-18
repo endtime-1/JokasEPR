@@ -42,9 +42,15 @@ async function fetchUpstream(upstreamUrl: string, method: string, headers: Heade
 async function proxy(request: NextRequest, segments: string[]): Promise<NextResponse> {
   const upstreamUrl = `${API_BASE}/auth/${segments.join("/")}`;
 
-  const forwardHeaders: HeadersInit = { "content-type": "application/json" };
-  const cookie = request.headers.get("cookie");
-  if (cookie) forwardHeaders["cookie"] = cookie;
+  const forwardHeaders: Record<string, string> = { "content-type": "application/json" };
+  // The visitor's address and browser go through too. Without them the API sees
+  // every web login as coming from this server, so all users share one login
+  // limit and the audit log cannot tell them apart. nginx appends the real
+  // address last in x-forwarded-for, which is the one the API trusts.
+  for (const name of ["cookie", "x-forwarded-for", "user-agent"]) {
+    const value = request.headers.get(name);
+    if (value) forwardHeaders[name] = value;
+  }
 
   const body = request.method === "GET" ? undefined : await request.text();
 

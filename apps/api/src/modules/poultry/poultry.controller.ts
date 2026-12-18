@@ -43,8 +43,8 @@ export class PoultryController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.POULTRY_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.poultryService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: PoultryQueryDto) {
+    return this.poultryService.dashboard(user, query);
   }
 
   @Get("options")
@@ -241,6 +241,13 @@ export class PoultryController {
   @RequirePermissions(PERMISSIONS.POULTRY_RECORD)
   createWeight(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateBirdWeightRecordDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
     return this.poultryService.createWeight(user, dto, { ipAddress, userAgent });
+  }
+
+  // The pen-by-pen recount sheet of one house: each pen with the batch it holds and the count the system expects.
+  @Get("recount-sheet")
+  @RequirePermissions(PERMISSIONS.POULTRY_READ)
+  recountSheet(@CurrentUser() user: AuthenticatedUser, @Query("poultryHouseId") poultryHouseId: string) {
+    return this.poultryService.recountSheet(user, poultryHouseId);
   }
 
   @Post("count-adjustments")

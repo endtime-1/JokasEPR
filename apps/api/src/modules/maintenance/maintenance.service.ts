@@ -52,7 +52,9 @@ export class MaintenanceService {
     private readonly lookupCache: LookupCacheService
   ) {}
 
-  async dashboard(user: AuthenticatedUser, query: MaintenanceQueryDto) {
+  async dashboard(user: AuthenticatedUser, rawQuery: MaintenanceQueryDto) {
+    // Optional period: whole end day included. With none, everything is all-time.
+    const query: MaintenanceQueryDto = { ...rawQuery, endDate: rawQuery.endDate ? `${rawQuery.endDate.slice(0, 10)}T23:59:59.999Z` : undefined };
     const today = new Date();
     // M1: previously caught any query failure here and returned an all-zero
     // payload with a hidden `error` field the frontend never surfaced —

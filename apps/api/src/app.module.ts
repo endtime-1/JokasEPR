@@ -14,6 +14,7 @@ import { AuthModule } from "./modules/auth/auth.module";
 import { DashboardModule } from "./modules/dashboard/dashboard.module";
 import { FeedProductionModule } from "./modules/feed-production/feed-production.module";
 import { FinanceModule } from "./modules/finance/finance.module";
+import { FinModule } from "./modules/fin/fin.module";
 import { HRModule } from "./modules/hr/hr.module";
 import { IdentityModule } from "./modules/identity/identity.module";
 import { QualityModule } from "./modules/quality/quality.module";
@@ -32,7 +33,6 @@ import { SalesModule } from "./modules/sales/sales.module";
 import { SettingsModule } from "./modules/settings/settings.module";
 import { SoyaProcessingModule } from "./modules/soya-processing/soya-processing.module";
 import { SyncModule } from "./modules/sync/sync.module";
-import { QuickBooksModule } from "./modules/quickbooks/quickbooks.module";
 import { PublicModule } from "./modules/public/public.module";
 import { SetupModule } from "./modules/setup/setup.module";
 import { UploadsModule } from "./modules/uploads/uploads.module";
@@ -61,6 +61,7 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     InventoryModule,
     SalesModule,
     FinanceModule,
+    FinModule,
     ProcurementModule,
     MarketPlanningModule,
     EggSalesModule,
@@ -73,7 +74,6 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     ReportsModule,
     SettingsModule,
     SyncModule,
-    QuickBooksModule,
     PublicModule,
     SetupModule,
     UploadsModule,

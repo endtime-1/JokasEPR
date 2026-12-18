@@ -72,31 +72,31 @@ const SUPPORTED_ENDPOINTS = [
 // @RequirePermissions(...multiple) — see common/guards/permissions.guard.ts's
 // `.every(...)`), since a couple of direct REST routes require more than one.
 const ENDPOINT_PERMISSIONS: Array<{ match: (endpoint: string) => boolean; permissions: PermissionKey[] }> = [
-  { match: (ep) => ep.includes("/poultry/daily-records"), permissions: [PERMISSIONS.POULTRY_RECORD] },
-  { match: (ep) => ep.includes("/poultry/mortality-records"), permissions: [PERMISSIONS.POULTRY_RECORD] },
-  { match: (ep) => ep.includes("/poultry/egg-production-records"), permissions: [PERMISSIONS.POULTRY_RECORD] },
-  { match: (ep) => ep.includes("/poultry/feed-consumption-records"), permissions: [PERMISSIONS.POULTRY_RECORD] },
-  { match: (ep) => ep.includes("/poultry/medication-records"), permissions: [PERMISSIONS.HEALTH_MANAGE] },
-  { match: (ep) => ep.includes("/poultry/vaccination-records"), permissions: [PERMISSIONS.HEALTH_MANAGE] },
-  { match: (ep) => ep.includes("/poultry/bird-weight-records"), permissions: [PERMISSIONS.POULTRY_RECORD] },
-  { match: (ep) => ep.includes("/poultry/health-observations"), permissions: [PERMISSIONS.HEALTH_MANAGE] },
-  { match: (ep) => ep.includes("/poultry/costs"), permissions: [PERMISSIONS.FINANCE_MANAGE] },
-  { match: (ep) => ep.includes("/inventory/stock-movements"), permissions: [PERMISSIONS.INVENTORY_MANAGE] },
-  { match: (ep) => ep.includes("/inventory/adjustments"), permissions: [PERMISSIONS.INVENTORY_MANAGE] },
-  { match: (ep) => ep.includes("/inventory/transfers"), permissions: [PERMISSIONS.INVENTORY_MANAGE] },
-  { match: (ep) => /\/hr\/tasks\/[a-f0-9-]{36}\/status/i.test(ep), permissions: [PERMISSIONS.HR_MANAGE] },
-  { match: (ep) => ep.includes("/hr/attendance/me"), permissions: [PERMISSIONS.PLATFORM_READ] },
-  { match: (ep) => ep.includes("/finance/expenses"), permissions: [PERMISSIONS.FINANCE_MANAGE] },
-  { match: (ep) => ep.includes("/finance/customer-payments"), permissions: [PERMISSIONS.FINANCE_MANAGE] },
-  { match: (ep) => ep.includes("/maintenance/records"), permissions: [PERMISSIONS.MAINTENANCE_MANAGE] },
-  { match: (ep) => ep.includes("/maintenance/breakdowns"), permissions: [PERMISSIONS.MAINTENANCE_MANAGE] },
-  { match: (ep) => ep.includes("/quality/lab-reports"), permissions: [PERMISSIONS.QUALITY_MANAGE] },
-  { match: (ep) => ep.includes("/quality/corrective-actions"), permissions: [PERMISSIONS.QUALITY_MANAGE] },
-  { match: (ep) => ep.includes("/sales/orders"), permissions: [PERMISSIONS.SALES_MANAGE] },
-  { match: (ep) => ep.includes("/sales/prospect-visits"), permissions: [PERMISSIONS.PLATFORM_READ] },
-  { match: (ep) => ep.includes("/soya-processing/intakes"), permissions: [PERMISSIONS.SOYA_MANAGE, PERMISSIONS.INVENTORY_MANAGE] },
-  { match: (ep) => ep.includes("/soya-processing/batches"), permissions: [PERMISSIONS.SOYA_MANAGE, PERMISSIONS.INVENTORY_MANAGE] },
-  { match: (ep) => ep.includes("/feed-production/batches"), permissions: [PERMISSIONS.FEED_MANAGE, PERMISSIONS.INVENTORY_MANAGE] }
+  { match: (ep) => ep === "/poultry/daily-records", permissions: [PERMISSIONS.POULTRY_RECORD] },
+  { match: (ep) => ep === "/poultry/mortality-records", permissions: [PERMISSIONS.POULTRY_RECORD] },
+  { match: (ep) => ep === "/poultry/egg-production-records", permissions: [PERMISSIONS.POULTRY_RECORD] },
+  { match: (ep) => ep === "/poultry/feed-consumption-records", permissions: [PERMISSIONS.POULTRY_RECORD] },
+  { match: (ep) => ep === "/poultry/medication-records", permissions: [PERMISSIONS.HEALTH_MANAGE] },
+  { match: (ep) => ep === "/poultry/vaccination-records", permissions: [PERMISSIONS.HEALTH_MANAGE] },
+  { match: (ep) => ep === "/poultry/bird-weight-records", permissions: [PERMISSIONS.POULTRY_RECORD] },
+  { match: (ep) => ep === "/poultry/health-observations", permissions: [PERMISSIONS.HEALTH_MANAGE] },
+  { match: (ep) => ep === "/poultry/costs", permissions: [PERMISSIONS.FINANCE_MANAGE] },
+  { match: (ep) => ep === "/inventory/stock-movements", permissions: [PERMISSIONS.INVENTORY_MANAGE] },
+  { match: (ep) => ep === "/inventory/adjustments", permissions: [PERMISSIONS.INVENTORY_MANAGE] },
+  { match: (ep) => ep === "/inventory/transfers", permissions: [PERMISSIONS.INVENTORY_MANAGE] },
+  { match: (ep) => /^\/hr\/tasks\/[a-f0-9-]{36}\/status$/i.test(ep), permissions: [PERMISSIONS.HR_MANAGE] },
+  { match: (ep) => ep === "/hr/attendance/me", permissions: [PERMISSIONS.PLATFORM_READ] },
+  { match: (ep) => ep === "/finance/expenses", permissions: [PERMISSIONS.FINANCE_MANAGE] },
+  { match: (ep) => ep === "/finance/customer-payments", permissions: [PERMISSIONS.FINANCE_MANAGE] },
+  { match: (ep) => ep === "/maintenance/records", permissions: [PERMISSIONS.MAINTENANCE_MANAGE] },
+  { match: (ep) => ep === "/maintenance/breakdowns", permissions: [PERMISSIONS.MAINTENANCE_MANAGE] },
+  { match: (ep) => ep === "/quality/lab-reports", permissions: [PERMISSIONS.QUALITY_MANAGE] },
+  { match: (ep) => ep === "/quality/corrective-actions", permissions: [PERMISSIONS.QUALITY_MANAGE] },
+  { match: (ep) => ep === "/sales/orders", permissions: [PERMISSIONS.SALES_MANAGE] },
+  { match: (ep) => ep === "/sales/prospect-visits", permissions: [PERMISSIONS.PLATFORM_READ] },
+  { match: (ep) => ep === "/soya-processing/intakes", permissions: [PERMISSIONS.SOYA_MANAGE, PERMISSIONS.INVENTORY_MANAGE] },
+  { match: (ep) => ep === "/soya-processing/batches", permissions: [PERMISSIONS.SOYA_MANAGE, PERMISSIONS.INVENTORY_MANAGE] },
+  { match: (ep) => ep === "/feed-production/batches", permissions: [PERMISSIONS.FEED_MANAGE, PERMISSIONS.INVENTORY_MANAGE] }
 ];
 
 @Injectable()
@@ -238,7 +238,9 @@ export class SyncService {
     const payload = item.payload;
 
     const rule = ENDPOINT_PERMISSIONS.find((r) => r.match(ep));
-    if (rule && !user.hasGlobalAccess && !rule.permissions.every((p) => user.permissions.includes(p))) {
+    // Anything without a permission rule is refused outright.
+    if (!rule) throw new BadRequestException(`Unsupported sync endpoint: ${ep}`);
+    if (!user.hasGlobalAccess && !rule.permissions.every((p) => user.permissions.includes(p))) {
       throw new ForbiddenException(`Missing permission ${rule.permissions.join(", ")} for ${ep}.`);
     }
 
@@ -248,52 +250,52 @@ export class SyncService {
     // pen+date for the daily record, employee+date for attendance), so a
     // retry just re-applies the same absolute values instead of creating a
     // duplicate row.
-    if (ep.includes("/poultry/daily-records")) {
+    if (ep === "/poultry/daily-records") {
       return this.poultryService.createDailyRecord(user, await this.validateDto(CreateDailyPoultryRecordDto, payload), ctx);
     }
-    if (ep.includes("/poultry/mortality-records")) {
+    if (ep === "/poultry/mortality-records") {
       return this.poultryService.createMortality(user, await this.validateDto(CreateMortalityRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/egg-production-records")) {
+    if (ep === "/poultry/egg-production-records") {
       return this.poultryService.createEggs(user, await this.validateDto(CreateEggProductionRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/feed-consumption-records")) {
+    if (ep === "/poultry/feed-consumption-records") {
       return this.poultryService.createFeed(user, await this.validateDto(CreateFeedConsumptionRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/medication-records")) {
+    if (ep === "/poultry/medication-records") {
       return this.poultryService.createMedication(user, await this.validateDto(CreateMedicationRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/vaccination-records")) {
+    if (ep === "/poultry/vaccination-records") {
       return this.poultryService.createVaccination(user, await this.validateDto(CreateVaccinationRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/bird-weight-records")) {
+    if (ep === "/poultry/bird-weight-records") {
       return this.poultryService.createWeight(user, await this.validateDto(CreateBirdWeightRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/health-observations")) {
+    if (ep === "/poultry/health-observations") {
       return this.poultryService.createHealthObservation(user, await this.validateDto(CreateHealthObservationDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/poultry/costs")) {
+    if (ep === "/poultry/costs") {
       return this.poultryService.createCost(user, await this.validateDto(CreatePoultryCostRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/inventory/stock-movements")) {
+    if (ep === "/inventory/stock-movements") {
       // The "out"/FIFO branch of createStockMovement ignores idempotencyKey
       // (see the StockMovement schema comment) — only the "in" branch uses
       // it. Threading it through unconditionally here is safe either way.
       return this.inventoryService.createStockMovement(user, await this.validateDto(MobileStockMovementDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/inventory/adjustments")) {
+    if (ep === "/inventory/adjustments") {
       return this.inventoryService.createAdjustment(user, await this.validateDto(StockAdjustmentDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/inventory/transfers")) {
+    if (ep === "/inventory/transfers") {
       return this.inventoryService.transfer(user, await this.validateDto(StockTransferDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/hr/attendance/me")) {
+    if (ep === "/hr/attendance/me") {
       return this.hrService.checkInSelf(user, await this.validateDto(CheckInSelfDto, payload), ctx);
     }
-    if (ep.includes("/finance/expenses")) {
+    if (ep === "/finance/expenses") {
       return this.financeService.createExpense(user, await this.validateDto(CreateExpenseDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/finance/customer-payments")) {
+    if (ep === "/finance/customer-payments") {
       // MobileSyncRecord's (companyId, localId) dedup only protects retries
       // that go through /sync/batch itself. If the original attempt was a
       // direct online submit (useSubmit's non-queued path) that succeeded
@@ -304,19 +306,19 @@ export class SyncService {
       // case too, not just same-path retries.
       return this.financeService.createCustomerPayment(user, await this.validateDto(CreateCustomerPaymentDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/maintenance/records")) {
+    if (ep === "/maintenance/records") {
       return this.maintenanceService.createRecord(user, await this.validateDto(CreateMaintenanceRecordDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/maintenance/breakdowns")) {
+    if (ep === "/maintenance/breakdowns") {
       return this.maintenanceService.createBreakdown(user, await this.validateDto(CreateBreakdownDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/quality/lab-reports")) {
+    if (ep === "/quality/lab-reports") {
       return this.qualityService.createLabReport(user, await this.validateDto(CreateLabReportDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/quality/corrective-actions")) {
+    if (ep === "/quality/corrective-actions") {
       return this.qualityService.createCorrectiveAction(user, await this.validateDto(CreateCorrectiveActionDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/sales/orders")) {
+    if (ep === "/sales/orders") {
       // Mobile parity audit (2026-08-17): mirrors customer-payments/
       // soya-batches/feed-batches threading above — SalesOrder already had
       // an idempotencyKey column (added for the storefront) but createOrder
@@ -324,13 +326,13 @@ export class SyncService {
       // had no dedup protection at all until this.
       return this.salesService.createOrder(user, await this.validateDto(CreateSalesOrderDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/sales/prospect-visits")) {
+    if (ep === "/sales/prospect-visits") {
       return this.salesService.logProspectVisit(user, await this.validateDto(CreateProspectVisitDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/soya-processing/intakes")) {
+    if (ep === "/soya-processing/intakes") {
       return this.soyaProcessingService.createIntake(user, await this.validateDto(CreateSoyaBeanIntakeDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/soya-processing/batches")) {
+    if (ep === "/soya-processing/batches") {
       // Mobile app update (2026-08-16): mirrors the customer-payments
       // threading above — CreateSoyaProcessingBatchDto now accepts
       // idempotencyKey, so the same MobileSyncRecord-gap protection applies
@@ -340,13 +342,13 @@ export class SyncService {
       // double-consuming beans.
       return this.soyaProcessingService.createBatch(user, await this.validateDto(CreateSoyaProcessingBatchDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
-    if (ep.includes("/feed-production/batches")) {
+    if (ep === "/feed-production/batches") {
       // Mobile app update (2026-08-16): same reasoning as soya-processing/batches above.
       return this.feedProductionService.createBatch(user, await this.validateDto(CreateFeedProductionBatchDto, { ...payload, idempotencyKey: item.localId }), ctx);
     }
 
     // PATCH /hr/tasks/:id/status
-    const taskMatch = ep.match(/\/hr\/tasks\/([a-f0-9-]{36})\/status/i);
+    const taskMatch = ep.match(/^\/hr\/tasks\/([a-f0-9-]{36})\/status$/i);
     if (taskMatch) {
       return this.hrService.updateTaskStatus(user, taskMatch[1], await this.validateDto(UpdateTaskStatusDto, payload), ctx);
     }

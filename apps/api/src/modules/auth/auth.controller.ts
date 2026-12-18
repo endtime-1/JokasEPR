@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Ip, Post, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Ip, Param, ParseUUIDPipe, Post, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Throttle } from "@nestjs/throttler";
 import { Request, Response } from "express";
@@ -11,15 +11,18 @@ import { AuthService } from "./auth.service";
 import { ChangePasswordDto } from "./dto/change-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
+import { DisableTwoFactorDto, EnableTwoFactorDto, TwoFactorLoginDto } from "./dto/two-factor.dto";
+import { TwoFactorService } from "./two-factor.service";
 
 @Controller("auth")
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly twoFactor: TwoFactorService
   ) {}
 
-  // LoginRateLimitGuard locks a single *account* after 5 failures. This adds a
+  // LoginRateLimitGuard limits one address trying one account. This adds a
   // per-*IP* ceiling on top so one host can't credential-stuff across many
   // different usernames without ever tripping an individual account's lockout.
   @Public()
@@ -34,6 +37,8 @@ export class AuthController {
     @Headers("x-client-type") clientType?: string
   ) {
     const result = await this.authService.login(dto, { ipAddress, userAgent });
+    // Password right, but this account needs a code too: no cookies yet.
+    if ("twoFactorRequired" in result.data) return { data: result.data };
     this.setAuthCookies(response, result.data.accessToken, result.data.refreshToken, result.data.refreshTtlDays);
     // Mobile clients cannot use HttpOnly cookies — return tokens in the body for them.
     // Web clients receive tokens via cookies only (XSS protection).
@@ -44,6 +49,57 @@ export class AuthController {
         ...(isMobile ? { accessToken: result.data.accessToken, refreshToken: result.data.refreshToken } : {}),
       },
     };
+  }
+
+  /** Second step of a two-factor sign-in. Limited per address, and wrong codes also count toward the account lock. */
+  @Public()
+  @Post("login/2fa")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async loginTwoFactor(
+    @Body() dto: TwoFactorLoginDto,
+    @Res({ passthrough: true }) response: Response,
+    @Ip() ipAddress: string,
+    @Headers("user-agent") userAgent?: string,
+    @Headers("x-client-type") clientType?: string
+  ) {
+    const result = await this.authService.loginWithTwoFactor(dto.challenge, dto.code, { ipAddress, userAgent });
+    this.setAuthCookies(response, result.data.accessToken, result.data.refreshToken, result.data.refreshTtlDays);
+    const isMobile = clientType === "mobile";
+    return { data: { user: result.data.user, ...(isMobile ? { accessToken: result.data.accessToken, refreshToken: result.data.refreshToken } : {}) } };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get("2fa/status")
+  twoFactorStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.twoFactor.status(user.id).then((data) => ({ data }));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post("2fa/setup")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  twoFactorSetup(@CurrentUser() user: AuthenticatedUser) {
+    return this.twoFactor.setup(user).then((data) => ({ data }));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post("2fa/enable")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  twoFactorEnable(@CurrentUser() user: AuthenticatedUser, @Body() dto: EnableTwoFactorDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return this.twoFactor.enable(user, dto.code, { ipAddress, userAgent }).then((data) => ({ data }));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post("2fa/disable")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  twoFactorDisable(@CurrentUser() user: AuthenticatedUser, @Body() dto: DisableTwoFactorDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return this.twoFactor.disable(user, dto.password, dto.code, { ipAddress, userAgent }).then((data) => ({ data }));
+  }
+
+  /** For a lost phone: a user manager switches it off for someone else. */
+  @UseGuards(JwtAuthGuard)
+  @Post("2fa/reset/:userId")
+  twoFactorReset(@CurrentUser() user: AuthenticatedUser, @Param("userId", ParseUUIDPipe) userId: string, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return this.twoFactor.adminReset(user, userId, { ipAddress, userAgent }).then((data) => ({ data }));
   }
 
   @Public()

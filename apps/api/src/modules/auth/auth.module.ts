@@ -7,6 +7,7 @@ import { LoginRateLimitGuard } from "../../common/guards/login-rate-limit.guard"
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtStrategy } from "./strategies/jwt.strategy";
+import { TwoFactorService } from "./two-factor.service";
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { JwtStrategy } from "./strategies/jwt.strategy";
     AuditModule
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, LoginRateLimitGuard],
+  providers: [AuthService, TwoFactorService, JwtStrategy, LoginRateLimitGuard],
   exports: [AuthService]
 })
 export class AuthModule {}

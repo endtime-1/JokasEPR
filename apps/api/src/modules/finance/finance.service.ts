@@ -33,6 +33,7 @@ import {
   UpdateBankAccountDto,
   UpdateExpenseCategoryDto
 } from "./dto/finance.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -532,7 +533,7 @@ export class FinanceService {
     const expense = await this.prisma.expense.findFirst({ where: { id, companyId: user.companyId, deletedAt: null, ...this.branchScope(user) } });
     if (!expense) throw new NotFoundException("Expense not found");
     if (expense.status !== "PENDING_APPROVAL") throw new BadRequestException("Expense is not pending approval");
-    if (expense.submittedById === user.id) throw new ForbiddenException("You cannot approve an expense you submitted yourself.");
+    if (expense.submittedById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve an expense you submitted yourself.");
 
     const category = await this.prisma.expenseCategory.findFirst({ where: { id: expense.categoryId, companyId: user.companyId }, select: { accountId: true } });
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -896,7 +897,7 @@ export class FinanceService {
     const record = await this.prisma.payrollRecord.findFirst({ where: { id, companyId: user.companyId, deletedAt: null, ...this.branchScope(user) } });
     if (!record) throw new NotFoundException("Payroll record not found");
     if (record.status !== "DRAFT") throw new BadRequestException("Only DRAFT records can be approved");
-    if (record.createdById === user.id) throw new ForbiddenException("You cannot approve a payroll record you created yourself.");
+    if (record.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve a payroll record you created yourself.");
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.payrollRecord.update({
@@ -1074,7 +1075,7 @@ export class FinanceService {
     if (entry.status !== "DRAFT") throw new BadRequestException("Only DRAFT entries can be posted");
     if (this.ledger) await this.ledger.assertOpenPeriod(this.prisma, user.companyId, entry.entryDate);
     // Whoever wrote the entry may not also post it: a second person must review it first.
-    if (entry.createdById === user.id) throw new ForbiddenException("You cannot post a journal entry you created yourself. Ask a colleague to review and post it.");
+    if (entry.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot post a journal entry you created yourself. Ask a colleague to review and post it.");
 
     // Posting uses a guarded update so two people clicking Post cannot both succeed.
     const done = await this.prisma.journalEntry.updateMany({ where: { id, companyId: user.companyId, status: "DRAFT" }, data: { status: "POSTED", postedById: user.id, updatedById: user.id } });

@@ -199,6 +199,101 @@ textarea::placeholder {
 [data-theme="dark"] .app-alert-info { background-color: rgb(59 130 246 / 0.12); border-color: rgb(59 130 246 / 0.35); color: rgb(147 197 253); }
 [data-theme="dark"] .app-control[aria-invalid="true"], [data-theme="dark"] .app-control.is-error { border-color: rgb(248 113 113); }
 
+/* ─── Finance portal look (2026-12 redesign) ───────────────────────────────────
+   Cleaner neutrals, thin borders instead of heavy shadows, a deeper orange for actions so white writing on it
+   is readable (4.7 to 1). Scoped to the finance portal's outermost element, so the rest of the system is unchanged. */
+[data-surface="fin"] {
+  --c-canvas: 245 246 248;
+  --c-surface: 255 255 255;
+  --c-field: 249 250 251;
+  --c-line: 230 232 236;
+  --c-control-line: 208 213 221;
+  --c-ink: 16 24 40;
+  --c-muted: 102 112 133;
+  --c-brand-dark: 191 82 9;
+  --c-brand-tint: 253 240 230;
+  --c-sidebar: 255 255 255;
+  --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-soft: 0 6px 16px rgba(16, 24, 40, 0.08);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 0 0 1px rgb(230 232 236);
+}
+
+[data-theme="dark"] [data-surface="fin"] {
+  --c-canvas: 13 15 20;
+  --c-surface: 21 24 32;
+  --c-field: 27 31 41;
+  --c-line: 40 45 58;
+  --c-control-line: 60 66 82;
+  --c-ink: 242 244 247;
+  --c-muted: 152 162 179;
+  --c-brand-dark: 255 158 94;
+  --c-brand-tint: 58 36 18;
+  --c-sidebar: 17 20 27;
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-soft: 0 6px 16px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgb(40 45 58);
+}
+
+[data-surface="fin"] .app-card { border-radius: 14px; box-shadow: var(--shadow-panel); }
+[data-surface="fin"] .app-stat-card { border-radius: 14px; box-shadow: var(--shadow-panel); }
+[data-surface="fin"] .app-control { border-color: rgb(var(--c-control-line)); border-radius: 10px; }
+[data-surface="fin"] .app-control:focus { border-color: rgb(var(--c-brand-dark)); box-shadow: 0 0 0 4px rgb(var(--c-brand-dark) / 0.14); }
+[data-surface="fin"] .app-button-primary { border-radius: 10px; box-shadow: none; }
+[data-surface="fin"] .app-button-danger { border-radius: 10px; box-shadow: none; }
+[data-surface="fin"] .app-button-secondary { border-radius: 10px; border-color: rgb(var(--c-control-line)); }
+[data-surface="fin"] .app-button-secondary:hover { background-color: rgb(var(--c-field)); border-color: rgb(var(--c-control-line)); }
+
+/* Forms: clearer labels, hints that pass the readability check, modals that follow the theme. */
+[data-surface="fin"] .app-field-label { color: rgb(var(--c-ink) / 0.85); }
+[data-surface="fin"] .app-field-hint { color: rgb(var(--c-muted)); }
+[data-surface="fin"] .shadow-modal { background-color: rgb(var(--c-surface)); border-radius: 16px; }
+
+/* The small capital-letter labels above figures on stat cards read as quiet sentence-case labels instead. */
+[data-surface="fin"] p[class*="uppercase"][class*="tracking-wide"][class*="text-ink/"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: rgb(var(--c-muted));
+}
+
+/* Pop-up forms: the row of buttons at the bottom stays in view while the form scrolls, so Save is never lost. */
+[data-surface="fin"] .shadow-modal > div.overflow-y-auto > form > div:last-child:is(.justify-end, .justify-between) {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0.5rem -1.25rem -1.25rem;
+  padding: 0.875rem 1.25rem;
+  background-color: rgb(var(--c-surface));
+  border-top: 1px solid rgb(var(--c-line));
+}
+
+/* Dark mode: the pale green, red, amber and blue chips and banners become deep tints with light writing, so they sit on a dark page. */
+[data-theme="dark"] [data-surface="fin"] .bg-emerald-50 { background-color: rgb(16 185 129 / 0.14); }
+[data-theme="dark"] [data-surface="fin"] .bg-red-50 { background-color: rgb(239 68 68 / 0.14); }
+[data-theme="dark"] [data-surface="fin"] .bg-amber-50 { background-color: rgb(245 158 11 / 0.14); }
+[data-theme="dark"] [data-surface="fin"] .bg-blue-50 { background-color: rgb(59 130 246 / 0.14); }
+[data-theme="dark"] [data-surface="fin"] .text-emerald-700, [data-theme="dark"] [data-surface="fin"] .text-emerald-800 { color: rgb(110 231 183); }
+[data-theme="dark"] [data-surface="fin"] .text-red-700, [data-theme="dark"] [data-surface="fin"] .text-red-800 { color: rgb(252 165 165); }
+[data-theme="dark"] [data-surface="fin"] .text-amber-700, [data-theme="dark"] [data-surface="fin"] .text-amber-800 { color: rgb(252 211 77); }
+[data-theme="dark"] [data-surface="fin"] .text-blue-700, [data-theme="dark"] [data-surface="fin"] .text-blue-800 { color: rgb(147 197 253); }
+[data-theme="dark"] [data-surface="fin"] .border-emerald-200 { border-color: rgb(16 185 129 / 0.35); }
+[data-theme="dark"] [data-surface="fin"] .border-red-200 { border-color: rgb(239 68 68 / 0.35); }
+[data-theme="dark"] [data-surface="fin"] .border-amber-200 { border-color: rgb(245 158 11 / 0.35); }
+[data-theme="dark"] [data-surface="fin"] .border-blue-200 { border-color: rgb(59 130 246 / 0.35); }
+
+/* Status chips: a dot plus the word, never colour alone. */
+[data-surface="fin"] .app-badge { gap: 0.375rem; }
+[data-surface="fin"] .app-badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background-color: currentColor; flex: none; }
+
+/* Tables: quiet header, hairline rows, soft tint on hover, figures that line up. */
+[data-surface="fin"] table thead { background-color: rgb(var(--c-field)); }
+[data-surface="fin"] table thead th { font-weight: 600; }
+[data-surface="fin"] table th,
+[data-surface="fin"] table td { font-variant-numeric: tabular-nums; }
+[data-surface="fin"] table tbody tr { transition: background-color 0.12s ease; }
+[data-surface="fin"] table tbody tr:hover { background-color: rgb(var(--c-brand-tint) / 0.45); }
+
 /* Print styles */
 @media print {
   body {

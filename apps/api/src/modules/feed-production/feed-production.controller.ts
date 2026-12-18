@@ -38,8 +38,8 @@ export class FeedProductionController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.FEED_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.feedProductionService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: FeedProductionQueryDto) {
+    return this.feedProductionService.dashboard(user, query);
   }
 
   @Get("options")

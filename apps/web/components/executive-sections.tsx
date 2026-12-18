@@ -2,6 +2,12 @@
 
 import Link from "next/link";
 import { ArrowRight, Bird, Boxes, Factory, ShoppingCart, Wheat, type LucideIcon } from "lucide-react";
+import { toBags, toCrates } from "../lib/units";
+import { OwnerPoultryCards } from "./owner-poultry-cards";
+import { OwnerFeedCards, OwnerSoyaCards } from "./owner-feed-soya-cards";
+
+// "owner" is this business's layout; "standard" is the general grid kept for SaaS.
+export const OWNER_LAYOUT = process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT !== "standard";
 
 type SectionCard = {
   key: string;
@@ -9,6 +15,7 @@ type SectionCard = {
   sub?: string;
   value: number;
   unit?: string;
+  note?: string;
   tone: "neutral" | "good" | "warning" | "critical";
   href: string;
 };
@@ -18,14 +25,20 @@ export type DashboardSection = {
   icon: string;
   moduleHref: string;
   cards: SectionCard[];
+  // Poultry only: deaths in the current flocks, and any other change to their count.
+  flock?: { deaths: number; other: number };
+  lay?: { today: number | null; period: number | null };
+  owner?: Record<string, number | null>;
+  // Feed only: finished feed in the mill now, one line for each feed.
+  stock?: Array<{ name: string; kg: number }>;
 };
+export type SectionFilters = { startDate: string; endDate: string; branchId: string; farmId: string; flockBatchId: string; productionSiteId: string };
+export type CardSkin = { wrap: string; val: string; dot: string };
 
 const ICONS: Record<string, LucideIcon> = { bird: Bird, wheat: Wheat, factory: Factory, cart: ShoppingCart, boxes: Boxes };
 
-// Matches EGG_PIECES_PER_CRATE in apps/api's poultry.service.ts — every
-// Egg production card here is in raw pieces, but eggs are tracked/sold as
-// crates everywhere else in the app. Owner request (2026-09-14): show both.
-const EGGS_PER_CRATE = 30;
+// Owner request (2026-11-11): the business works in crates and bags, so those are the big figure on
+// every card and the raw pieces / kilos sit underneath (1 crate = 30 eggs, 1 bag = 50 kg; see lib/units).
 
 const TONE: Record<SectionCard["tone"], { wrap: string; val: string; dot: string }> = {
   critical: { wrap: "from-red-50 border-red-200", val: "text-red-700", dot: "bg-red-400" },
@@ -40,8 +53,12 @@ function fmt(value: number, unit?: string): string {
   return n;
 }
 
-function MetricCard({ card }: { card: SectionCard }) {
-  const t = TONE[card.tone];
+export function MetricCard({ card, skin }: { card: SectionCard; skin?: CardSkin }) {
+  const t = skin ?? TONE[card.tone];
+  // Eggs -> crates, kg -> bags (headline); the original pieces / kilos go underneath.
+  const conv = card.unit === "eggs" ? toCrates(card.value) : card.unit === "kg" ? toBags(card.value) : null;
+  // A "N bags" note on a kg card would just repeat the headline.
+  const sub = card.sub && !(conv && /bags?$/i.test(card.sub.trim())) ? card.sub : undefined;
   return (
     <Link
       href={card.href}
@@ -50,7 +67,7 @@ function MetricCard({ card }: { card: SectionCard }) {
       <div className="flex items-start justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase leading-snug tracking-wide text-ink/50">
           {card.label}
-          {card.sub && <span className="ml-1 inline-block rounded bg-field px-1.5 py-0.5 text-[9px] font-bold normal-case tracking-normal text-ink/45">{card.sub}</span>}
+          {sub && <span className="ml-1 inline-block rounded bg-field px-1.5 py-0.5 text-[9px] font-bold normal-case tracking-normal text-ink/45">{sub}</span>}
         </p>
         <span className="mt-0.5 flex shrink-0 items-center gap-1.5">
           <span className={`h-2 w-2 rounded-full ${t.dot} opacity-70`} />
@@ -58,22 +75,27 @@ function MetricCard({ card }: { card: SectionCard }) {
         </span>
       </div>
       <strong className={`mt-3 block font-display tabular-nums text-[22px] font-extrabold leading-none tracking-tight ${t.val}`}>
-        {fmt(card.value, card.unit)}
-        {card.unit && card.unit !== "GHS" && <span className="ml-1 text-xs font-bold text-ink/40">{card.unit}</span>}
+        {conv ? conv.main : fmt(card.value, card.unit)}
+        {conv
+          ? <span className="ml-1 text-xs font-bold text-ink/40">{conv.mainUnit}</span>
+          : card.unit && card.unit !== "GHS" && <span className="ml-1 text-xs font-bold text-ink/40">{card.unit}</span>}
       </strong>
-      {card.unit === "eggs" && card.value > 0 && (
-        <span className="mt-1 block text-[11px] font-semibold text-ink/40">
-          {(card.value / EGGS_PER_CRATE).toLocaleString(undefined, { maximumFractionDigits: 1 })} crates
-        </span>
+      {conv && card.value > 0 && (
+        <span className="mt-1 block text-[11px] font-semibold text-ink/40">{conv.under}</span>
       )}
+      {card.note && <span className="mt-1 block text-[12px] font-bold text-ink/55">{card.note}</span>}
     </Link>
   );
 }
 
-export function ExecutiveSections({ sections }: { sections: DashboardSection[] }) {
+export function ExecutiveSections({ sections, filters }: { sections: DashboardSection[]; filters: SectionFilters }) {
+  // With a branch chosen, a part of the business with nothing in it is named, not shown as a wall of zeros.
+  const empty = (s: DashboardSection) => s.cards.every((c) => !c.value) && Object.values(s.owner ?? {}).every((v) => !v);
+  const quiet = OWNER_LAYOUT && filters.branchId ? sections.filter(empty) : [];
   return (
     <div className="space-y-6">
-      {sections.map((section) => {
+      {quiet.length > 0 && <p className="text-sm font-semibold text-ink/50">Nothing recorded in this branch for: {quiet.map((s) => s.label).join(", ")}.</p>}
+      {sections.filter((s) => !quiet.includes(s)).map((section) => {
         const Icon = ICONS[section.icon] ?? Boxes;
         return (
           <section key={section.key} className="app-card overflow-hidden">
@@ -90,11 +112,19 @@ export function ExecutiveSections({ sections }: { sections: DashboardSection[] }
                 <ArrowRight aria-hidden className="h-3.5 w-3.5" />
               </Link>
             </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-              {section.cards.map((card) => (
-                <MetricCard key={card.key} card={card} />
-              ))}
-            </div>
+            {OWNER_LAYOUT && section.key === "poultry" && section.owner ? (
+              <OwnerPoultryCards section={section} filters={filters} />
+            ) : OWNER_LAYOUT && section.key === "feed" && section.owner ? (
+              <OwnerFeedCards section={section} filters={filters} />
+            ) : OWNER_LAYOUT && section.key === "soya" && section.owner ? (
+              <OwnerSoyaCards section={section} filters={filters} />
+            ) : (
+              <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+                {section.cards.map((card) => (
+                  <MetricCard key={card.key} card={card} />
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

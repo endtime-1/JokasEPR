@@ -15,8 +15,8 @@ export function FormField({
   children: ReactNode;
 }) {
   return (
-    <label className="grid gap-1.5 text-sm font-semibold text-ink">
-      <span>
+    <label className="app-field grid gap-1.5 text-sm font-semibold text-ink">
+      <span className="app-field-label">
         {label}
         {required && (
           <span className="ml-1 text-red-500" aria-hidden="true">
@@ -27,7 +27,7 @@ export function FormField({
       </span>
       {children}
       {hint && !error && (
-        <span className="text-xs font-normal text-ink/50">{hint}</span>
+        <span className="app-field-hint text-xs font-normal text-ink/50">{hint}</span>
       )}
       {error && (
         <span

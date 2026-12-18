@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { AuthenticatedUser, WarehouseOperation, standardWeightKg } from "@jokas/shared";
 import { Prisma } from "@prisma/client";
-import { buildDailyLedger, bucketWeekly } from "./batch-ledger.util";
+import { buildDailyLedger, bucketWeekly, bucketMonthly } from "./batch-ledger.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { LookupCacheService } from "../../common/services/lookup-cache.service";
@@ -95,9 +95,13 @@ export class PoultryService {
     await this.warehousePurpose.assert(user, wh, op, { overrideReason, context });
   }
 
-  async dashboard(user: AuthenticatedUser) {
+  // Optional period: narrows the egg / feed / mortality trends and totals. Flock, house and alert figures stay "right now".
+  async dashboard(user: AuthenticatedUser, query: PoultryQueryDto = {}) {
     const todayStart = startOfTodayAccra(); // (M20) was server-local midnight
     const since7 = new Date(todayStart.getTime() - 6 * 86400000);
+    const win = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : undefined;
 
     const [batches, weekEggs, weekMortality, weekFeed, recentHealth, houses, prices] = await Promise.all([
       this.prisma.flockBatch.findMany({
@@ -120,19 +124,19 @@ export class PoultryService {
       }),
       this.prisma.eggProductionRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { goodEggs: true, crackedEggs: true, dirtyEggs: true, brokenEggs: true, rejectedEggs: true },
         orderBy: { recordDate: "asc" }
       }),
       this.prisma.mortalityRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, isCulling: false, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, isCulling: false, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { birdCount: true },
         orderBy: { recordDate: "asc" }
       }),
       this.prisma.feedConsumptionRecord.groupBy({
         by: ["recordDate"],
-        where: { companyId: user.companyId, recordDate: { gte: since7 }, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
+        where: { companyId: user.companyId, recordDate: win, deletedAt: null, ...(user.hasGlobalAccess ? {} : { farmId: { in: user.farmIds } }) },
         _sum: { quantityKg: true },
         orderBy: { recordDate: "asc" }
       }),
@@ -188,6 +192,11 @@ export class PoultryService {
           noTodayRecord: activeRows.filter((r) => !r.hasTodayRecord).map((r) => ({ id: r.id, code: r.code, name: r.name })),
           highMortality: activeRows.filter((r) => r.mortalityRate > 5).map((r) => ({ id: r.id, code: r.code, name: r.name, mortalityRate: r.mortalityRate })),
           criticalHealth: recentHealth
+        },
+        periodTotals: {
+          eggs: weekEggs.reduce((t, r) => t + (r._sum.goodEggs ?? 0) + (r._sum.crackedEggs ?? 0) + (r._sum.dirtyEggs ?? 0) + (r._sum.brokenEggs ?? 0) + (r._sum.rejectedEggs ?? 0), 0),
+          deaths: weekMortality.reduce((t, r) => t + (r._sum.birdCount ?? 0), 0),
+          feedKg: Number(weekFeed.reduce((t, r) => t + Number(r._sum.quantityKg ?? 0), 0).toFixed(2))
         },
         trends: {
           eggs: weekEggs.map((r) => ({ date: r.recordDate, total: (r._sum.goodEggs ?? 0) + (r._sum.crackedEggs ?? 0) + (r._sum.dirtyEggs ?? 0) + (r._sum.brokenEggs ?? 0) + (r._sum.rejectedEggs ?? 0), good: r._sum.goodEggs ?? 0 })),
@@ -696,7 +705,7 @@ export class PoultryService {
     const scope = query.scope ?? "batch";
     const granularity = query.granularity ?? "daily";
 
-    const [mortality, eggRows, feedRows, weightRows, transfers, countAdjustments] = await Promise.all([
+    const [mortality, eggRows, feedRows, weightRows, transfers, countAdjustments, medicationRows] = await Promise.all([
       this.prisma.mortalityRecord.findMany({
         where: { flockBatchId: batchId, deletedAt: null, ...this.ledgerScopeWhere(scope, query.scopeId) },
         select: { recordDate: true, birdCount: true, isCulling: true },
@@ -725,6 +734,10 @@ export class PoultryService {
       this.prisma.poultryCountAdjustment.findMany({
         where: { flockBatchId: batchId, deletedAt: null, ...this.ledgerScopeWhere(scope, query.scopeId) },
         select: { adjustmentDate: true, delta: true },
+      }),
+      this.prisma.medicationRecord.findMany({
+        where: { flockBatchId: batchId, deletedAt: null, ...this.ledgerScopeWhere(scope, query.scopeId) },
+        select: { medicationName: true, dosage: true, startDate: true, endDate: true },
       }),
     ]);
 
@@ -786,7 +799,18 @@ export class PoultryService {
       eggs: eggRows.map((e) => ({ date: e.recordDate, count: e.goodEggs + e.crackedEggs + e.dirtyEggs + e.brokenEggs + e.rejectedEggs })),
       feedKg: feedRows.map((f) => ({ date: f.recordDate, kg: Number(f.quantityKg) })),
       weights: weightRows.map((w) => ({ date: w.recordDate, averageWeightKg: Number(w.averageWeightKg) })),
+      medications: medicationRows.map((m) => ({
+        startDate: m.startDate,
+        endDate: m.endDate,
+        label: m.medicationName,
+      })),
     });
+
+    const targetWt = (wk: number) => standardWeightKg(batch.birdType, wk);
+    const rows =
+      granularity === "weekly" ? bucketWeekly(days, targetWt)
+      : granularity === "monthly" ? bucketMonthly(days, targetWt)
+      : days;
 
     return {
       data: {
@@ -798,7 +822,7 @@ export class PoultryService {
         granularity,
         houses: [...new Map(batch.penAllocations.map((a) => [a.poultryHouseId, a.poultryHouseId])).keys()],
         pens: batch.penAllocations.map((a) => ({ id: a.penId, houseId: a.poultryHouseId, label: a.pen?.code ?? "Pen", name: a.pen?.name ?? null })),
-        rows: granularity === "weekly" ? bucketWeekly(days, (wk) => standardWeightKg(batch.birdType, wk)) : days,
+        rows,
       },
     };
   }
@@ -1206,6 +1230,32 @@ export class PoultryService {
     const sign = data.delta > 0 ? `+${data.delta}` : String(data.delta);
     await this.writeAudit(user, "UPDATE", "PoultryCountAdjustment", data.id, `Recount: counted ${data.countedTotal}, expected ${data.expectedTotal} (${sign})`, context, batch.farmId);
     return { data };
+  }
+
+  /**
+   * The recount sheet for one house: every pen that holds a live flock batch, with the batch it holds (code and name), the
+   * count the system expects there, and the last count taken. The farm counts pen by pen, so each row is one count.
+   */
+  async recountSheet(user: AuthenticatedUser, poultryHouseId: string) {
+    const house = await this.prisma.poultryHouse.findFirst({ where: { ...this.houseWhere(user), id: poultryHouseId }, select: { id: true, code: true, name: true, farmId: true } });
+    if (!house) throw new NotFoundException("House was not found.");
+    this.assertFarmAccess(user, house.farmId);
+    const allocations = await this.prisma.batchPenAllocation.findMany({
+      where: { companyId: user.companyId, poultryHouseId, pen: { deletedAt: null, isActive: true }, flockBatch: { deletedAt: null, status: "ACTIVE" } },
+      select: { flockBatchId: true, penId: true, birdCount: true, pen: { select: { code: true, name: true, penNumber: true } }, flockBatch: { select: { id: true, code: true, name: true, birdType: true } } }
+    });
+    allocations.sort((a, b) => a.pen.penNumber - b.pen.penNumber);
+    const rows = [];
+    for (const a of allocations) {
+      const expected = await this.expectedLiveCount(this.prisma as unknown as Prisma.TransactionClient, { id: a.flockBatchId } as BatchContext, a.penId);
+      const last = await this.prisma.poultryCountAdjustment.findFirst({ where: { companyId: user.companyId, flockBatchId: a.flockBatchId, penId: a.penId, deletedAt: null }, orderBy: [{ adjustmentDate: "desc" }, { createdAt: "desc" }], select: { adjustmentDate: true, countedTotal: true, delta: true } });
+      rows.push({
+        penId: a.penId, penCode: a.pen.code, penName: a.pen.name, batchId: a.flockBatch.id, batchCode: a.flockBatch.code, batchName: a.flockBatch.name, birdType: a.flockBatch.birdType,
+        placed: a.birdCount, expected,
+        lastCount: last ? { date: last.adjustmentDate.toISOString().slice(0, 10), counted: last.countedTotal, delta: last.delta } : null
+      });
+    }
+    return { data: { house: { id: house.id, code: house.code, name: house.name }, rows } };
   }
 
   /** Expected live count for a scope, as of now, inside a transaction. */
@@ -2179,20 +2229,25 @@ export class PoultryService {
         const egg = existing as { goodEggs: number };
         const delta = Number(updateData.goodEggs) - Number(egg.goodEggs);
         if (delta !== 0) {
-          const mv = await tx.stockMovement.findFirst({ where: { companyId: user.companyId, referenceType: "EggProductionRecord", referenceId: id, movementType: "PRODUCTION_OUTPUT", deletedAt: null } });
+          const mv = await tx.stockMovement.findFirst({ where: { companyId: user.companyId, referenceType: "EggProductionRecord", referenceId: id, movementType: "PRODUCTION_OUTPUT", deletedAt: null }, orderBy: { createdAt: "asc" } });
           if (mv && mv.warehouseId) {
             const invItem = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: mv.warehouseId, productId: mv.productId, deletedAt: null } });
-            if (invItem) {
-              if (delta > 0) {
+            // The record counts eggs but stock is held in the product's own unit
+            // (a crate of 30), so convert exactly as the original credit did.
+            const product = await tx.product.findFirst({ where: { companyId: user.companyId, id: mv.productId }, select: { piecesPerUnit: true } });
+            const toStock = (eggs: number) => Math.round((eggs / (product?.piecesPerUnit || 1)) * 10000) / 10000;
+            const stockDelta = Math.round((toStock(Number(updateData.goodEggs)) - toStock(Number(egg.goodEggs))) * 10000) / 10000;
+            if (invItem && stockDelta !== 0) {
+              if (stockDelta > 0) {
                 // More eggs than first recorded — credit the difference as
                 // its own traceable lot, same convention as a positive
                 // stock adjustment.
-                await tx.inventoryItem.update({ where: { id: invItem.id }, data: { quantityOnHand: { increment: delta }, updatedById: user.id } });
+                await tx.inventoryItem.update({ where: { id: invItem.id }, data: { quantityOnHand: { increment: stockDelta }, updatedById: user.id } });
                 await tx.stockBatch.create({
                   data: {
                     companyId: user.companyId, branchId: invItem.branchId, farmId: invItem.farmId,
                     warehouseId: mv.warehouseId, productId: mv.productId, inventoryItemId: invItem.id, uomId: invItem.uomId,
-                    batchNumber: `ADJ-${id.slice(0, 8).toUpperCase()}`, quantityReceived: delta, quantityRemaining: delta,
+                    batchNumber: `ADJ-${id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`, quantityReceived: stockDelta, quantityRemaining: stockDelta,
                     manufactureDate: new Date(), createdById: user.id
                   }
                 });
@@ -2203,7 +2258,7 @@ export class PoultryService {
                 // partly or fully consumed elsewhere. Lock order (DB
                 // stability audit, 2026-08-16): StockBatch lots first, then
                 // InventoryItem — see consumeInventoryTx above for why.
-                let remaining = -delta;
+                let remaining = -stockDelta;
                 const lots = await tx.stockBatch.findMany({
                   where: { companyId: user.companyId, warehouseId: mv.warehouseId, productId: mv.productId, quantityRemaining: { gt: 0 }, status: "AVAILABLE", deletedAt: null },
                   orderBy: { createdAt: "asc" }
@@ -2221,8 +2276,8 @@ export class PoultryService {
                   throw new BadRequestException("Cannot apply this correction — the previously credited egg stock has already been partly or fully consumed elsewhere.");
                 }
                 const guarded = await tx.inventoryItem.updateMany({
-                  where: { id: invItem.id, quantityOnHand: { gte: -delta } },
-                  data: { quantityOnHand: { decrement: -delta }, updatedById: user.id }
+                  where: { id: invItem.id, quantityOnHand: { gte: -stockDelta } },
+                  data: { quantityOnHand: { decrement: -stockDelta }, updatedById: user.id }
                 });
                 if (guarded.count === 0) {
                   throw new BadRequestException("Cannot apply this correction — the previously credited egg stock has already been consumed elsewhere.");
@@ -2231,9 +2286,9 @@ export class PoultryService {
               await tx.stockMovement.create({
                 data: {
                   companyId: user.companyId, branchId: invItem.branchId, productId: mv.productId, inventoryItemId: invItem.id,
-                  toWarehouseId: delta > 0 ? mv.warehouseId : undefined, fromWarehouseId: delta < 0 ? mv.warehouseId : undefined,
-                  warehouseId: mv.warehouseId, uomId: invItem.uomId, movementType: delta > 0 ? "PRODUCTION_OUTPUT" : "ADJUSTMENT_OUT",
-                  quantity: Math.abs(delta), referenceType: "EggProductionRecord", referenceId: id, notes: "Egg quantity correction", createdById: user.id
+                  toWarehouseId: stockDelta > 0 ? mv.warehouseId : undefined, fromWarehouseId: stockDelta < 0 ? mv.warehouseId : undefined,
+                  warehouseId: mv.warehouseId, uomId: invItem.uomId, movementType: stockDelta > 0 ? "PRODUCTION_OUTPUT" : "ADJUSTMENT_OUT",
+                  quantity: Math.abs(stockDelta), referenceType: "EggProductionRecord", referenceId: id, notes: "Egg quantity correction", createdById: user.id
                 }
               });
             }

@@ -22,17 +22,31 @@ import {
   UpdateSoyaQualityStatusDto,
   UpdateSoyaSaleDto
 } from "./dto/soya-processing.dto";
+import { CloseAndOpenSoyaDto, SoyaOpeningService } from "./soya-opening.service";
 import { SoyaProcessingService } from "./soya-processing.service";
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller("soya-processing")
 export class SoyaProcessingController {
-  constructor(private readonly soyaService: SoyaProcessingService) {}
+  constructor(private readonly soyaService: SoyaProcessingService, private readonly opening: SoyaOpeningService) {}
+
+  // Close the soya books without deleting anything, and open the counted stock fresh.
+  @Get("opening-stock")
+  @RequirePermissions(PERMISSIONS.SOYA_MANAGE)
+  openingPreview(@CurrentUser() user: AuthenticatedUser) {
+    return this.opening.preview(user);
+  }
+
+  @Post("opening-stock")
+  @RequirePermissions(PERMISSIONS.SOYA_MANAGE, PERMISSIONS.INVENTORY_MANAGE)
+  closeAndOpen(@CurrentUser() user: AuthenticatedUser, @Body() dto: CloseAndOpenSoyaDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return this.opening.closeAndOpen(user, dto, { ipAddress, userAgent });
+  }
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.SOYA_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.soyaService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto) {
+    return this.soyaService.dashboard(user, query);
   }
 
   @Get("options")
@@ -225,6 +239,21 @@ export class SoyaProcessingController {
   @RequirePermissions(PERMISSIONS.INVENTORY_MANAGE)
   deleteSale(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
     return this.soyaService.deleteSale(user, id, { ipAddress, userAgent });
+  }
+
+  @Get("reports/weekly")
+  @RequirePermissions(PERMISSIONS.SOYA_READ)
+  weeklyReport(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto) {
+    return this.soyaService.weeklyReport(user, query);
+  }
+
+  @Get("reports/weekly.csv")
+  @RequirePermissions(PERMISSIONS.SOYA_READ)
+  async weeklyReportCsv(@CurrentUser() user: AuthenticatedUser, @Query() query: SoyaQueryDto, @Res() response: Response, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    const csv = await this.soyaService.weeklyReportCsv(user, query, { ipAddress, userAgent });
+    response.setHeader("content-type", "text/csv");
+    response.setHeader("content-disposition", `attachment; filename=soya-report-${query.startDate ?? "week"}.csv`);
+    response.send(csv);
   }
 
   @Get("reports/summary.csv")

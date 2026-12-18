@@ -23,8 +23,10 @@ describe("DashboardService", () => {
     employee: { findFirst: jest.Mock };
     farm: { count: jest.Mock; findMany: jest.Mock };
     branch: { findMany: jest.Mock };
+    feedReceiptRecord: { aggregate: jest.Mock };
+    soyaProcessingBatch: { aggregate: jest.Mock };
     productionSite: { count: jest.Mock };
-    eggProductionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
+    eggProductionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock; groupBy: jest.Mock };
     feedConsumptionRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
     mortalityRecord: { count: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
     dailyPoultryRecord: { count: jest.Mock; findMany: jest.Mock };
@@ -46,7 +48,7 @@ describe("DashboardService", () => {
     salesOrderItem: { aggregate: jest.Mock };
     warehouse: { findMany: jest.Mock };
     inventoryItem: { findMany: jest.Mock; aggregate: jest.Mock };
-    finishedFeedStock: { aggregate: jest.Mock };
+    finishedFeedStock: { aggregate: jest.Mock; findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -60,7 +62,9 @@ describe("DashboardService", () => {
       farm: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
       branch: { findMany: jest.fn().mockResolvedValue([]) },
       productionSite: { count: jest.fn().mockResolvedValue(0) },
-      eggProductionRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { goodEggs: 0, crackedEggs: 0, dirtyEggs: 0, brokenEggs: 0, rejectedEggs: 0 } }) },
+      feedReceiptRecord: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
+      soyaProcessingBatch: { aggregate: jest.fn().mockResolvedValue({ _sum: { beansUsedKg: 0 } }) },
+      eggProductionRecord: { groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { goodEggs: 0, crackedEggs: 0, dirtyEggs: 0, brokenEggs: 0, rejectedEggs: 0 } }) },
       feedConsumptionRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
       mortalityRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { birdCount: 0 } }) },
       dailyPoultryRecord: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
@@ -75,7 +79,7 @@ describe("DashboardService", () => {
       salesOrderItem: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: 0 } }) },
       warehouse: { findMany: jest.fn().mockResolvedValue([]) },
       inventoryItem: { findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { quantityOnHand: 0 } }) },
-      finishedFeedStock: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }) },
+      finishedFeedStock: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantityKg: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       attendanceRecord: { count: jest.fn().mockResolvedValue(0) },
       prospectVisit: { count: jest.fn().mockResolvedValue(0) },
       feedProductionBatch: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { producedQuantityKg: 0 } }) },
@@ -628,5 +632,76 @@ describe("DashboardService", () => {
       const where = prisma.warehouse.findMany.mock.calls[0][0].where;
       expect(where.warehouseId).toBeUndefined();
     });
+  });
+});
+
+describe("DashboardService — laying percentage on the owner's egg cards", () => {
+  const prisma = {
+    eggProductionRecord: { groupBy: jest.fn() },
+    flockBatch: { findMany: jest.fn() }
+  };
+  const service = new DashboardService(prisma as never) as unknown as {
+    layingPercent(companyId: string, farm: object, range: { gte: Date; lte: Date }): Promise<number | null>;
+  };
+  const range = { gte: new Date("2026-12-01"), lte: new Date("2026-12-02") };
+  const flock = (id: string, birds: number) => ({ id, openingBirdCount: birds, mortalityRecords: [], poultryTransferRecords: [], countAdjustments: [] });
+  const day = (flockBatchId: string, goodEggs: number) => ({ flockBatchId, _sum: { goodEggs } });
+
+  it("divides eggs by birds and days, ignoring flocks that recorded no eggs", async () => {
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 100), flock("pullets", 900)]);
+    prisma.eggProductionRecord.groupBy.mockResolvedValue([day("a", 80), day("a", 70)]);
+    await expect(service.layingPercent("c1", {}, range)).resolves.toBe(75);
+  });
+
+  it("is empty, not zero, when nothing was recorded", async () => {
+    prisma.eggProductionRecord.groupBy.mockResolvedValue([]);
+    await expect(service.layingPercent("c1", {}, range)).resolves.toBeNull();
+  });
+});
+
+describe("DashboardService — the dashboard filter's branch and poultry batch", () => {
+  it("narrows a calendar figure to the chosen branch and batch", async () => {
+    const aggregate = jest.fn().mockResolvedValue({ _sum: { birdCount: 7 } });
+    const service = new DashboardService({ mortalityRecord: { aggregate } } as never);
+    const user = { companyId: "c1", hasGlobalAccess: true, branchIds: [], farmIds: [], warehouseIds: [], productionSiteIds: [] } as never;
+
+    await expect(service.periodFigure(user, { metric: "mortality", branchId: "b1", flockBatchId: "batch-1" })).resolves.toEqual({ data: { total: 7 } });
+    expect(aggregate.mock.calls[0][0].where).toMatchObject({ companyId: "c1", branchId: "b1", flockBatchId: "batch-1" });
+  });
+});
+
+describe("DashboardService — average feed per bird on the owner's feed card", () => {
+  const prisma = {
+    feedConsumptionRecord: { groupBy: jest.fn(), aggregate: jest.fn() },
+    flockBatch: { findMany: jest.fn() }
+  };
+  const service = new DashboardService(prisma as never) as unknown as {
+    feedPerBirdPerDay(companyId: string, farm: object, range: { gte: Date; lte: Date }): Promise<number | null>;
+    periodFigure(user: never, query: object): Promise<{ data: Record<string, number | null> }>;
+  };
+  const range = { gte: new Date("2026-12-01"), lte: new Date("2026-12-02") };
+  const flock = (id: string, birds: number) => ({ id, openingBirdCount: birds, mortalityRecords: [], poultryTransferRecords: [], countAdjustments: [] });
+  const day = (flockBatchId: string, quantityKg: number) => ({ flockBatchId, _sum: { quantityKg } });
+
+  it("is grams of feed per bird per day: feed divided by birds and days, ignoring flocks with no feed recorded", async () => {
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 1000), flock("pullets", 900)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 110), day("a", 115)]); // 225 kg over 2 flock-days of 1,000 birds
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBe(112.5);
+  });
+
+  it("is empty, not zero, when there is no feed record or no live birds", async () => {
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([]);
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBeNull();
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 0)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 50)]);
+    await expect(service.feedPerBirdPerDay("c1", {}, range)).resolves.toBeNull();
+  });
+
+  it("the calendar figure carries it next to the kilos", async () => {
+    prisma.feedConsumptionRecord.aggregate.mockResolvedValue({ _sum: { quantityKg: 225 } });
+    prisma.flockBatch.findMany.mockResolvedValue([flock("a", 1000)]);
+    prisma.feedConsumptionRecord.groupBy.mockResolvedValue([day("a", 110), day("a", 115)]);
+    const user = { companyId: "c1", hasGlobalAccess: true, branchIds: [], farmIds: [], warehouseIds: [], productionSiteIds: [] } as never;
+    await expect(service.periodFigure(user, { metric: "feedConsumed", startDate: "2026-12-01", endDate: "2026-12-02" })).resolves.toEqual({ data: { kg: 225, gramsPerBird: 112.5 } });
   });
 });

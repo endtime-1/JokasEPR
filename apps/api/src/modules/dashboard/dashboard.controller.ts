@@ -6,6 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { DashboardService } from "./dashboard.service";
 import { DashboardQueryDto } from "./dto/dashboard-query.dto";
+import { PeriodQueryDto } from "./dto/period-query.dto";
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(PERMISSIONS.PLATFORM_READ)
@@ -27,6 +28,12 @@ export class DashboardController {
   @RequirePermissions(PERMISSIONS.EXECUTIVE_READ)
   executive(@CurrentUser() user: AuthenticatedUser, @Query() query: DashboardQueryDto) {
     return this.dashboardService.executive(user, query);
+  }
+
+  @Get("executive/period")
+  @RequirePermissions(PERMISSIONS.EXECUTIVE_READ)
+  period(@CurrentUser() user: AuthenticatedUser, @Query() query: PeriodQueryDto) {
+    return this.dashboardService.periodFigure(user, query);
   }
 
   @Get("my-duties")

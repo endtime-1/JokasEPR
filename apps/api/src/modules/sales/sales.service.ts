@@ -1,3 +1,5 @@
+import { renderLetterheadDocument } from "../../common/pdf-document";
+import { renderReceiptPdf } from "../../common/pdf-receipt";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import { AuthenticatedUser } from "@jokas/shared";
 import { PaymentMethod, Prisma } from "@prisma/client";
@@ -6,9 +8,6 @@ import { LedgerService } from "../finance/ledger.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { nextRef } from "../../common/next-ref";
 import { withDbRetry } from "../../common/db-retry";
-import { getCompanyBranding } from "../../common/company-branding";
-import { renderCompanyPdfHeader } from "../../common/pdf-company-header";
-import { LETTERHEAD_MAX_Y } from "../../common/pdf-letterhead";
 import {
   CreateCustomerDto,
   CreateCustomerGroupDto,
@@ -30,6 +29,7 @@ import {
   UpdateCustomerGroupDto,
   UpdatePriceListDto
 } from "./dto/sales.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = {
   ipAddress?: string;
@@ -395,7 +395,7 @@ export class SalesService {
     }
 
     // Check stock levels — informational only, never blocks the order
-    const stockChecks = await Promise.all(dto.items.map((item) => this.availableStock(user.companyId, dto.warehouseId, item.productId)));
+    const stockChecks = await Promise.all(dto.items.map(async (item) => (await this.availableStock(user.companyId, dto.warehouseId, item.productId)) / (await this.kgPerUnit(this.prisma, item.productId))));
     const itemsWithStock = dto.items.map((item, i) => ({ item, available: stockChecks[i] }));
     const shortItems = itemsWithStock.filter(({ item, available }) => available < item.quantity);
 
@@ -730,15 +730,19 @@ export class SalesService {
     const data = await withDbRetry(() => this.prisma.$transaction(async (tx) => {
       for (const item of order.items) {
         const inventoryItem = await tx.inventoryItem.findFirst({ where: { companyId: user.companyId, warehouseId: order.warehouseId, productId: item.productId, deletedAt: null } });
+        // Feed is sold in 50 kg bags but stocked in kg — convert before checking/deducting.
+        const kgPer = await this.kgPerUnit(tx, item.productId);
+        const stockQty = Number(item.quantity) * kgPer;
         const onHand = inventoryItem ? Number(inventoryItem.quantityOnHand) : 0;
-        if (!inventoryItem || onHand < Number(item.quantity)) {
+        if (!inventoryItem || onHand < stockQty) {
           const product = productMap.get(item.productId);
           const label = product ? `${product.name} (${product.sku})` : item.productId;
           throw new BadRequestException(
-            `Not enough stock to release "${label}" from ${order.warehouse.name} — need ${Number(item.quantity)}, have ${onHand}. Stock it in, or raise a purchase request for the shortfall from this order.`
+            `Not enough stock to release "${label}" from ${order.warehouse.name} — need ${Number(item.quantity)}, have ${onHand / kgPer}. Stock it in, or raise a purchase request for the shortfall from this order.`
           );
         }
-        await this.consumeFifoTx(tx, user, inventoryItem, Number(item.quantity), "SalesOrder", order.id, `Sales release ${order.orderNumber}`);
+        await this.consumeFifoTx(tx, user, inventoryItem, stockQty, "SalesOrder", order.id, `Sales release ${order.orderNumber}`);
+        await this.consumeFinishedFeedStockTx(tx, user.companyId, order.warehouseId, item.productId, stockQty);
       }
 
       // The invoice is normally already there from confirmOrder (step 1).
@@ -803,7 +807,8 @@ export class SalesService {
       this.prisma.inventoryItem.findMany({ where: { companyId: user.companyId, warehouseId: order.warehouseId, productId: { in: productIds }, deletedAt: null }, select: { productId: true, quantityOnHand: true } })
     ]);
     const productMap = new Map(products.map((p) => [p.id, p]));
-    const stockMap = new Map(inventoryItems.map((i) => [i.productId, Number(i.quantityOnHand)]));
+    const kgPer = new Map(await Promise.all(productIds.map(async (pid) => [pid, await this.kgPerUnit(this.prisma, pid)] as const)));
+    const stockMap = new Map(inventoryItems.map((i) => [i.productId, Number(i.quantityOnHand) / (kgPer.get(i.productId) ?? 1)]));
 
     const shortages = order.items
       .map((item) => {
@@ -1087,44 +1092,38 @@ export class SalesService {
 
   async quotePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
     const { data: quote } = await this.getQuote(user, id);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
     const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "PROFORMA INVOICE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Quote No: ", { continued: true }).font("Helvetica").text(quote.quoteNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(quote.quoteDate).toLocaleDateString("en-GH"));
-    if (quote.validUntil) doc.font("Helvetica-Bold").text("Valid until: ", { continued: true }).font("Helvetica").text(new Date(quote.validUntil).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Bill to: ", { continued: true }).font("Helvetica").text(`${quote.customer.name} (${quote.customer.code})`);
-    doc.moveDown(0.8);
-
-    this.pdfQuoteTable(doc, quote.items.map((it) => [
-      it.product?.name ?? it.productId,
-      String(Number(it.quantity)),
-      gh(it.unitPrice),
-      Number(it.discountAmount) ? gh(it.discountAmount) : "-",
-      gh(it.lineTotal)
-    ]));
-
-    doc.moveDown(0.6).fontSize(9);
-    const right = (label: string, val: string, bold = false) => {
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").text(`${label}   ${val}`, { align: "right" });
-    };
-    right("Subtotal", gh(quote.subtotal));
-    if (Number(quote.discountAmount)) right("Discount", `- ${gh(quote.discountAmount)}`);
-    if (Number(quote.taxAmount)) right("Tax", `+ ${gh(quote.taxAmount)}`);
-    right("Total", gh(quote.totalAmount), true);
-
-    if (quote.notes) doc.moveDown(1).fontSize(8).fillColor("#555").text(`Notes: ${quote.notes}`).fillColor("#000");
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("This is a proforma invoice for quotation purposes only. It is not a demand for payment and reserves no stock.");
-
-    doc.end();
-    return { buffer: await done, filename: `proforma-${quote.quoteNumber}.pdf` };
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const columns = [
+      { title: "Item", weight: 40 },
+      { title: "Qty", weight: 8, align: "right" as const },
+      { title: "Unit price", weight: 16, align: "right" as const },
+      { title: "Discount", weight: 14, align: "right" as const },
+      { title: "Line total", weight: 18, align: "right" as const }
+    ];
+    const buffer = await renderLetterheadDocument({
+      title: "PROFORMA INVOICE",
+      number: quote.quoteNumber,
+      status: { text: "QUOTATION", tone: "neutral" },
+      meta: [
+        { label: "Date", value: day(quote.quoteDate) },
+        ...(quote.validUntil ? [{ label: "Valid until", value: day(quote.validUntil) }] : [])
+      ],
+      parties: [{ label: "Bill to", name: `${quote.customer.name} (${quote.customer.code})`, lines: [quote.customer.address, quote.customer.phone, quote.customer.email] }],
+      table: {
+        columns,
+        rows: quote.items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity)), gh(it.unitPrice), Number(it.discountAmount) ? gh(it.discountAmount) : "-", gh(it.lineTotal)])
+      },
+      totals: [
+        { label: "Subtotal", value: gh(quote.subtotal) },
+        ...(Number(quote.discountAmount) ? [{ label: "Discount", value: `- ${gh(quote.discountAmount)}` }] : []),
+        ...(Number(quote.taxAmount) ? [{ label: "Tax", value: `+ ${gh(quote.taxAmount)}` }] : []),
+        { label: "Total", value: gh(quote.totalAmount), highlight: true }
+      ],
+      notes: quote.notes ? { title: "Notes", text: quote.notes } : null,
+      footerNote: "This is a proforma invoice for quotation purposes only. It is not a demand for payment and reserves no stock."
+    });
+    return { buffer, filename: `proforma-${quote.quoteNumber}.pdf` };
   }
 
   async invoicePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
@@ -1137,50 +1136,40 @@ export class SalesService {
     });
     if (!invoice) throw new NotFoundException("Invoice was not found.");
     this.assertBranchAccess(user, invoice.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
     const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "INVOICE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Invoice No: ", { continued: true }).font("Helvetica").text(invoice.invoiceNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(invoice.invoiceDate).toLocaleDateString("en-GH"));
-    if (invoice.dueDate) doc.font("Helvetica-Bold").text("Due date: ", { continued: true }).font("Helvetica").text(new Date(invoice.dueDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Bill to: ", { continued: true }).font("Helvetica").text(`${invoice.customer.name} (${invoice.customer.code})`);
-    doc.font("Helvetica-Bold").text("Status: ", { continued: true }).font("Helvetica").text(invoice.status.replace(/_/g, " "));
-    doc.moveDown(0.8);
-
-    if (invoice.salesOrder?.items.length) {
-      this.pdfQuoteTable(doc, invoice.salesOrder.items.map((it) => [
-        it.product?.name ?? it.productId,
-        String(Number(it.quantity)),
-        gh(it.unitPrice),
-        Number(it.discountAmount) ? gh(it.discountAmount) : "-",
-        gh(it.lineTotal)
-      ]));
-      doc.moveDown(0.6);
-    }
-
-    doc.fontSize(9);
-    const right = (label: string, val: string, bold = false) => {
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica").text(`${label}   ${val}`, { align: "right" });
-    };
-    right("Subtotal", gh(invoice.subtotal));
-    if (Number(invoice.discountAmount)) right("Discount", `- ${gh(invoice.discountAmount)}`);
-    if (Number(invoice.taxAmount)) right("Tax", `+ ${gh(invoice.taxAmount)}`);
-    right("Total", gh(invoice.totalAmount), true);
-    right("Paid", gh(invoice.paidAmount));
-    right("Balance due", gh(invoice.balanceDue), true);
-
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("Thank you for your business.");
-
-    doc.end();
-    return { buffer: await done, filename: `invoice-${invoice.invoiceNumber}.pdf` };
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const columns = [
+      { title: "Item", weight: 40 },
+      { title: "Qty", weight: 8, align: "right" as const },
+      { title: "Unit price", weight: 16, align: "right" as const },
+      { title: "Discount", weight: 14, align: "right" as const },
+      { title: "Line total", weight: 18, align: "right" as const }
+    ];
+    const tone: Record<string, "good" | "warn" | "bad" | "neutral"> = { PAID: "good", PARTIALLY_PAID: "warn", OVERDUE: "bad", VOID: "bad" };
+    const items = invoice.salesOrder?.items ?? [];
+    const buffer = await renderLetterheadDocument({
+      title: "INVOICE",
+      number: invoice.invoiceNumber,
+      status: { text: invoice.status.replace(/_/g, " "), tone: tone[invoice.status] ?? "neutral" },
+      meta: [
+        { label: "Date", value: day(invoice.invoiceDate) },
+        ...(invoice.dueDate ? [{ label: "Due date", value: day(invoice.dueDate) }] : []),
+        ...(invoice.salesOrder?.orderNumber ? [{ label: "Order no.", value: invoice.salesOrder.orderNumber }] : [])
+      ],
+      parties: [{ label: "Bill to", name: `${invoice.customer.name} (${invoice.customer.code})`, lines: [invoice.customer.address, invoice.customer.phone, invoice.customer.email] }],
+      table: items.length ? { columns, rows: items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity)), gh(it.unitPrice), Number(it.discountAmount) ? gh(it.discountAmount) : "-", gh(it.lineTotal)]) } : undefined,
+      totals: [
+        { label: "Subtotal", value: gh(invoice.subtotal) },
+        ...(Number(invoice.discountAmount) ? [{ label: "Discount", value: `- ${gh(invoice.discountAmount)}` }] : []),
+        ...(Number(invoice.taxAmount) ? [{ label: "Tax", value: `+ ${gh(invoice.taxAmount)}` }] : []),
+        { label: "Total", value: gh(invoice.totalAmount), strong: true },
+        { label: "Paid", value: gh(invoice.paidAmount) },
+        { label: "Balance due", value: gh(invoice.balanceDue), highlight: true }
+      ],
+      watermark: invoice.status === "VOID" ? "VOID" : null,
+      footerNote: "Thank you for your business."
+    });
+    return { buffer, filename: `invoice-${invoice.invoiceNumber}.pdf` };
   }
 
   async receiptPdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
@@ -1190,33 +1179,20 @@ export class SalesService {
     });
     if (!receipt) throw new NotFoundException("Receipt was not found.");
     this.assertBranchAccess(user, receipt.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-    const gh = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-    renderCompanyPdfHeader(doc, branding, "RECEIPT");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Receipt No: ", { continued: true }).font("Helvetica").text(receipt.receiptNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(receipt.receiptDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Received from: ", { continued: true }).font("Helvetica").text(`${receipt.customer.name} (${receipt.customer.code})`);
-    if (receipt.invoice) doc.font("Helvetica-Bold").text("Against invoice: ", { continued: true }).font("Helvetica").text(receipt.invoice.invoiceNumber);
-    if (receipt.payment) doc.font("Helvetica-Bold").text("Payment method: ", { continued: true }).font("Helvetica").text(receipt.payment.method.replace(/_/g, " "));
-    if (receipt.payment?.reference) doc.font("Helvetica-Bold").text("Reference: ", { continued: true }).font("Helvetica").text(receipt.payment.reference);
-    doc.moveDown(1);
-
-    doc.fontSize(14).font("Helvetica-Bold").text(`Amount received: ${gh(receipt.amount)}`, { align: "right" });
-    doc.moveDown(2);
-
-    doc.fontSize(9).font("Helvetica").text("Received by: ______________________", 50, doc.y);
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("This receipt is computer-generated and valid without a signature.");
-
-    doc.end();
-    return { buffer: await done, filename: `receipt-${receipt.receiptNumber}.pdf` };
+    // The company letterhead carries the business details, so no header is drawn here.
+    const buffer = await renderReceiptPdf({
+      business: null,
+      number: receipt.receiptNumber,
+      date: new Date(receipt.receiptDate).toLocaleDateString("en-GH"),
+      status: "POSTED",
+      currency: "GHS",
+      amount: String(receipt.amount ?? 0),
+      receivedFrom: { name: `${receipt.customer.name} (${receipt.customer.code})`, lines: [] },
+      method: receipt.payment ? receipt.payment.method.replace(/_/g, " ").toLowerCase().replace(/^./, (c: string) => c.toUpperCase()) : "Payment",
+      reference: receipt.payment?.reference ?? null,
+      applied: receipt.invoice ? [{ label: `Invoice ${receipt.invoice.invoiceNumber}`, amount: String(receipt.amount ?? 0) }] : []
+    });
+    return { buffer, filename: `receipt-${receipt.receiptNumber}.pdf` };
   }
 
   async deliveryNotePdf(user: AuthenticatedUser, id: string): Promise<{ buffer: Buffer; filename: string }> {
@@ -1229,58 +1205,29 @@ export class SalesService {
     });
     if (!note) throw new NotFoundException("Delivery note was not found.");
     this.assertBranchAccess(user, note.branchId);
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-
-    renderCompanyPdfHeader(doc, branding, "DELIVERY NOTE");
-
-    doc.fontSize(9).font("Helvetica-Bold").text("Delivery No: ", { continued: true }).font("Helvetica").text(note.deliveryNumber);
-    doc.font("Helvetica-Bold").text("Date: ", { continued: true }).font("Helvetica").text(new Date(note.deliveryDate).toLocaleDateString("en-GH"));
-    doc.font("Helvetica-Bold").text("Order No: ", { continued: true }).font("Helvetica").text(note.salesOrder.orderNumber);
-    doc.font("Helvetica-Bold").text("Deliver to: ", { continued: true }).font("Helvetica").text(`${note.salesOrder.customer.name} (${note.salesOrder.customer.code})`);
-    doc.font("Helvetica-Bold").text("From warehouse: ", { continued: true }).font("Helvetica").text(note.warehouse.name);
-    doc.font("Helvetica-Bold").text("Status: ", { continued: true }).font("Helvetica").text(note.status.replace(/_/g, " "));
-    if (note.recipientName) doc.font("Helvetica-Bold").text("Recipient: ", { continued: true }).font("Helvetica").text(note.recipientName);
-    doc.moveDown(0.8);
-
-    this.pdfQuoteTable(doc, note.salesOrder.items.map((it) => [
-      it.product?.name ?? it.productId,
-      String(Number(it.quantity))
-    ]), ["Item", "Qty"], [350, 145]);
-
-    if (note.notes) doc.moveDown(1).fontSize(8).fillColor("#555").text(`Notes: ${note.notes}`).fillColor("#000");
-
-    doc.moveDown(2.5);
-    doc.fontSize(9).font("Helvetica").text("Delivered by: ______________________", 50, doc.y, { continued: false });
-    doc.moveDown(1.2).text("Received by: ______________________", 50, doc.y);
-    doc.moveDown(1.5).fontSize(7.5).fillColor("#999").text("Please inspect goods on receipt — sign only once quantities are confirmed correct.");
-
-    doc.end();
-    return { buffer: await done, filename: `delivery-note-${note.deliveryNumber}.pdf` };
-  }
-
-  private pdfQuoteTable(doc: PDFKit.PDFDocument, rows: string[][], head: string[] = ["Item", "Qty", "Unit Price", "Discount", "Line Total"], widths: number[] = [190, 45, 85, 80, 90]) {
-    const startX = doc.x;
-    let y = doc.y;
-    doc.fontSize(8.5).font("Helvetica-Bold");
-    head.forEach((h, i) => doc.text(h, startX + widths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: widths[i] }));
-    y += 16;
-    doc.font("Helvetica");
-    for (const row of rows) {
-      if (y > LETTERHEAD_MAX_Y - 20) {
-        doc.addPage();
-        y = doc.y;
-      }
-      row.forEach((cell, i) => doc.text(cell, startX + widths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: widths[i] }));
-      y += 15;
-    }
-    doc.x = startX;
-    doc.y = y + 4;
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const buffer = await renderLetterheadDocument({
+      title: "DELIVERY NOTE",
+      number: note.deliveryNumber,
+      status: { text: note.status.replace(/_/g, " "), tone: note.status === "DELIVERED" ? "good" : "neutral" },
+      meta: [
+        { label: "Date", value: day(note.deliveryDate) },
+        { label: "Order no.", value: note.salesOrder.orderNumber },
+        { label: "From", value: note.warehouse.name }
+      ],
+      parties: [
+        { label: "Deliver to", name: `${note.salesOrder.customer.name} (${note.salesOrder.customer.code})`, lines: [note.salesOrder.customer.address, note.salesOrder.customer.phone] },
+        ...(note.recipientName ? [{ label: "Recipient", name: note.recipientName }] : [])
+      ],
+      table: {
+        columns: [{ title: "Item", weight: 80 }, { title: "Qty", weight: 20, align: "right" as const }],
+        rows: note.salesOrder.items.map((it) => [it.product?.name ?? it.productId, String(Number(it.quantity))])
+      },
+      notes: note.notes ? { title: "Notes", text: note.notes } : null,
+      signatures: ["Delivered by", "Received by"],
+      footerNote: "Please inspect goods on receipt and sign only once quantities are confirmed correct."
+    });
+    return { buffer, filename: `delivery-note-${note.deliveryNumber}.pdf` };
   }
 
   private async requireQuote(user: AuthenticatedUser, id: string) {
@@ -1476,6 +1423,11 @@ export class SalesService {
     const total = Number((input.quantity * input.unitPrice).toFixed(4));
     const when = input.saleDate ?? new Date();
     const method = input.paymentMethod ?? "CASH";
+    // input.quantity and unitPrice are per stock unit (kg for feed). Order lines are in
+    // selling units (50 kg bags for feed), so that returns and reports read them correctly.
+    const kgPer = await this.kgPerUnit(tx, input.productId);
+    const lineQuantity = Number((input.quantity / kgPer).toFixed(4));
+    const linePrice = Number((input.unitPrice * kgPer).toFixed(4));
     const customer = await this.ensureCashCustomerTx(tx, user.companyId, input.branchId, user.id);
     const note = `Cash sale — ${input.sourceLabel}${input.customerName ? ` (${input.customerName})` : ""}`.slice(0, 240);
 
@@ -1498,7 +1450,7 @@ export class SalesService {
         notes: note,
         createdById: user.id,
         items: {
-          create: [{ companyId: user.companyId, productId: input.productId, quantity: input.quantity, unitPrice: input.unitPrice, discountAmount: 0, lineTotal: total }]
+          create: [{ companyId: user.companyId, productId: input.productId, quantity: lineQuantity, unitPrice: linePrice, discountAmount: 0, lineTotal: total }]
         }
       }
     });
@@ -1687,6 +1639,8 @@ export class SalesService {
     const product = salesReturn.product;
 
     const data = await this.prisma.$transaction(async (tx) => {
+      const kgPer = await this.kgPerUnit(tx, product.id);
+      const stockQty = quantity * kgPer;
       // C1 (DB stability audit, 2026-08-16): status was only ever checked by
       // loadPendingReturn's plain findFirst, outside this transaction — two
       // concurrent approvals (two managers, or one double-click) both passed
@@ -1708,13 +1662,14 @@ export class SalesService {
 
       const item = await tx.inventoryItem.upsert({
         where: { companyId_warehouseId_productId: { companyId: user.companyId, warehouseId: warehouse.id, productId: product.id } },
-        update: { deletedAt: null, quantityOnHand: { increment: quantity }, updatedById: user.id },
-        create: { companyId: user.companyId, branchId: warehouse.branchId, warehouseId: warehouse.id, farmId: warehouse.farmId, productionSiteId: warehouse.productionSiteId, productId: product.id, uomId: product.uomId, quantityOnHand: quantity, createdById: user.id }
+        update: { deletedAt: null, quantityOnHand: { increment: stockQty }, updatedById: user.id },
+        create: { companyId: user.companyId, branchId: warehouse.branchId, warehouseId: warehouse.id, farmId: warehouse.farmId, productionSiteId: warehouse.productionSiteId, productId: product.id, uomId: product.uomId, quantityOnHand: stockQty, createdById: user.id }
       });
       await tx.stockBatch.create({
-        data: { companyId: user.companyId, branchId: warehouse.branchId, farmId: warehouse.farmId, warehouseId: warehouse.id, productionSiteId: warehouse.productionSiteId, productId: product.id, inventoryItemId: item.id, uomId: product.uomId, batchNumber: `RET-${salesReturn.id.slice(0, 8).toUpperCase()}`, quantityReceived: quantity, quantityRemaining: quantity, unitCost: unitPrice, createdById: user.id }
+        data: { companyId: user.companyId, branchId: warehouse.branchId, farmId: warehouse.farmId, warehouseId: warehouse.id, productionSiteId: warehouse.productionSiteId, productId: product.id, inventoryItemId: item.id, uomId: product.uomId, batchNumber: `RET-${salesReturn.id.slice(0, 8).toUpperCase()}`, quantityReceived: stockQty, quantityRemaining: stockQty, unitCost: unitPrice / kgPer, createdById: user.id }
       });
-      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: warehouse.branchId, productId: product.id, inventoryItemId: item.id, toWarehouseId: warehouse.id, warehouseId: warehouse.id, farmId: warehouse.farmId, productionSiteId: warehouse.productionSiteId, uomId: product.uomId, movementType: "RETURN_IN", quantity, unitCost: unitPrice, referenceType: "SalesReturn", referenceId: salesReturn.id, notes: salesReturn.reason, createdById: user.id } });
+      await tx.stockMovement.create({ data: { companyId: user.companyId, branchId: warehouse.branchId, productId: product.id, inventoryItemId: item.id, toWarehouseId: warehouse.id, warehouseId: warehouse.id, farmId: warehouse.farmId, productionSiteId: warehouse.productionSiteId, uomId: product.uomId, movementType: "RETURN_IN", quantity: stockQty, unitCost: unitPrice / kgPer, referenceType: "SalesReturn", referenceId: salesReturn.id, notes: salesReturn.reason, createdById: user.id } });
+      await this.restoreFinishedFeedStockTx(tx, user.companyId, warehouse.id, product.id, stockQty);
       await this.addCustomerCreditTx(tx, salesReturn.customerId, salesReturn.branchId, salesReturn.id, totalAmount, `Sales return ${product.sku}`, true);
 
       // H-HIGH (2026-08-12): this credited the customer's overall running
@@ -1813,7 +1768,7 @@ export class SalesService {
     // Fast-fail UX check only — the actual race-safe guard is the
     // status-guarded updateMany in approveReturn/rejectReturn below.
     if (salesReturn.status !== "REQUESTED") throw new BadRequestException("Only pending returns can be approved or rejected.");
-    if (salesReturn.createdById === user.id) throw new ForbiddenException("You cannot approve or reject your own return request.");
+    if (salesReturn.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve or reject your own return request.");
     this.assertWarehouseAccess(user, salesReturn.warehouseId);
     return salesReturn;
   }
@@ -1976,19 +1931,12 @@ export class SalesService {
         where: { companyId, warehouseId, productId: item.productId, deletedAt: null },
         select: { quantityOnHand: true }
       });
+      const kgFactor = await this.kgPerUnit(this.prisma, item.productId);
       const available = Number(inventoryItem?.quantityOnHand ?? 0);
-      const shortfallUnits = Math.max(0, item.quantity - available);
-      if (shortfallUnits <= 0) continue; // stock already covers this line — nothing to produce
+      const shortfallKg = Math.max(0, item.quantity * kgFactor - available);
+      if (shortfallKg <= 0) continue; // stock already covers this line — nothing to produce
 
-      // Convert quantity to kg: assume each unit = 50 kg bag unless UOM says otherwise
-      const product = await this.prisma.product.findFirst({
-        where: { id: item.productId },
-        select: { uom: { select: { symbol: true, name: true } } }
-      });
-      const uomName = (product?.uom?.name ?? "").toLowerCase();
-      const uomSymbol = (product?.uom?.symbol ?? "").toLowerCase();
-      const kgFactor = uomName.includes("50") || uomSymbol.includes("bag") ? 50 : 1;
-      const plannedQuantityKg = shortfallUnits * kgFactor;
+      const plannedQuantityKg = shortfallKg;
 
       // count+1 raced under concurrent sales orders (two requests reading the
       // same count before either insert lands) and produced a different
@@ -2009,7 +1957,7 @@ export class SalesService {
           plannedQuantityKg,
           scheduledDate: new Date(),
           status: "DRAFT",
-          notes: `Auto-generated from sales order ${salesOrderNumber} (${salesOrderId}) — shortfall ${shortfallUnits} of ${item.quantity} ordered (${available} in stock)`,
+          notes: `Auto-generated from sales order ${salesOrderNumber} (${salesOrderId}) — shortfall ${shortfallKg} kg of ${item.quantity} bags ordered (${available} kg in stock)`,
           createdById
         }
       });
@@ -2137,6 +2085,73 @@ export class SalesService {
     if (itemUpdate.count === 0) {
       throw new BadRequestException("Insufficient stock — possibly consumed concurrently. Please retry.");
     }
+  }
+
+  // Finished feed is sold in 50 kg bags but stocked in kg. Anything else: 1.
+  private async kgPerUnit(db: { product: Prisma.TransactionClient["product"] }, productId: string): Promise<number> {
+    const p = await db.product.findFirst({ where: { id: productId }, select: { feedForm: true, _count: { select: { feedFormulaFinishedProducts: true } } } });
+    return p && (p.feedForm || (p._count?.feedFormulaFinishedProducts ?? 0) > 0) ? 50 : 1;
+  }
+
+  // Finished feed is tracked twice: as a generic InventoryItem (what the sales
+  // release above consumes) and per production batch in FinishedFeedStock
+  // (what the Feed Mill's Finished Feed Inventory page and dashboards read).
+  // Feed Production's own dispatch (moveFinishedFeed) decrements both, but a
+  // regular sales-order release only touched the first, so sold feed never
+  // left the Feed Mill's finished-feed stock. Oldest batch first, floor-guarded
+  // like every other decrement. Non-feed products have no rows here (no-op);
+  // if batch rows cover less than the sale (e.g. opening stock loaded straight
+  // into inventory) we take what is there rather than block the sale.
+  private async consumeFinishedFeedStockTx(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantityKg: number) {
+    const rows = await tx.finishedFeedStock.findMany({
+      where: { companyId, warehouseId, productId, quantityKg: { gt: 0 }, deletedAt: null },
+      orderBy: { createdAt: "asc" }
+    });
+    if (rows.length === 0) {
+      // Feed sits in the finished-feed warehouse; releasing it from any other
+      // warehouse would leave the mill's batch stock untouched. Refuse and say
+      // where the batch stock actually is.
+      const elsewhere = await tx.finishedFeedStock.findMany({
+        where: { companyId, productId, warehouseId: { not: warehouseId }, quantityKg: { gt: 0 }, deletedAt: null },
+        select: { quantityKg: true, warehouse: { select: { name: true } } }
+      });
+      if (elsewhere.length > 0) {
+        const where = [...new Set(elsewhere.map((e) => e.warehouse.name))].join(", ");
+        throw new BadRequestException(`This feed is held in the finished-feed warehouse (${where}), not in the warehouse on this order. Change the order's warehouse to the finished-feed warehouse to release it.`);
+      }
+      return;
+    }
+    let remaining = quantityKg;
+    for (const row of rows) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, Number(row.quantityKg));
+      const left = Number(row.quantityKg) - take;
+      const updated = await tx.finishedFeedStock.updateMany({
+        where: { id: row.id, quantityKg: { gte: take } },
+        data: { quantityKg: { decrement: take }, bag50KgCount: Math.max(0, Math.floor(left / 50)) }
+      });
+      if (updated.count === 0) {
+        throw new BadRequestException("Finished feed stock was modified concurrently — please retry.");
+      }
+      remaining -= take;
+    }
+  }
+
+  // Mirror of consumeFinishedFeedStockTx for a return: put the feed back on
+  // the batch ledger. A returned bag has no production batch of its own, so it
+  // goes onto the newest batch row for that feed in this warehouse. No rows
+  // (not batch-tracked feed, or not feed at all) means nothing to restore.
+  private async restoreFinishedFeedStockTx(tx: Prisma.TransactionClient, companyId: string, warehouseId: string, productId: string, quantityKg: number) {
+    const row = await tx.finishedFeedStock.findFirst({
+      where: { companyId, warehouseId, productId, deletedAt: null },
+      orderBy: { createdAt: "desc" }
+    });
+    if (!row) return;
+    const total = Number(row.quantityKg) + quantityKg;
+    await tx.finishedFeedStock.update({
+      where: { id: row.id },
+      data: { quantityKg: { increment: quantityKg }, bag50KgCount: Math.max(0, Math.floor(total / 50)) }
+    });
   }
 
   private async addCustomerDebitTx(tx: Prisma.TransactionClient, customerId: string, branchId: string, invoiceId: string, amount: number, description: string) {

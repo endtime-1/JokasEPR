@@ -1,6 +1,7 @@
 import { Alert } from "react-native";
 import { render, fireEvent, waitFor, act } from "@testing-library/react-native";
 import { LoginScreen } from "../LoginScreen";
+import { TwoFactorRequiredError } from "../../api/client";
 
 jest.setTimeout(30000);
 
@@ -70,6 +71,53 @@ describe("LoginScreen — validation", () => {
       fireEvent.press(getByText("Sign In"));
     });
     await waitFor(() => expect(getByText(/Password too short/)).toBeTruthy());
+  });
+});
+
+describe("LoginScreen — two-factor code", () => {
+  async function signInUntilCodeStep(loginFn: jest.Mock, twoFactorFn: jest.Mock) {
+    mockUseAuth.mockReturnValue({ login: loginFn, loginTwoFactor: twoFactorFn });
+    const screen = await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.changeText(screen.getByPlaceholderText("name@company.com"), "admin@jokas.local");
+    });
+    await act(async () => {
+      fireEvent.changeText(screen.getByPlaceholderText("••••••••"), "Password1");
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByText("Sign In"));
+    });
+    return screen;
+  }
+
+  it("asks for the code when the account needs one, then signs in with it", async () => {
+    const loginFn = jest.fn().mockRejectedValueOnce(new TwoFactorRequiredError("chal-1"));
+    const twoFactorFn = jest.fn().mockResolvedValueOnce(undefined);
+    const screen = await signInUntilCodeStep(loginFn, twoFactorFn);
+    await waitFor(() => expect(screen.getByPlaceholderText("6-digit code")).toBeTruthy());
+    expect(alertSpy).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.changeText(screen.getByPlaceholderText("6-digit code"), "123456");
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByText("Verify"));
+    });
+    await waitFor(() => expect(twoFactorFn).toHaveBeenCalledWith("chal-1", "123456"));
+  });
+
+  it("shows an alert when the code is wrong and stays on the code step", async () => {
+    const loginFn = jest.fn().mockRejectedValueOnce(new TwoFactorRequiredError("chal-2"));
+    const twoFactorFn = jest.fn().mockRejectedValueOnce(new Error("That code did not work"));
+    const screen = await signInUntilCodeStep(loginFn, twoFactorFn);
+    await waitFor(() => expect(screen.getByPlaceholderText("6-digit code")).toBeTruthy());
+    await act(async () => {
+      fireEvent.changeText(screen.getByPlaceholderText("6-digit code"), "000000");
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByText("Verify"));
+    });
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith("Sign-in failed", "That code did not work"));
+    expect(screen.getByPlaceholderText("6-digit code")).toBeTruthy();
   });
 });
 

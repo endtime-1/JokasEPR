@@ -1,3 +1,4 @@
+import { renderLetterheadDocument } from "../../common/pdf-document";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, Optional } from "@nestjs/common";
 import { Response } from "express";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
@@ -13,7 +14,6 @@ import { nextRef } from "../../common/next-ref";
 import { roundMoney } from "../../common/utils/money";
 import { createLimiter } from "../../common/concurrency-limit";
 import { getCompanyBranding, CompanyBranding } from "../../common/company-branding";
-import { renderCompanyPdfHeader } from "../../common/pdf-company-header";
 import {
   AssignTaskDto,
   BulkAttendanceDto,
@@ -63,6 +63,7 @@ import {
   UpdateApprovalChainDto,
   ComplianceReportQueryDto,
 } from "./dto/hr.dto";
+import { mayApproveOwnWork, refuseOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -182,10 +183,14 @@ export class HRService {
 
   // â"€â"€â"€ Dashboard â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
-  async dashboard(user: AuthenticatedUser) {
+  async dashboard(user: AuthenticatedUser, query: { startDate?: string; endDate?: string } = {}) {
     const cid = user.companyId;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    // With no period, attendance means today. With a period, it covers every day in that range.
+    const attendanceDay = query.startDate || query.endDate
+      ? { gte: query.startDate ? new Date(query.startDate) : undefined, lte: query.endDate ? new Date(`${query.endDate.slice(0, 10)}T23:59:59.999Z`) : undefined }
+      : { gte: today };
 
     try {
     // Split 14 original queries into 3 sequential batches of ≤5 to stay within
@@ -201,12 +206,12 @@ export class HRService {
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null } }),
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null, status: "ACTIVE" } }),
       this.prisma.employee.count({ where: { companyId: cid, deletedAt: null, status: "ON_LEAVE" } }),
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today }, status: "PRESENT" } }),
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today }, status: "ABSENT" } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay, status: "PRESENT" } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay, status: "ABSENT" } }),
     ]);
 
     const [todayTotalAttendance, openTasks, urgentTasks, pendingPayroll, openLeaveRequests] = await Promise.all([
-      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: { gte: today } } }),
+      this.prisma.attendanceRecord.count({ where: { companyId: cid, date: attendanceDay } }),
       this.prisma.task.count({ where: { companyId: cid, deletedAt: null, status: { in: ["OPEN", "IN_PROGRESS"] } } }),
       this.prisma.task.count({ where: { companyId: cid, deletedAt: null, status: "OPEN", priority: "URGENT" } }),
       this.prisma.payrollRecord.count({ where: { companyId: cid, deletedAt: null, status: "DRAFT" } }),
@@ -516,36 +521,40 @@ export class HRService {
     return { data: rows };
   }
 
+  // A person checking themselves in records "I am here now" and nothing else.
+  // The date and time come from the server, status and overtime belong to HR
+  // (overtime is paid), and an existing record for today is never overwritten.
   async checkInSelf(user: AuthenticatedUser, dto: CheckInSelfDto, ctx: RequestContext) {
     const employee = await this.findMyEmployee(user, { id: true });
     if (!employee) throw new NotFoundException("No employee record found for your account. Contact HR to register your email.");
 
-    const date = new Date(dto.date);
+    const now = new Date();
+    const date = new Date(now);
     date.setHours(0, 0, 0, 0);
+    const select = { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true };
 
     const existing = await this.prisma.attendanceRecord.findUnique({
       where: { companyId_employeeId_date: { companyId: user.companyId, employeeId: employee.id, date } },
-      select: { id: true },
+      select,
+    });
+    if (existing) return { data: existing };
+
+    const row = await this.prisma.attendanceRecord.create({
+      data: {
+        companyId: user.companyId,
+        employeeId: employee.id,
+        date,
+        checkInTime: now,
+        status: "PRESENT",
+        geoLat: dto.geoLat ?? undefined,
+        geoLon: dto.geoLon ?? undefined,
+        notes: dto.notes,
+        recordedById: user.id,
+      } as never,
+      select,
     });
 
-    const data = {
-      companyId: user.companyId,
-      employeeId: employee.id,
-      date,
-      checkInTime: dto.checkInTime ? new Date(dto.checkInTime) : new Date(),
-      status: dto.status ?? "PRESENT",
-      overtimeHours: dto.overtimeHours ?? undefined,
-      geoLat: dto.geoLat ?? undefined,
-      geoLon: dto.geoLon ?? undefined,
-      notes: dto.notes,
-      recordedById: user.id,
-    };
-
-    const row = existing
-      ? await this.prisma.attendanceRecord.update({ where: { id: existing.id }, data: data as never, select: { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true } })
-      : await this.prisma.attendanceRecord.create({ data: data as never, select: { id: true, date: true, status: true, checkInTime: true, checkOutTime: true, hoursWorked: true, overtimeHours: true, notes: true } });
-
-    await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "AttendanceRecord", entityId: row.id, action: existing ? "UPDATE" : "CREATE", ...ctx });
+    await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "AttendanceRecord", entityId: row.id, action: "CREATE", ...ctx });
     return { data: row };
   }
 
@@ -927,7 +936,7 @@ export class HRService {
     if (!row) throw new NotFoundException("Payroll record not found");
     if (row.employee) this.assertEmployeeInScope(user, row.employee); // H-SEC: was missing — every other payroll/leave mutation checks this
     if (row.status !== "DRAFT") throw new BadRequestException("Only DRAFT records can be approved");
-    if (row.createdById === user.id) throw new ForbiddenException("You cannot approve a payroll record you created. A different manager must approve it.");
+    if (row.createdById === user.id && !mayApproveOwnWork(user)) throw new ForbiddenException("You cannot approve a payroll record you created. A different manager must approve it.");
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const u = await tx.payrollRecord.update({ where: { id }, data: { status: "APPROVED", updatedById: user.id } });
@@ -1254,6 +1263,10 @@ export class HRService {
     });
     if (!row) throw new NotFoundException("Leave request not found");
     if (row.employee) this.assertEmployeeInScope(user, row.employee); // H-SEC: was missing — the sibling listDisciplinary/listGrievances flows already scope-check, this one didn't
+    if (dto.decision === "APPROVED" && !mayApproveOwnWork(user)) {
+      const me = await this.findMyEmployee(user, { id: true });
+      refuseOwnWork(user, me?.id === row.employeeId, "your own leave");
+    }
 
     // H12: status-guarded updateMany instead of a separate check + update —
     // two concurrent approve/reject calls for the same request used to both
@@ -1970,75 +1983,49 @@ export class HRService {
   // by id for every single row in the batch (a pure N+1 re-fetch). branding
   // is likewise fetched once by the caller (one lookup per company, not per
   // payslip in a bulk run) and passed in rather than re-fetched here.
-  private async renderPayslipPdf(row: PayslipPdfRow, branding: CompanyBranding): Promise<{ pdf: Buffer; filename: string }> {
-    // Lazy dynamic import (not a static import) so pdfkit — and its font assets —
-    // only load into memory when a payslip is actually being generated, not on
-    // every API boot. This also satisfies the no-require-imports lint rule that
-    // a plain require() would trip.
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 50, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-
-    const fmt2 = (n: any) => `GHS ${Number(n ?? 0).toFixed(2)}`;
+  private async renderPayslipPdf(row: PayslipPdfRow, _branding: CompanyBranding): Promise<{ pdf: Buffer; filename: string }> {
+    const money = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const emp = (row as any).employee ?? {};
-
-    // Header
-    renderCompanyPdfHeader(doc, branding, "PAYSLIP");
-
-    // Employee info
-    doc.fontSize(10).font("Helvetica-Bold").text("Employee Information", { underline: true });
-    doc.font("Helvetica");
-    doc.text(`Name: ${row.employeeName}   Code: ${row.employeeCode ?? "—"}`);
-    doc.text(`SSNIT No: ${emp.ssnitNumber ?? "—"}   TIN: ${emp.tinNumber ?? "—"}`);
-    doc.text(`Bank: ${emp.bankName ?? "—"}   Account: ${emp.bankAccount ?? "—"}`);
-    doc.text(`Period: ${row.period}   Payment Method: ${(row as any).paymentMethod ?? "—"}`);
-    if (row.paymentDate) doc.text(`Payment Date: ${new Date(row.paymentDate).toLocaleDateString("en-GH")}`);
-    doc.moveDown(0.5);
-
-    // Earnings table
-    doc.font("Helvetica-Bold").text("Earnings", { underline: true });
-    doc.font("Helvetica");
     const overtime = num((row as any).overtimePay);
-    doc.text(`Basic Salary:         ${fmt2(row.basicSalary)}`);
-    if (overtime > 0) doc.text(`Overtime Pay:         ${fmt2(overtime)}`);
-    if (num(row.allowances) > 0) doc.text(`Allowances:           ${fmt2(row.allowances)}`);
-    doc.font("Helvetica-Bold").text(`Gross Pay:            ${fmt2(row.grossPay)}`);
-    doc.font("Helvetica").moveDown(0.5);
-
-    // Deductions table
-    doc.font("Helvetica-Bold").text("Deductions (Employee)", { underline: true });
-    doc.font("Helvetica");
-    doc.text(`Employee SSNIT (5.5%):  ${fmt2(row.ssnit)}`);
-    doc.text(`PAYE Tax:               ${fmt2(row.taxDeduction)}`);
-    if (num(row.deductions) > 0) doc.text(`Other Deductions:       ${fmt2(row.deductions)}`);
-    doc.moveDown(0.5);
-
-    // Net pay
-    doc.moveTo(50, doc.y).lineTo(545, doc.y).strokeColor("#cccccc").stroke();
-    doc.moveDown(0.3);
-    doc.fontSize(12).font("Helvetica-Bold").text(`NET PAY: ${fmt2(row.netPay)}`, { align: "right" });
-    doc.fontSize(10).font("Helvetica").moveDown(0.5);
-
-    // Employer contributions
     const empSsnit = num((row as any).employerSsnit);
     const tier2 = num((row as any).pensionTier2);
-    if (empSsnit > 0 || tier2 > 0) {
-      doc.font("Helvetica-Bold").text("Employer Contributions (for record only)", { underline: true });
-      doc.font("Helvetica");
-      if (empSsnit > 0) doc.text(`Employer SSNIT (8%):  ${fmt2(empSsnit)}`);
-      if (tier2 > 0) doc.text(`Pension Tier 2 (5%):  ${fmt2(tier2)}`);
-      doc.moveDown(0.5);
-    }
-
-    // Footer
-    doc.moveDown(2);
-    doc.font("Helvetica").fontSize(9).text("This is a computer-generated payslip. No signature required.", { align: "center", color: "#888888" } as any);
-    doc.text(`Reference: ${row.reference}`, { align: "center" });
-
-    doc.end();
-    await new Promise<void>((res) => doc.on("end", res));
-    return { pdf: Buffer.concat(chunks), filename: `payslip-${row.reference}.pdf` };
+    const totalDeductions = num(row.ssnit) + num(row.taxDeduction) + num(row.deductions);
+    const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" });
+    const pdf = await renderLetterheadDocument({
+      title: "PAYSLIP",
+      number: row.reference,
+      meta: [
+        { label: "Period", value: row.period },
+        ...(row.paymentDate ? [{ label: "Paid on", value: day(row.paymentDate) }] : []),
+        { label: "Method", value: String((row as any).paymentMethod ?? "-").replace(/_/g, " ") }
+      ],
+      parties: [{ label: "Employee", name: `${row.employeeName}${row.employeeCode ? ` (${row.employeeCode})` : ""}`, lines: [
+        emp.ssnitNumber ? `SSNIT: ${emp.ssnitNumber}` : null,
+        emp.tinNumber ? `TIN: ${emp.tinNumber}` : null,
+        emp.bankName || emp.bankAccount ? [emp.bankName, emp.bankAccount].filter(Boolean).join(" · ") : null
+      ] }],
+      sections: [
+        { heading: "Earnings", rows: [
+          { label: "Basic salary", value: money(row.basicSalary) },
+          ...(overtime > 0 ? [{ label: "Overtime", value: money(overtime) }] : []),
+          ...(num(row.allowances) > 0 ? [{ label: "Allowances", value: money(row.allowances) }] : []),
+          { label: "Gross pay", value: money(row.grossPay), strong: true }
+        ] },
+        { heading: "Deductions", rows: [
+          { label: "Employee SSNIT", value: money(row.ssnit) },
+          { label: "PAYE tax", value: money(row.taxDeduction) },
+          ...(num(row.deductions) > 0 ? [{ label: "Other deductions", value: money(row.deductions) }] : []),
+          { label: "Total deductions", value: money(totalDeductions), strong: true }
+        ] },
+        ...(empSsnit > 0 || tier2 > 0 ? [{ heading: "Employer contributions (for record only)", rows: [
+          ...(empSsnit > 0 ? [{ label: "Employer SSNIT", value: money(empSsnit) }] : []),
+          ...(tier2 > 0 ? [{ label: "Pension tier 2", value: money(tier2) }] : [])
+        ] }] : [])
+      ],
+      highlight: { label: "Net pay", value: money(row.netPay) },
+      footerNote: "This is a computer-generated payslip. No signature required."
+    });
+    return { pdf, filename: `payslip-${row.reference}.pdf` };
   }
 
   async streamPayslipPdf(user: AuthenticatedUser, id: string, res: Response) {
@@ -2105,15 +2092,6 @@ export class HRService {
   }
 
   // ─── HR-F: PDF Letters (appointment, employment certificate, disciplinary, grievance) ──
-
-  private async pdfDoc() {
-    const { default: PDFDocument } = await import("pdfkit");
-    const doc = new PDFDocument({ margin: 50, size: "A4" });
-    const chunks: Buffer[] = [];
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-    return { doc, done };
-  }
 
   private async requireEmployeeForLetter(user: AuthenticatedUser, employeeId: string) {
     const employee = await this.prisma.employee.findFirst({
@@ -2284,48 +2262,12 @@ export class HRService {
     const generated = await this.buildLetterDraft(user, kind, id);
     const saved = edited ? null : await this.prisma.hrLetter.findUnique({ where: { companyId_kind_entityId: { companyId: user.companyId, kind, entityId: id } } });
     const draft = saved ? { ...generated, title: saved.title, body: saved.body } : generated;
-    const branding = await getCompanyBranding(this.prisma, user.companyId);
-    const { doc, done } = await this.pdfDoc();
-
-    renderCompanyPdfHeader(doc, branding, edited?.title?.trim() || draft.title);
-    doc.fontSize(9).font("Helvetica").text(new Date().toLocaleDateString("en-GH"), { align: "right" });
-    doc.moveDown(1);
-
-    // Lightweight markup: "## " at the start of a line = bold heading line,
-    // **text** = bold inside a paragraph. Blank line = new paragraph.
-    const writeParagraph = (lines: string[]) => {
-      if (!lines.length) return;
-      const para = lines.join("\n");
-      doc.fontSize(9);
-      if (!para.includes("**")) {
-        doc.font("Helvetica").text(para, { align: lines.length > 1 ? "left" : "justify" });
-        return;
-      }
-      const parts = para.split(/\*\*(.+?)\*\*/s);
-      parts.forEach((part, i) => {
-        if (!part) return;
-        doc.font(i % 2 === 1 ? "Helvetica-Bold" : "Helvetica").text(part, { continued: i < parts.length - 1, align: "left" });
-      });
-      doc.text("", { continued: false });
-    };
-    const text = (edited?.body ?? draft.body).replace(/\r\n/g, "\n");
-    for (const block of text.split(/\n{2,}/)) {
-      let pending: string[] = [];
-      for (const line of block.replace(/^\n+|\n+$/g, "").split("\n")) {
-        if (line.startsWith("## ")) {
-          writeParagraph(pending);
-          pending = [];
-          doc.fontSize(9).font("Helvetica-Bold").text(line.slice(3));
-        } else {
-          pending.push(line);
-        }
-      }
-      writeParagraph(pending);
-      if (block.trim()) doc.moveDown(0.8);
-    }
-
-    doc.end();
-    return { pdf: await done, filename: draft.filename };
+    const pdf = await renderLetterheadDocument({
+      title: edited?.title?.trim() || draft.title,
+      meta: [{ label: "Date", value: new Date().toLocaleDateString("en-GH", { day: "2-digit", month: "short", year: "numeric" }) }],
+      blocks: [{ type: "letter", text: (edited?.body ?? draft.body).replace(/\r\n/g, "\n") }]
+    });
+    return { pdf, filename: draft.filename };
   }
 
   async appointmentLetterPdf(user: AuthenticatedUser, employeeId: string) {
@@ -2477,6 +2419,10 @@ export class HRService {
     const employee = await this.prisma.employee.findFirst({ where: { id: dto.employeeId, companyId: user.companyId, deletedAt: null }, select: { id: true, fullName: true, code: true, basicSalary: true, branchId: true, farmId: true, warehouseId: true, productionSiteId: true } });
     if (!employee) throw new NotFoundException("Employee not found");
     this.assertEmployeeInScope(user, employee); // H14
+    if (!user.hasGlobalAccess && !user.permissions.includes("hr.manage")) {
+      const me = await this.findMyEmployee(user, { id: true });
+      if (me?.id !== employee.id) throw new ForbiddenException("You can only file a grievance in your own name.");
+    }
 
     const row = await this.prisma.grievanceRecord.create({
       data: {
@@ -2846,6 +2792,10 @@ export class HRService {
   async submitPeerReview(user: AuthenticatedUser, id: string, ctx: RequestContext) {
     const row = await this.prisma.performancePeerReview.findFirst({ where: { id, companyId: user.companyId } });
     if (!row) throw new NotFoundException("Peer review not found");
+    if (!user.hasGlobalAccess && !user.permissions.includes("hr.manage")) {
+      const me = await this.findMyEmployee(user, { id: true });
+      if (me?.id !== row.reviewerEmployeeId) throw new ForbiddenException("Only the assigned reviewer can submit this review.");
+    }
     const updated = await this.prisma.performancePeerReview.update({ where: { id }, data: { submittedAt: new Date() } });
     await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "PerformancePeerReview", entityId: id, action: "UPDATE", ...ctx });
     return { data: updated };

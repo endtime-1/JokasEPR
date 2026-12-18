@@ -80,10 +80,12 @@ describe("AiDataService.buildContext — location scoping (H14)", () => {
     expect(mockPrisma.expense.aggregate.mock.calls[0][0].where.branchId).toEqual({ in: ["branch-1"] });
   });
 
+  const recentDay = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+
   it("includes a scoped day-by-day poultry breakdown so single-day questions are answerable", async () => {
     mockPrisma.eggProductionRecord.groupBy.mockResolvedValueOnce([]); // by flockBatchId
     mockPrisma.eggProductionRecord.groupBy.mockResolvedValueOnce([
-      { recordDate: new Date("2026-09-02"), _sum: { goodEggs: 900, crackedEggs: 10, brokenEggs: 0, dirtyEggs: 5, rejectedEggs: 0 } },
+      { recordDate: new Date(recentDay), _sum: { goodEggs: 900, crackedEggs: 10, brokenEggs: 0, dirtyEggs: 5, rejectedEggs: 0 } },
     ]);
     const service = makeService();
     const ctx = await service.buildContext(makeUser({ farmIds: ["farm-1"] }));
@@ -92,7 +94,7 @@ describe("AiDataService.buildContext — location scoping (H14)", () => {
     const dailyCall = mockPrisma.eggProductionRecord.groupBy.mock.calls.find((c) => c[0].by?.includes("recordDate"));
     expect(dailyCall[0].where.farmId).toEqual({ in: ["farm-1"] });
     expect(ctx).toContain("POULTRY DAILY TOTALS");
-    expect(ctx).toContain("2026-09-02: eggs=915 (900 good)");
+    expect(ctx).toContain(`${recentDay}: eggs=915 (900 good)`);
   });
 
   it("applies no location filter at all for a global-access user", async () => {

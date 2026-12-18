@@ -5,6 +5,7 @@ import {
   clearSession,
   getAccessToken,
   login as apiLogin,
+  loginTwoFactor as apiLoginTwoFactor,
   logout as apiLogout,
   markAuthReady,
   refreshSession,
@@ -16,6 +17,7 @@ type AuthState = {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginTwoFactor: (challenge: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -23,6 +25,7 @@ const AuthContext = createContext<AuthState>({
   user: null,
   loading: true,
   login: async () => {},
+  loginTwoFactor: async () => {},
   logout: async () => {},
 });
 
@@ -81,6 +84,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(authUser);
   }, []);
 
+  const loginTwoFactor = useCallback(async (challenge: string, code: string) => {
+    const authUser = await apiLoginTwoFactor(challenge, code);
+    setUser(authUser);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await apiLogout();
@@ -95,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, loginTwoFactor, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

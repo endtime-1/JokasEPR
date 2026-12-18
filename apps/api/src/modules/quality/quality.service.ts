@@ -22,6 +22,7 @@ import {
   UpdateTemplateDto,
   VerifyCorrectiveActionDto,
 } from "./dto/quality.dto";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -90,7 +91,7 @@ export class QualityService {
   // a check's outcome — without this, the same user who performed the
   // inspection (or created the check) could also approve/fail their own work.
   private assertNotSelfReview(user: AuthenticatedUser, check: { inspectorId: string | null; createdById: string | null }) {
-    if (check.inspectorId === user.id || check.createdById === user.id) {
+    if ((check.inspectorId === user.id || check.createdById === user.id) && !mayApproveOwnWork(user)) {
       throw new ForbiddenException("You cannot finalize a quality check you inspected or created yourself.");
     }
   }

@@ -11,6 +11,7 @@ import { RequirePermissions } from "../../common/decorators/permissions.decorato
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { PERMISSIONS, AuthenticatedUser } from "@jokas/shared";
 import { HRService, LETTER_KINDS, LetterKind } from "./hr.service";
+import { HrDashboardQueryDto } from "./dto/hr-dashboard-query.dto";
 import {
   AssignTaskDto,
   RenderLetterDto,
@@ -76,8 +77,8 @@ export class HRController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.HR_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.svc.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: HrDashboardQueryDto) {
+    return this.svc.dashboard(user, query);
   }
 
   @Get("options")

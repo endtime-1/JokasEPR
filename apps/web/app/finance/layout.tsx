@@ -1,5 +1,6 @@
-import { FinanceShell } from "../../components/finance-shell";
+import { redirect } from "next/navigation";
 
-export default function FinanceLayout({ children }: { children: React.ReactNode }) {
-  return <FinanceShell>{children}</FinanceShell>;
+// One finance: the old pages now lead to the new one. Their records are still in the database.
+export default function FinanceLayout() {
+  redirect("/fin");
 }

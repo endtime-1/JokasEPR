@@ -15,6 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as SecureStore from "expo-secure-store";
 import { useAuth } from "../auth/AuthContext";
+import { TwoFactorRequiredError } from "../api/client";
 import { colors, font, radius, shadow, spacing } from "../constants/theme";
 
 type MCName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
@@ -22,7 +23,7 @@ type MCName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 const SAVED_EMAIL_KEY = "jokas.lastEmail";
 
 export function LoginScreen() {
-  const { login } = useAuth();
+  const { login, loginTwoFactor } = useAuth();
   const passwordRef = useRef<TextInput>(null);
 
   const [email, setEmail] = useState("");
@@ -30,6 +31,9 @@ export function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState("");
+  // Set when the password was right but the account also needs a code from its authenticator app.
+  const [challenge, setChallenge] = useState("");
+  const [code, setCode] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
   // restore saved email on mount
@@ -64,12 +68,40 @@ export function LoginScreen() {
       await SecureStore.setItemAsync(SAVED_EMAIL_KEY, email.trim().toLowerCase());
       await login(email.trim().toLowerCase(), password);
     } catch (err) {
+      if (err instanceof TwoFactorRequiredError) {
+        setChallenge(err.challenge);
+        setCode("");
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Sign-in failed. Check your credentials.";
       setApiError(msg);
       Alert.alert("Sign-in failed", msg);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCode() {
+    setApiError("");
+    const trimmed = code.trim();
+    if (!trimmed) { setApiError("Enter the code from your authenticator app."); return; }
+    setLoading(true);
+    try {
+      await loginTwoFactor(challenge, trimmed);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "That code did not work, or it has expired.";
+      setApiError(msg);
+      Alert.alert("Sign-in failed", msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function backToPassword() {
+    setChallenge("");
+    setCode("");
+    setApiError("");
+    setPassword("");
   }
 
   return (
@@ -137,6 +169,49 @@ export function LoginScreen() {
               </View>
             )}
 
+            {challenge ? (
+              <>
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Verification code</Text>
+                  <View style={styles.inputRow}>
+                    <MaterialCommunityIcons name="shield-key-outline" size={18} color={code ? colors.brand : colors.inkLight} />
+                    <TextInput
+                      style={styles.input}
+                      value={code}
+                      onChangeText={(t) => { setCode(t); setApiError(""); }}
+                      keyboardType="number-pad"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="one-time-code"
+                      textContentType="oneTimeCode"
+                      maxLength={20}
+                      returnKeyType="done"
+                      placeholder="6-digit code"
+                      placeholderTextColor={colors.inkLight}
+                      onSubmitEditing={handleCode}
+                    />
+                  </View>
+                  <Text style={styles.supportNote}>Open your authenticator app and type the 6-digit code. Lost your phone? Type one of your recovery codes instead.</Text>
+                </View>
+                <TouchableOpacity style={[styles.signInBtn, loading && styles.signInBtnLoading]} onPress={handleCode} disabled={loading} activeOpacity={0.85}>
+                  {loading ? (
+                    <View style={styles.signInBtnContent}>
+                      <ActivityIndicator size="small" color={colors.white} />
+                      <Text style={styles.signInBtnText}>Verifying…</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.signInBtnContent}>
+                      <Text style={styles.signInBtnText}>Verify</Text>
+                      <MaterialCommunityIcons name="arrow-right" size={18} color={colors.white} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity onPress={backToPassword} disabled={loading}>
+                  <Text style={[styles.supportNote, { color: colors.brandDark }]}>Use a different account</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
             {/* Email Field */}
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>
@@ -212,6 +287,9 @@ export function LoginScreen() {
                 </View>
               )}
             </TouchableOpacity>
+
+              </>
+            )}
 
             {/* Support Note */}
             <Text style={styles.supportNote}>

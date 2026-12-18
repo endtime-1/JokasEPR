@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ShieldCheck, UserCircle } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst } from "../../../lib/api";
+import { TwoFactorSection } from "../../../components/two-factor-section";
 
 type Profile = {
   email: string;
@@ -190,6 +191,7 @@ export default function ProfilePage() {
             </button>
           </form>
         </section>
+        <TwoFactorSection />
       </div>
     </>
   );

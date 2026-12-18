@@ -287,7 +287,17 @@ describe("HRService — payroll/leave endpoints now enforce employee scope (H-SE
     expect(mockPrisma.leaveRequest.updateMany).not.toHaveBeenCalled();
   });
 
+  it("reviewLeaveRequest refuses approving your own leave", async () => {
+    mockPrisma.leaveRequest.findFirst.mockResolvedValueOnce({ id: "lv-1", status: "PENDING", employeeId: "emp-1", employee: inScopeEmployee });
+    mockPrisma.employee.findFirst.mockResolvedValueOnce({ id: "emp-1" });
+    await expect(
+      makeService().reviewLeaveRequest(makeUser({ branchIds: ["branch-1"] }), "lv-1", { decision: "APPROVED" } as never, {})
+    ).rejects.toThrow("your own leave");
+    expect(mockPrisma.leaveRequest.updateMany).not.toHaveBeenCalled();
+  });
+
   it("reviewLeaveRequest allows reviewing a leave request whose employee is within the actor's branch scope", async () => {
+    mockPrisma.employee.findFirst.mockResolvedValueOnce({ id: "approver-emp" });
     mockPrisma.leaveRequest.findFirst.mockResolvedValueOnce({ id: "lv-1", status: "PENDING", employeeId: "emp-1", daysRequested: 3, startDate: new Date("2026-09-01"), leaveType: "ANNUAL", employee: inScopeEmployee });
     mockPrisma.leaveRequest.updateMany.mockResolvedValueOnce({ count: 1 });
     mockPrisma.leaveRequest.findUniqueOrThrow.mockResolvedValueOnce({ id: "lv-1", status: "APPROVED" });

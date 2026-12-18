@@ -38,8 +38,8 @@ export class InventoryController {
 
   @Get("dashboard")
   @RequirePermissions(PERMISSIONS.INVENTORY_READ)
-  dashboard(@CurrentUser() user: AuthenticatedUser) {
-    return this.inventoryService.dashboard(user);
+  dashboard(@CurrentUser() user: AuthenticatedUser, @Query() query: InventoryQueryDto) {
+    return this.inventoryService.dashboard(user, query);
   }
 
   @Get("options")
@@ -220,6 +220,12 @@ export class InventoryController {
   @RequirePermissions(PERMISSIONS.INVENTORY_READ)
   movements(@CurrentUser() user: AuthenticatedUser, @Query() query: InventoryQueryDto) {
     return this.inventoryService.movements(user, query);
+  }
+
+  @Get("stock-card")
+  @RequirePermissions(PERMISSIONS.INVENTORY_READ)
+  stockCard(@CurrentUser() user: AuthenticatedUser, @Query() query: InventoryQueryDto) {
+    return this.inventoryService.stockCard(user, query);
   }
 
   @Get("low-stock")

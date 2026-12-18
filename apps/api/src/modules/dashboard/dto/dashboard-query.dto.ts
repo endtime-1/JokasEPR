@@ -18,6 +18,11 @@ export class DashboardQueryDto {
   @IsUUID()
   warehouseId?: string;
 
+  // One poultry batch; narrows the poultry figures only.
+  @IsOptional()
+  @IsUUID()
+  flockBatchId?: string;
+
   @IsOptional()
   @IsUUID()
   productionSiteId?: string;
