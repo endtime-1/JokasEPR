@@ -24,6 +24,11 @@ export class FinInboxController {
     return { data: await this.inbox.preview(u.companyId) };
   }
 
+  @Get(":id/trail") @RequirePermissions(P.FIN_ACCOUNTING_VIEW)
+  async trail(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) {
+    return { data: await this.inbox.trail(u.companyId, id) };
+  }
+
   @Post("sync") @RequirePermissions(P.FIN_ACCOUNTING_VIEW)
   async sync(@CurrentUser() u: AuthenticatedUser) {
     return { data: await this.inbox.sync(u.companyId) };

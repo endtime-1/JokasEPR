@@ -7,6 +7,7 @@ import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinExpensesService } from "./fin-expenses.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { InboxEvent, readInboxEvents } from "./fin-inbox-source";
+import { readOrigins, userNames } from "./fin-inbox-origin";
 import { FinLedgerService, dayString } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, pesewasToNumber } from "./fin-money";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
@@ -94,10 +95,43 @@ export class FinInboxService {
     const counts = new Map<string, number>();
     for (const i of same) counts.set(key(i), (counts.get(key(i)) ?? 0) + 1);
     const pending = await this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING" } });
+    // Who typed each record into the rest of the system, and how long a pending one has waited for the accountant.
+    const origins = items.length ? await readOrigins(this.prisma, items[0]!.ownerCompanyId, items) : new Map();
+    const now = Date.now();
+    const enteredBy = (i: { source: string; sourceId: string }) => {
+      const o = origins.get(`${i.source}:${i.sourceId}`);
+      return o ? { name: o.userId ? o.name ?? "A user who has since been removed" : "Not recorded", at: o.at.toISOString() } : null;
+    };
     return {
       pending,
-      items: items.map((i) => ({ id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, resultType: i.resultType, resultId: i.resultId, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
+      items: items.map((i) => ({ enteredBy: enteredBy(i), waitingDays: i.status === "PENDING" ? Math.floor((now - i.createdAt.getTime()) / 86_400_000) : 0, id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, resultType: i.resultType, resultId: i.resultId, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
     };
+  }
+
+  /**
+   * One timeline for an item, joining the two logs: what happened to the record in the rest of the system (who typed it, who changed
+   * it), and what Finance did with it (who accepted, rejected or reversed it). Oldest first.
+   */
+  async trail(companyId: string, id: string) {
+    const item = await this.load(companyId, id);
+    const owner = item.ownerCompanyId;
+    const [origins, mainLogs, finLogs] = await Promise.all([
+      readOrigins(this.prisma, owner, [item]),
+      this.prisma.auditLog.findMany({ where: { companyId: owner, entityId: item.sourceId }, orderBy: { createdAt: "asc" }, take: 100, select: { createdAt: true, actorUserId: true, action: true, entityType: true, summary: true } }),
+      this.prisma.finAuditLog.findMany({ where: { companyId, OR: [{ entityType: "FinInboxItem", entityId: item.id }, ...(item.resultId ? [{ entityId: item.resultId }] : [])] }, orderBy: { createdAt: "asc" }, take: 100, select: { createdAt: true, userId: true, action: true, summary: true } })
+    ]);
+    const origin = origins.get(`${item.source}:${item.sourceId}`);
+    const names = await userNames(this.prisma, owner, [origin?.userId, ...mainLogs.map((l) => l.actorUserId), ...finLogs.map((l) => l.userId)]);
+    const who = (userId: string | null | undefined) => (userId ? names.get(userId) ?? "A user who has since been removed" : "The system");
+    type Entry = { at: Date; who: string; where: "Main app" | "Finance"; action: string; summary: string };
+    const entries: Entry[] = [];
+    // Some records are created without an audit line of their own: the record still says who made it and when.
+    if (origin && !mainLogs.some((l) => l.action === "CREATE")) entries.push({ at: origin.at, who: who(origin.userId), where: "Main app", action: "CREATE", summary: `Recorded ${item.sourceRef}` });
+    for (const l of mainLogs) entries.push({ at: l.createdAt, who: who(l.actorUserId), where: "Main app", action: l.action, summary: l.summary });
+    entries.push({ at: item.createdAt, who: "The system", where: "Finance", action: "RECEIVED", summary: `Arrived in the Finance inbox${item.sourceGone ? " (since cancelled or removed where it was recorded)" : ""}` });
+    for (const l of finLogs) entries.push({ at: l.createdAt, who: who(l.userId), where: "Finance", action: l.action, summary: l.summary });
+    entries.sort((a, b) => a.at.getTime() - b.at.getTime());
+    return { ref: item.sourceRef, status: item.status, sourceGone: item.sourceGone, entries: entries.map((e) => ({ ...e, at: e.at.toISOString() })) };
   }
 
   private async load(companyId: string, id: string) {

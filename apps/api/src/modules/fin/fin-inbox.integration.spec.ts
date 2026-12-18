@@ -44,7 +44,7 @@ maybe("finance v2 approval inbox (real database)", () => {
         const rows = other[k as string];
         if (!rows) return (t as never)[k as never];
         return {
-          findMany: async ({ where }: { where: { companyId: string } }) => rows.filter((r) => r.companyId === where.companyId && !r.deletedAt),
+          findMany: async ({ where }: { where: { companyId: string } }) => rows.filter((r) => r.companyId === where.companyId && !r.deletedAt).map((r) => ({ createdAt: new Date("2026-01-15T08:00:00.000Z"), ...r })),
           findFirst: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null
         };
       }
@@ -78,7 +78,8 @@ maybe("finance v2 approval inbox (real database)", () => {
     }
     const bank = await payAccounts.create(companyId, user, { name: "GCB", type: "BANK", createLedgerAccount: true }, meta);
     const at = (d: string) => new Date(`${d}T00:00:00.000Z`);
-    const common = { companyId, deletedAt: null, createdById: null };
+    const common = { companyId, deletedAt: null, createdById: "u-ama" };
+    other.user.push({ id: "u-ama", companyId, fullName: "Ama Clerk" }, { id: user, companyId, fullName: "Kwesi Accountant" });
     const paymentId = randomUUID();
     other.payment.push({ ...common, id: paymentId, paymentNumber: "PMT-1", paymentDate: at("2026-02-01"), amount: "500.00", method: "CASH", branchId: null, customer: { name: "Ama Traders" }, invoice: null });
     other.payment.push({ ...common, id: randomUUID(), paymentNumber: "PMT-OLD", paymentDate: at("2025-12-01"), amount: "70.00", method: "CASH", branchId: null, customer: { name: "Old" }, invoice: null });
@@ -104,6 +105,52 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect((await inbox.list(c.jokas, "PENDING")).items.map((i) => i.sourceRef)).toEqual(["PMT-ESASO"]);
     expect(mine.items.filter((i) => i.possibleDuplicate).map((i) => i.sourceRef).sort()).toEqual(["CP-1", "PMT-1"]);
     expect((await reports.trialBalance(c.companyId, { asOf: "2027-12-31" })).rows).toHaveLength(0);
+  });
+
+  it("says who typed each record in the rest of the system, and how long it has waited", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const item = await find(c.companyId, "PMT-1");
+    expect(item.enteredBy).toMatchObject({ name: "Ama Clerk" });
+    expect(item.waitingDays).toBe(0);
+    // an item that has sat for five days
+    await prisma.finInboxItem.update({ where: { id: item.id }, data: { createdAt: new Date(Date.now() - 5 * 86_400_000 - 3_600_000) } });
+    expect((await find(c.companyId, "PMT-1")).waitingDays).toBe(5);
+    // once decided, it is not waiting any more
+    await inbox.dismiss(c.companyId, user, item.id, "REJECTED", "Typed in twice", meta);
+    expect((await find(c.companyId, "PMT-1")).waitingDays).toBe(0);
+  });
+
+  it("gives one timeline that joins what happened in the main software with what Finance did", async () => {
+    const c = await build();
+    await prisma.company.create({ data: { id: c.companyId, name: "Trail Test Co" } });
+    await prisma.auditLog.create({ data: { companyId: c.companyId, action: "CREATE", entityType: "Payment", entityId: c.paymentId, summary: "Recorded payment PMT-1", createdAt: new Date("2026-02-01T09:00:00Z") } });
+    await prisma.auditLog.create({ data: { companyId: c.companyId, action: "UPDATE", entityType: "Payment", entityId: c.paymentId, summary: "Changed the amount from 50.00 to 500.00", createdAt: new Date("2026-02-01T09:05:00Z") } });
+    await inbox.sync(c.companyId);
+    const item = await find(c.companyId, "PMT-1");
+
+    const before = await inbox.trail(c.companyId, item.id);
+    expect(before.entries.map((e) => [e.where, e.action])).toEqual([["Main app", "CREATE"], ["Main app", "UPDATE"], ["Finance", "RECEIVED"]]);
+    expect(before.entries[1]!.summary).toMatch(/Changed the amount/);
+
+    await inbox.accept(c.companyId, user, item.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") }, meta);
+    const after = await inbox.trail(c.companyId, item.id);
+    const accepted = after.entries.find((e) => e.action === "ACCEPT")!;
+    expect(accepted).toMatchObject({ where: "Finance", who: "Kwesi Accountant" });
+    // oldest first, and the order is stable
+    const times = after.entries.map((e) => e.at);
+    expect([...times].sort()).toEqual(times);
+    expect(after.entries.at(-1)!.where).toBe("Finance");
+  });
+
+  it("when the main software kept no log line for the record, the record itself still says who made it", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const item = await find(c.companyId, "EXP-7");
+    const trail = await inbox.trail(c.companyId, item.id);
+    expect(trail.entries[0]).toMatchObject({ where: "Main app", action: "CREATE", who: "Ama Clerk" });
+    // an item from another company's inbox cannot be read
+    await expect(inbox.trail(randomUUID(), item.id)).rejects.toThrow(/not in this company/);
   });
 
   it("accepts into the books once, and rejects or marks as recorded without posting", async () => {

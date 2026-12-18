@@ -10,6 +10,7 @@ import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 import type { FinBook } from "./fin-book-switcher";
 import { currentFinBook } from "../../lib/fin-book";
+import { TrailModal, WAITING_WARN_DAYS, when } from "./fin-inbox-trail";
 
 type Item = {
   id: string;
@@ -25,6 +26,10 @@ type Item = {
   sourceGone: boolean;
   note: string | null;
   possibleDuplicate: boolean;
+  /** Who typed the original record into the rest of the system, and when. */
+  enteredBy?: { name: string; at: string } | null;
+  /** Days a waiting item has been waiting. */
+  waitingDays?: number;
   resultType?: string | null;
   resultId?: string | null;
 };
@@ -77,6 +82,8 @@ export function FinInboxPage() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Item | null>(null);
+  const [trailOf, setTrailOf] = useState<Item | null>(null);
+  const stale = (items ?? []).filter((i) => i.status === "PENDING" && (i.waitingDays ?? 0) >= WAITING_WARN_DAYS).length;
   const [checking, setChecking] = useState(false);
   const [preview, setPreview] = useState<{ live: boolean; goLiveDate: string | null; items: Item[] } | null>(null);
   const [posting, setPosting] = useState("");
@@ -220,6 +227,7 @@ export function FinInboxPage() {
           <button className="app-button-secondary" disabled={checking} onClick={() => void check()}><RefreshCw className="h-4 w-4" aria-hidden /> Check for new</button>
         </div>
         {note && <p className="rounded-lg border border-line bg-field px-4 py-3 text-sm text-ink/70">{note}</p>}
+        {stale > 0 && <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900" role="status">{stale} item{stale === 1 ? " has" : "s have"} been waiting {WAITING_WARN_DAYS} days or more.</p>}
         <ErrorNote message={error} />
         {!items && !error && <div className="flex justify-center py-16"><Spinner /></div>}
         {items && items.length === 0 && <div className="app-card p-8 text-center text-sm text-ink/55">Nothing here.</div>}
@@ -237,16 +245,19 @@ export function FinInboxPage() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-ink">{KIND[i.kind]}: {i.partyName}</p>
               <p className="text-xs text-ink/60">{i.eventDate} · {SOURCE[i.source] ?? i.source} {i.sourceRef}{i.method ? ` · ${i.method.replace("_", " ").toLowerCase()}` : ""}</p>
+              {i.enteredBy && <p className="text-xs text-ink/60">Entered by <span className="font-semibold text-ink/80">{i.enteredBy.name}</span> · {when(i.enteredBy.at)}</p>}
               {i.detail && <p className="text-xs text-ink/60">{i.detail}</p>}
               {i.note && <p className="text-xs text-ink/60">Note: {i.note}</p>}
               {rowError[i.id] && <p className="text-xs font-semibold text-red-600" role="alert">{rowError[i.id]}</p>}
               {i.status === "ACCEPTED" && recordLink(i.resultType, i.resultId) && <Link className="text-xs font-semibold underline" href={recordLink(i.resultType, i.resultId)!.href}>{recordLink(i.resultType, i.resultId)!.label}</Link>}
-              <div className="mt-1 flex gap-2">
+              <div className="mt-1 flex flex-wrap gap-2">
+                {i.status === "PENDING" && (i.waitingDays ?? 0) >= WAITING_WARN_DAYS && <Badge variant="warning">Waiting {i.waitingDays} days</Badge>}
                 {i.possibleDuplicate && <Badge variant="danger">Possible duplicate: same amount and day</Badge>}
                 {i.sourceGone && i.status === "ACCEPTED" && <Badge variant="danger">Cancelled at source after you accepted it: reverse it</Badge>}
               </div>
             </div>
             <p className="text-base font-bold tabular-nums">{amount(i.amount)}</p>
+            <button className="app-button-secondary" onClick={() => setTrailOf(i)} title="Who recorded it, who changed it, what Finance did">History</button>
             {canDecide && i.status === "PENDING" && i.source === "SALES_INVOICE" && <button className="app-button-primary" disabled={!!posting} onClick={() => void postMany([i])}>Accept</button>}
             {canDecide && i.status === "PENDING" && <button className={i.source === "SALES_INVOICE" ? "app-button-secondary" : "app-button-primary"} onClick={() => setOpen(i)}>Review</button>}
             {canDecide && i.status === "PENDING" && <button className="app-button-secondary" onClick={() => reject(i)}>Reject</button>}
@@ -257,6 +268,7 @@ export function FinInboxPage() {
         ))}
       </div>
       {open && <ReviewModal item={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(); }} />}
+      {trailOf && <TrailModal id={trailOf.id} title={`${trailOf.partyName} ${trailOf.sourceRef}`} onClose={() => setTrailOf(null)} />}
     </FinGuard>
   );
 }
