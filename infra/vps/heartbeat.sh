@@ -19,17 +19,21 @@
 # ============================================================================
 set -u
 
-URL_FILE="/opt/jokas/shared/heartbeat.url"
+URL_FILE="${HEARTBEAT_URL_FILE:-/opt/jokas/shared/heartbeat.url}"
+# The addresses can be overridden (for testing); on the server the defaults are right.
+API_URL="${HEARTBEAT_API_URL:-http://127.0.0.1:4001/health}"
+WEB_URL="${HEARTBEAT_WEB_URL:-http://127.0.0.1:3000/}"
+SHOP_URL="${HEARTBEAT_SHOP_URL:-http://127.0.0.1:3002/}"
 PROBLEMS=""
 add() { PROBLEMS="${PROBLEMS}${PROBLEMS:+; }$1"; }
 
-api="$(curl -s -m 8 http://127.0.0.1:4001/health || true)"
+api="$(curl -s -m 8 "$API_URL" || true)"
 [ "$api" = "ok" ] || add "API/database not answering (got: '${api:-nothing}')"
 
-web="$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ || true)"
+web="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$WEB_URL" || true)"
 case "$web" in 200|301|302|307|308) ;; *) add "website returned ${web:-nothing}" ;; esac
 
-shop="$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/ || true)"
+shop="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$SHOP_URL" || true)"
 [ "$shop" = "200" ] || add "shop returned ${shop:-nothing}"
 
 used="$(df --output=pcent / | tail -n 1 | tr -dc '0-9')"

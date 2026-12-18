@@ -7,6 +7,7 @@ import { PrismaClient } from "@prisma/client";
 import { FinAccountsService } from "./fin-accounts.service";
 import { FinAuditService } from "./fin-audit.service";
 import { FinContactsService } from "./fin-contacts.service";
+import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinLinksService } from "./fin-links.service";
@@ -25,6 +26,7 @@ maybe("customer portal (real database)", () => {
   let contacts: FinContactsService;
   let invoices: FinInvoicesService;
   let portal: FinPortalService;
+  let payments: FinCustomerPaymentsService;
   let links: FinLinksService;
   const keep = process.env.FIN_LINK_SECRET;
   const user = "user-1";
@@ -41,7 +43,9 @@ maybe("customer portal (real database)", () => {
     const tax = new FinTaxService(p, audit);
     chart = new FinAccountsService(p, audit);
     contacts = new FinContactsService(p, audit, numbering);
-    invoices = new FinInvoicesService(p, audit, numbering, new FinLedgerService(p, numbering, audit), tax);
+    const ledger = new FinLedgerService(p, numbering, audit);
+    invoices = new FinInvoicesService(p, audit, numbering, ledger, tax);
+    payments = new FinCustomerPaymentsService(p, audit, numbering, ledger, invoices);
     links = new FinLinksService();
     portal = new FinPortalService(p, audit, links, new FinSettingsService(p, audit, numbering));
   });
@@ -49,6 +53,12 @@ maybe("customer portal (real database)", () => {
     process.env.FIN_LINK_SECRET = keep;
     await prisma.$disconnect();
   });
+
+  /** Pays an invoice the proper way, with a receipt. (Editing the invoice directly is refused by the database, as it should be.) */
+  const settle = async (companyId: string, contactId: string, invoiceId: string, amount: string) => {
+    const cash = await prisma.finAccount.findFirstOrThrow({ where: { companyId, code: { startsWith: "1" }, isPostable: true, systemRole: null, type: "ASSET" } });
+    await payments.recordReceipt(companyId, user, { contactId, receiptDate: ymd(0), method: "CASH", paidToAccountId: cash.id, allocations: [{ invoiceId, amount }] } as never, meta);
+  };
 
   async function setup() {
     const companyId = randomUUID();
@@ -111,7 +121,7 @@ maybe("customer portal (real database)", () => {
     const view = await portal.view(tokenOf(on.link!));
     expect(view.invoices.find((i) => i.balanceDue === "80.00")?.invoiceToken).toBeNull();
     expect(view.invoices.find((i) => i.balanceDue === "20.00")?.invoiceToken).toBeTruthy();
-    await prisma.finInvoice.update({ where: { id }, data: { paymentStatus: "PAID", balanceDue: "0" } });
+    await settle(c.companyId, c.ada.id, id, "80");
     expect((await portal.view(tokenOf(on.link!))).invoices.map((i) => i.balanceDue)).toEqual(["20.00"]);
     // a customer who is switched off in the books has no portal either
     await prisma.finContact.update({ where: { id: c.ada.id }, data: { isActive: false } });

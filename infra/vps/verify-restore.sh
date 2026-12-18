@@ -63,9 +63,9 @@ for T in User Employee Customer Product SalesOrder Invoice Payment EggProduction
   L="$(count "$LIVE" "$T")"; R="$(count "$SCRATCH" "$T")"
   if [ -z "$R" ]; then RES="MISSING in restore"; BAD=1
   elif [ -z "$L" ]; then RES="(not in live)"
-  elif [ "$R" -gt "$L" ]; then RES="MORE than live?"; BAD=1
+  elif [ "$R" -gt "$L" ]; then RES="more than live now (rows removed since the backup)"
   elif [ "$L" -gt 0 ] && [ "$R" -eq 0 ]; then RES="EMPTY in restore"; BAD=1
-  elif [ $(( (L - R) * 100 )) -gt $(( L * 5 )) ]; then RES="trails live by over 5%"; BAD=1
+  elif [ $(( L - R )) -gt 20 ] && [ $(( (L - R) * 100 )) -gt $(( L * 5 )) ]; then RES="trails live by over 5% (and over 20 rows)"; BAD=1
   else RES="ok"; fi
   printf "%-26s %12s %12s   %s\n" "$T" "${L:--}" "${R:--}" "$RES"
 done

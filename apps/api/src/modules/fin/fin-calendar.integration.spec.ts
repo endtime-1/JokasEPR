@@ -9,6 +9,7 @@ import { FinAuditService } from "./fin-audit.service";
 import { FinBillsService } from "./fin-bills.service";
 import { FinCalendarService } from "./fin-calendar.service";
 import { FinContactsService } from "./fin-contacts.service";
+import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinNumberingService } from "./fin-numbering.service";
@@ -26,6 +27,7 @@ maybe("financial calendar (real database)", () => {
   let invoices: FinInvoicesService;
   let bills: FinBillsService;
   let calendar: FinCalendarService;
+  let payments: FinCustomerPaymentsService;
   const user = "user-1";
   const meta = { ipAddress: "127.0.0.1", userAgent: "jest" };
   const ymd = (offset = 0) => dayString(addDays(parseDay(new Date()), offset));
@@ -42,6 +44,7 @@ maybe("financial calendar (real database)", () => {
     contacts = new FinContactsService(p, audit, numbering);
     const ledger = new FinLedgerService(p, numbering, audit);
     invoices = new FinInvoicesService(p, audit, numbering, ledger, tax);
+    payments = new FinCustomerPaymentsService(p, audit, numbering, ledger, invoices);
     bills = new FinBillsService(p, audit, numbering, ledger, tax, new FinStockService(p));
     calendar = new FinCalendarService(p);
   });
@@ -55,6 +58,7 @@ maybe("financial calendar (real database)", () => {
     const invoice = async (price: string, dueIn: number) => {
       const d = await invoices.createDraft(companyId, user, { contactId: customer.id, issueDate: ymd(-40), dueDate: ymd(dueIn), lines: [{ description: "Eggs", quantity: 1, unitPrice: price }] } as never, meta);
       await invoices.send(companyId, user, d.id, meta);
+      return d.id;
     };
     const bill = async (cost: string, dueIn: number) => {
       const d = await bills.createDraft(companyId, user, { contactId: supplier.id, billDate: ymd(-30), dueDate: ymd(dueIn), lines: [{ description: "Maize", quantity: 1, unitCost: cost }] } as never, meta);
@@ -81,7 +85,7 @@ maybe("financial calendar (real database)", () => {
 
   it("shows recurring runs and promises to pay (only while the customer still owes), and hides what the person may not see", async () => {
     const c = await setup();
-    await c.invoice("100", -4);
+    const invoiceId = await c.invoice("100", -4);
     await prisma.finCollectionNote.create({ data: { companyId: c.companyId, contactId: c.customer.id, kind: "PROMISE", note: "Will pay Friday", promiseDate: parseDay(ymd(2)) } });
     await prisma.finRecurringInvoice.create({ data: { companyId: c.companyId, name: "Monthly eggs", contactId: c.customer.id, frequency: "MONTHLY", startDate: parseDay(ymd(-30)), nextRunDate: parseDay(ymd(4)), lines: [] } });
     await prisma.finRecurringBill.create({ data: { companyId: c.companyId, name: "Rent", contactId: c.supplier.id, frequency: "MONTHLY", startDate: parseDay(ymd(-30)), nextRunDate: parseDay(ymd(6)), lines: [] } });
@@ -91,7 +95,8 @@ maybe("financial calendar (real database)", () => {
     expect(salesOnly.events.map((e) => e.kind).sort()).toEqual(["invoice-recurring", "promise"]);
     expect((await calendar.range(c.companyId, () => false, ymd(0), ymd(10))).events).toEqual([]);
     // once the customer owes nothing, the promise is no longer shown
-    await prisma.finInvoice.updateMany({ where: { companyId: c.companyId }, data: { paymentStatus: "PAID", balanceDue: "0" } });
+    const cash = await prisma.finAccount.findFirstOrThrow({ where: { companyId: c.companyId, code: { startsWith: "1" }, isPostable: true, systemRole: null, type: "ASSET" } });
+    await payments.recordReceipt(c.companyId, user, { contactId: c.customer.id, receiptDate: ymd(0), method: "CASH", paidToAccountId: cash.id, allocations: [{ invoiceId, amount: "100" }] } as never, meta);
     const after = await calendar.range(c.companyId, all, ymd(0), ymd(10));
     expect(after.events.some((e) => e.kind === "promise")).toBe(false);
   });

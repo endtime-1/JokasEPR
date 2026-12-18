@@ -8,6 +8,7 @@ import { FinAccountsService } from "./fin-accounts.service";
 import { FinAuditService } from "./fin-audit.service";
 import { FinCollectionsService } from "./fin-collections.service";
 import { FinContactsService } from "./fin-contacts.service";
+import { FinCustomerPaymentsService } from "./fin-customer-payments.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { FinLedgerService, dayString, parseDay } from "./fin-ledger.service";
 import { FinLinksService } from "./fin-links.service";
@@ -26,6 +27,7 @@ maybe("follow-up list (real database)", () => {
   let contacts: FinContactsService;
   let invoices: FinInvoicesService;
   let follow: FinCollectionsService;
+  let payments: FinCustomerPaymentsService;
   let portal: FinPortalService;
   const keep = process.env.FIN_LINK_SECRET;
   const user = "user-1";
@@ -42,7 +44,9 @@ maybe("follow-up list (real database)", () => {
     const tax = new FinTaxService(p, audit);
     chart = new FinAccountsService(p, audit);
     contacts = new FinContactsService(p, audit, numbering);
-    invoices = new FinInvoicesService(p, audit, numbering, new FinLedgerService(p, numbering, audit), tax);
+    const ledger = new FinLedgerService(p, numbering, audit);
+    invoices = new FinInvoicesService(p, audit, numbering, ledger, tax);
+    payments = new FinCustomerPaymentsService(p, audit, numbering, ledger, invoices);
     const links = new FinLinksService();
     const settings = new FinSettingsService(p, audit, numbering);
     follow = new FinCollectionsService(p, audit, links, settings);
@@ -64,6 +68,11 @@ maybe("follow-up list (real database)", () => {
     };
     return { companyId, customer, invoice };
   }
+  /** Pays an invoice the proper way, with a receipt. (Editing the invoice directly is refused by the database, as it should be.) */
+  const settle = async (companyId: string, contactId: string, invoiceId: string, amount: string) => {
+    const cash = await prisma.finAccount.findFirstOrThrow({ where: { companyId, code: { startsWith: "1" }, isPostable: true, systemRole: null, type: "ASSET" } });
+    await payments.recordReceipt(companyId, user, { contactId, receiptDate: ymd(0), method: "CASH", paidToAccountId: cash.id, allocations: [{ invoiceId, amount }] } as never, meta);
+  };
   const note = (c: { companyId: string }, contactId: string, dto: object) => follow.add(c.companyId, user, contactId, dto as never, meta);
 
   it("lists only customers with money overdue, with what they owe and how late, biggest and oldest first", async () => {
@@ -119,7 +128,7 @@ maybe("follow-up list (real database)", () => {
     const sup = await contacts.create(c.companyId, user, { name: "Maize Co", isCustomer: false, isSupplier: true }, meta);
     await expect(note(c, sup.id, { kind: "NOTE", note: "x1" })).rejects.toThrow(/not found/i);
     // once paid, the customer leaves the list
-    await prisma.finInvoice.update({ where: { id: inv }, data: { paymentStatus: "PAID", balanceDue: "0" } });
+    await settle(c.companyId, ada.id, inv, "200");
     expect((await follow.list(c.companyId)).rows).toEqual([]);
   });
 
