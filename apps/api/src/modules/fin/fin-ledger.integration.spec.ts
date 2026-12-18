@@ -55,6 +55,38 @@ maybe("finance v2 ledger (real MySQL)", () => {
   const sale = (companyId: string, amount: string, on = "2026-11-10", src?: string) =>
     ledger.post({ companyId, userId: user, entryDate: on, description: "Cash sale", sourceModule: src ? "TEST" : undefined, sourceId: src, lines: [{ role: "cash", debit: amount }, { role: "sales", credit: amount }] });
 
+  describe("posting your own draft", () => {
+    const draft = (c: string, who: string) => ledger.createDraft(c, who, { entryDate: "2026-11-10", description: "Fix cash", lines: [{ role: "cash", debit: "300" }, { role: "sales", credit: "300" }] }, meta);
+    const setting = (c: string, selfApproval: string, selfApprovalLimit = "0") => prisma.finSettings.upsert({ where: { companyId: c }, update: { selfApproval, selfApprovalLimit }, create: { companyId: c, selfApproval, selfApprovalLimit } });
+
+    it("is allowed by default, refused when the company says never, and the draft is left alone", async () => {
+      const c = await company();
+      const a = await draft(c, "writer");
+      await setting(c, "NEVER");
+      await expect(ledger.postDraft(c, "writer", a.id, meta)).rejects.toThrow(/different person/);
+      expect((await prisma.finJournalEntry.findUniqueOrThrow({ where: { id: a.id } })).status).toBe("DRAFT");
+      await ledger.postDraft(c, "someone-else", a.id, meta);
+      expect((await prisma.finJournalEntry.findUniqueOrThrow({ where: { id: a.id } })).status).toBe("POSTED");
+
+      const b = await draft(c, "writer");
+      await ledger.postDraft(c, "writer", b.id, meta, true); // allowed to approve their own work
+      await setting(c, "FLAG");
+      const d = await draft(c, "writer");
+      await ledger.postDraft(c, "writer", d.id, meta);
+      expect((await prisma.finJournalEntry.findUniqueOrThrow({ where: { id: d.id } })).status).toBe("POSTED");
+    });
+
+    it("with a limit, allows small entries and refuses big ones", async () => {
+      const c = await company();
+      await setting(c, "LIMIT", "500");
+      const small = await draft(c, "writer"); // 300
+      await ledger.postDraft(c, "writer", small.id, meta);
+      await setting(c, "LIMIT", "200");
+      const big = await draft(c, "writer");
+      await expect(ledger.postDraft(c, "writer", big.id, meta)).rejects.toThrow(/only up to 200\.00/);
+    });
+  });
+
   describe("posting", () => {
     it("posts a balanced entry by role, numbers it, and writes an audit row", async () => {
       const c = await company();

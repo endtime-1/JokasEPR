@@ -7963,6 +7963,10 @@ model FinSettings {
   fiscalYearStartDay   Int      @default(1)
   // An expense budget is flagged as "nearly used up" from this share of the amount planned to date.
   budgetWarnPercent    Int      @default(90)
+  // Accepting an inbox item or posting a journal that the same person entered: FLAG (allowed, shown in the owner's review),
+  // LIMIT (allowed up to selfApprovalLimit) or NEVER. People who may approve their own work are never held back.
+  selfApproval         String   @default("FLAG") @db.VarChar(5)
+  selfApprovalLimit    Decimal  @default(0) @db.Decimal(15, 2)
   // The date this company starts keeping its books here; set during setup.
   goLiveDate           DateTime? @db.Date
   setupCompletedAt     DateTime?

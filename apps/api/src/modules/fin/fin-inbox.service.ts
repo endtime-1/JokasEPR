@@ -8,6 +8,7 @@ import { FinExpensesService } from "./fin-expenses.service";
 import { FinInvoicesService } from "./fin-invoices.service";
 import { InboxEvent, readInboxEvents } from "./fin-inbox-source";
 import { readOrigins, userNames } from "./fin-inbox-origin";
+import { refuseOwnWorkInBooks } from "./fin-own-work";
 import { FinLedgerService, dayString } from "./fin-ledger.service";
 import { decimalToPesewas, pesewasToDecimal, pesewasToNumber } from "./fin-money";
 import { FinSupplierPaymentsService } from "./fin-supplier-payments.service";
@@ -168,10 +169,15 @@ export class FinInboxService {
   }
 
   /** Takes the item so nobody else can, runs the finance action, and gives the item back if the action is refused. */
-  async accept(companyId: string, userId: string, id: string, input: AcceptInput, meta: RequestMeta) {
+  async accept(companyId: string, userId: string, id: string, input: AcceptInput, meta: RequestMeta, ownAllowed = false) {
     const item = await this.load(companyId, id);
     const allowed = item.source === "SALES_INVOICE" ? ["INVOICE"] : ACTIONS[item.kind as InboxEvent["kind"]];
     if (!allowed?.includes(input.action)) throw new BadRequestException("That choice does not fit this kind of item.");
+    // Accepting something you typed in yourself: the company decides whether that is allowed (see Settings).
+    if (!ownAllowed) {
+      const origin = (await readOrigins(this.prisma, item.ownerCompanyId, [item])).get(`${item.source}:${item.sourceId}`);
+      if (origin?.userId && origin.userId === userId) await refuseOwnWorkInBooks(this.prisma, companyId, { amount: item.amount, mayApproveOwn: false, what: `${item.sourceRef}` });
+    }
     const claimed = await this.prisma.finInboxItem.updateMany({ where: { id, companyId, status: "PENDING" }, data: { status: "WORKING", decidedById: userId, decidedAt: new Date() } });
     if (claimed.count !== 1) throw new BadRequestException("This item has already been dealt with.");
     let result: { type: string; id: string };

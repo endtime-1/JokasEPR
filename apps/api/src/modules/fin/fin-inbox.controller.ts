@@ -6,6 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { InboxAcceptDto, InboxDismissDto, InboxMoveDto, InboxQueryDto } from "./dto/fin-inbox.dto";
 import { FinInboxService } from "./fin-inbox.service";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 
 /** The accountant's approval inbox for money recorded in other modules. Deciding needs the right to post journals. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -36,7 +37,7 @@ export class FinInboxController {
 
   @Post(":id/accept") @RequirePermissions(P.FIN_ACCOUNTING_POST)
   async accept(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: InboxAcceptDto, @Ip() ip: string, @Headers("user-agent") ua?: string) {
-    return { data: await this.inbox.accept(u.companyId, u.id, id, dto, { ipAddress: ip, userAgent: ua }) };
+    return { data: await this.inbox.accept(u.companyId, u.id, id, dto, { ipAddress: ip, userAgent: ua }, mayApproveOwnWork(u)) };
   }
 
   @Post(":id/dismiss") @RequirePermissions(P.FIN_ACCOUNTING_POST)

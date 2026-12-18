@@ -42,6 +42,10 @@ export class UpdateFinSettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(31) fiscalYearStartDay?: number;
   /** An expense budget is flagged as nearly used up from this percentage of the amount planned to date (50 to 100). */
   @IsOptional() @IsInt() @Min(50) @Max(100) budgetWarnPercent?: number;
+  /** What happens when someone accepts an inbox item or posts a journal that they entered themselves. */
+  @IsOptional() @IsIn(["FLAG", "LIMIT", "NEVER"]) selfApproval?: "FLAG" | "LIMIT" | "NEVER";
+  /** With LIMIT: the most a person may approve of their own work. */
+  @IsOptional() @Matches(/^\d{1,13}(\.\d{1,2})?$/, { message: "selfApprovalLimit must be an amount such as 1000 or 1000.50" }) selfApprovalLimit?: string;
 }
 
 export class UpdateNumberSequenceDto {

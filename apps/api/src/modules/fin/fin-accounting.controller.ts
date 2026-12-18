@@ -17,6 +17,7 @@ import {
   UpdateJournalDto
 } from "./dto/fin.dto";
 import { FinAccountsService } from "./fin-accounts.service";
+import { mayApproveOwnWork } from "../../common/utils/own-work";
 import { FinLedgerService } from "./fin-ledger.service";
 import { FinReportsService } from "./fin-reports.service";
 
@@ -110,7 +111,7 @@ export class FinAccountingController {
   @Post("journals/:id/post")
   @RequirePermissions(PERMISSIONS.FIN_ACCOUNTING_POST)
   async postJournal(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return { data: await this.ledger.postDraft(user.companyId, user.id, id, { ipAddress, userAgent }) };
+    return { data: await this.ledger.postDraft(user.companyId, user.id, id, { ipAddress, userAgent }, mayApproveOwnWork(user)) };
   }
 
   @Post("journals/:id/reverse")

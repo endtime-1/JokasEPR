@@ -197,6 +197,42 @@ maybe("finance v2 approval inbox (real database)", () => {
     expect((await find(c.companyId, "EXP-7")).selfApproved).toBe(false);
   });
 
+  it("the company decides whether people may accept what they entered themselves: flag, limit or never", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const sale = await find(c.companyId, "PMT-1"); // 500.00, typed in by u-ama
+    const fuel = await find(c.companyId, "EXP-7"); // 60.00, typed in by u-ama
+    const income = { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") } as never;
+    const setting = (selfApproval: string, selfApprovalLimit = "0") => prisma.finSettings.update({ where: { companyId: c.companyId }, data: { selfApproval, selfApprovalLimit } });
+
+    // never: the person who typed it in cannot accept it, and the item is left waiting
+    await setting("NEVER");
+    await expect(inbox.accept(c.companyId, "u-ama", sale.id, income, meta)).rejects.toThrow(/different person/);
+    expect((await find(c.companyId, "PMT-1")).status).toBe("PENDING");
+    // someone else can, and so can a person allowed to approve their own work
+    await inbox.accept(c.companyId, "user-1", sale.id, income, meta);
+    await inbox.accept(c.companyId, "u-ama", fuel.id, { action: "EXPENSE", paymentAccountId: c.bank.id, accountId: await c.acc("6320") } as never, meta, true);
+    expect((await find(c.companyId, "PMT-1")).status).toBe("ACCEPTED");
+    expect((await find(c.companyId, "EXP-7")).status).toBe("ACCEPTED");
+
+    // limit: small ones may be accepted by their own author, big ones may not
+    const d = await build();
+    await inbox.sync(d.companyId);
+    await prisma.finSettings.update({ where: { companyId: d.companyId }, data: { selfApproval: "LIMIT", selfApprovalLimit: "100" } });
+    const big = await find(d.companyId, "PMT-1");
+    const small = await find(d.companyId, "EXP-7");
+    await expect(inbox.accept(d.companyId, "u-ama", big.id, { action: "INCOME", paymentAccountId: d.bank.id, accountId: await d.acc("4500") } as never, meta)).rejects.toThrow(/only up to 100\.00/);
+    await inbox.accept(d.companyId, "u-ama", small.id, { action: "EXPENSE", paymentAccountId: d.bank.id, accountId: await d.acc("6320") } as never, meta);
+    expect((await find(d.companyId, "EXP-7")).status).toBe("ACCEPTED");
+
+    // flag (the default): allowed, and the owner's review lists it
+    const e = await build();
+    await inbox.sync(e.companyId);
+    const own = await find(e.companyId, "PMT-1");
+    await inbox.accept(e.companyId, "u-ama", own.id, { action: "INCOME", paymentAccountId: e.bank.id, accountId: await e.acc("4500") } as never, meta);
+    expect((await find(e.companyId, "PMT-1")).selfApproved).toBe(true);
+  });
+
   it("accepts into the books once, and rejects or marks as recorded without posting", async () => {
     const c = await build();
     await inbox.sync(c.companyId);

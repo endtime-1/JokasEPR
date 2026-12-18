@@ -25,6 +25,8 @@ type Settings = {
   fiscalYearStartMonth: number;
   fiscalYearStartDay: number;
   budgetWarnPercent: number;
+  selfApproval?: "FLAG" | "LIMIT" | "NEVER";
+  selfApprovalLimit?: string;
 };
 
 type Sequence = {
@@ -101,6 +103,7 @@ export function FinSettingsPage() {
             <BusinessSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <CurrencySection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <BudgetAlertSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
+            <SelfApprovalSection settings={settings} canEdit={canEdit} onSaved={setSettings} />
             <NumberingSection sequences={sequences} canEdit={canEdit} onSaved={setSequences} />
             <OnlinePaymentsSection canEdit={canEdit} />
           </>
@@ -307,6 +310,56 @@ function BudgetAlertSection({ settings, canEdit, onSaved }: { settings: Settings
           </FormField>
         </fieldset>
         {!valid && <p className="mt-2 text-xs text-red-700">Enter a whole number from 50 to 100.</p>}
+        {canEdit && <SaveBar saving={saver.saving} saved={saver.saved} error={saver.error} disabled={!valid} />}
+      </form>
+    </Section>
+  );
+}
+
+const OWN_WORK_CHOICES = [
+  { value: "FLAG", label: "Allow it, and show it in the owner's Controls review", note: "Nothing is blocked. This is how it works today." },
+  { value: "LIMIT", label: "Allow it up to an amount; above that, a different person must", note: "Small items stay quick; large ones get a second pair of eyes." },
+  { value: "NEVER", label: "Never: a different person must always do it", note: "The strictest choice. The accountant needs the owner or a colleague for anything they entered themselves." }
+] as const;
+
+function SelfApprovalSection({ settings, canEdit, onSaved }: { settings: Settings; canEdit: boolean; onSaved: (s: Settings) => void }) {
+  const [mode, setMode] = useState<"FLAG" | "LIMIT" | "NEVER">(settings.selfApproval ?? "FLAG");
+  const [limit, setLimit] = useState(String(Number(settings.selfApprovalLimit ?? 0)));
+  const validLimit = /^\d{1,13}(\.\d{1,2})?$/.test(limit);
+  const valid = mode !== "LIMIT" || validLimit;
+  const saver = useSaver<Settings>(() => finSend<Settings>("PUT", "/settings", { selfApproval: mode, ...(mode === "LIMIT" ? { selfApprovalLimit: limit } : {}) }), onSaved);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (valid) void saver.run();
+  }
+
+  return (
+    <Section title="Approving your own work" description="What happens when someone accepts an item in the Approvals inbox, or posts a journal, that they entered themselves.">
+      <form onSubmit={submit}>
+        <fieldset disabled={!canEdit} className="grid gap-3">
+          {OWN_WORK_CHOICES.map((c) => (
+            <label key={c.value} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${mode === c.value ? "border-brand bg-brand/5" : "border-line"}`}>
+              <input type="radio" name="selfApproval" className="mt-1 h-4 w-4" checked={mode === c.value} onChange={() => { saver.clear(); setMode(c.value); }} />
+              <span>
+                <span className="block text-sm font-semibold text-ink">{c.label}</span>
+                <span className="block text-[13px] text-muted">{c.note}</span>
+                {c.value === "LIMIT" && mode === "LIMIT" && (
+                  <span className="mt-2 flex items-center gap-2">
+                    <span className="whitespace-nowrap text-sm text-ink/70">Up to</span>
+                    <input className={`${control} w-40`} value={limit} inputMode="decimal" aria-label="Largest amount a person may approve of their own work" aria-invalid={!validLimit}
+                      onChange={(e) => { saver.clear(); setLimit(e.target.value.replace(/[^\d.]/g, "").slice(0, 16)); }} />
+                    <span className="text-sm text-ink/70">{settings.currency}</span>
+                  </span>
+                )}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {mode === "LIMIT" && !validLimit && <p className="mt-2 text-xs text-red-700">Enter an amount such as 1000 or 1000.50.</p>}
+        <p className="mt-3 text-[13px] text-muted">
+          The owner, and anyone given the Own Work Approver role, are never held back by this. Payroll, expenses, expense claims and purchase orders always need a different person, whatever you choose here.
+        </p>
         {canEdit && <SaveBar saving={saver.saving} saved={saver.saved} error={saver.error} disabled={!valid} />}
       </form>
     </Section>

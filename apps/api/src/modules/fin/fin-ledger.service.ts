@@ -6,6 +6,7 @@ import { FinAuditService, FinDb, RequestMeta } from "./fin-audit.service";
 import { pesewasToDecimal, toPesewas } from "./fin-money";
 import { FinNumberingService } from "./fin-numbering.service";
 import { retryOnDeadlock } from "./fin-retry";
+import { refuseOwnWorkInBooks } from "./fin-own-work";
 
 /** A line as callers describe it. Name the account by id, or by ROLE (e.g. "receivable"). */
 export type FinPostLine = {
@@ -278,7 +279,15 @@ export class FinLedgerService {
     });
   }
 
-  async postDraft(companyId: string, userId: string, id: string, meta: RequestMeta = {}) {
+  async postDraft(companyId: string, userId: string, id: string, meta: RequestMeta = {}, ownAllowed = false) {
+    // A draft you wrote yourself: the company decides whether you may post it (see Settings). Checked before anything is changed.
+    if (!ownAllowed) {
+      const draft = await this.requireDraft(this.prisma, companyId, id);
+      if (draft.createdById === userId) {
+        const total = await this.prisma.finJournalLine.aggregate({ where: { journalEntryId: id }, _sum: { debit: true } });
+        await refuseOwnWorkInBooks(this.prisma, companyId, { amount: total._sum.debit ?? "0", mayApproveOwn: false, what: "this journal" });
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
       const entry = await this.requireDraft(tx, companyId, id);
       await this.assertOpenPeriod(companyId, entry.entryDate, tx);
