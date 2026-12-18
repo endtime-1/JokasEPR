@@ -12,6 +12,7 @@ import { buildAutoColumns } from "../lib/auto-columns";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { ALL_TIME, Card as DCard, Kpi as DKpi, MeterList, Period, PeriodBar, PlainWords, periodQuery } from "./dash-kit";
 import { Ring } from "./soya-visuals";
+import { currencyCode } from "../lib/money";
 
 type Option = {
   id: string;
@@ -249,7 +250,7 @@ export function MaintenanceDashboardPage() {
     <>You have <b>{data.machineCount}</b> machine{data.machineCount === 1 ? "" : "s"}; <b>{data.activeMachines}</b> {data.activeMachines === 1 ? "is" : "are"} working ({utilPct}%).</>,
     data.openBreakdowns > 0 ? <><b>{data.openBreakdowns}</b> breakdown{data.openBreakdowns === 1 ? " is" : "s are"} still waiting to be repaired.</> : <>No machine is waiting for repair.</>,
     data.maintenanceAlerts > 0 ? <><b>{data.maintenanceAlerts}</b> planned maintenance job{data.maintenanceAlerts === 1 ? " is" : "s are"} overdue.</> : <>All planned maintenance is on time.</>,
-    <>Machines have stood still for <b>{fmt(data.downtimeHours)} hours</b> and upkeep has cost <b>GHS {fmt(data.maintenanceCost)}</b>.</>
+    <>Machines have stood still for <b>{fmt(data.downtimeHours)} hours</b> and upkeep has cost <b>{currencyCode()} {fmt(data.maintenanceCost)}</b>.</>
   ] : [];
 
   return (
@@ -364,7 +365,7 @@ export function MaintenanceDashboardPage() {
         </DCard>
         <DCard title="Cost and lost time" subtitle="What breakdowns have cost so far" icon={DollarSign}>
           <div className="space-y-4 p-5">
-            <div><p className="text-xs font-bold uppercase tracking-wide text-ink/45">Repair and upkeep cost</p><p className="mt-1 text-3xl font-extrabold tabular-nums text-ink">GHS {fmt(data?.maintenanceCost)}</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-wide text-ink/45">Repair and upkeep cost</p><p className="mt-1 text-3xl font-extrabold tabular-nums text-ink">{currencyCode()} {fmt(data?.maintenanceCost)}</p></div>
             <div><p className="text-xs font-bold uppercase tracking-wide text-ink/45">Time machines stood still</p><p className="mt-1 text-3xl font-extrabold tabular-nums text-ink">{fmt(data?.downtimeHours)} <span className="text-base font-bold text-ink/45">hours</span></p><p className="text-xs text-ink/50">about {(Math.round(((data?.downtimeHours ?? 0) / 24) * 10) / 10).toLocaleString("en-GH")} full days</p></div>
           </div>
         </DCard>
@@ -2302,7 +2303,7 @@ export function MaintenanceCostReportPage() {
         <SelectField label="Machine" value={form.machineId} options={options.machines} onChange={(value) => setForm({ ...form, machineId: value, equipmentId: value ? "" : form.equipmentId })} />
         <SelectField label="Equipment" value={form.equipmentId} options={options.equipment} onChange={(value) => setForm({ ...form, equipmentId: value, machineId: value ? "" : form.machineId })} />
         <FormField label="Cost type"><select className={inputClass} value={form.costType} onChange={(event) => setForm({ ...form, costType: event.target.value })}>{COST_TYPES.map((type) => <option key={type}>{type}</option>)}</select></FormField>
-        <TextField label="Amount (GHS)" type="number" value={form.amount} onChange={(value) => setForm({ ...form, amount: value })} required />
+        <TextField label={`Amount (${currencyCode()})`} type="number" value={form.amount} onChange={(value) => setForm({ ...form, amount: value })} required />
         <TextField label="Cost date" type="date" value={form.costDate} onChange={(value) => setForm({ ...form, costDate: value })} />
         <TextField label="Description" value={form.description} onChange={(value) => setForm({ ...form, description: value })} />
         <button disabled={submitting} className="inline-flex min-h-11 items-center justify-center app-button-primary disabled:opacity-60 md:col-span-4">
@@ -2320,7 +2321,7 @@ export function MaintenanceCostReportPage() {
         columns={[
           { key: "asset", label: "Asset", render: assetName },
           { key: "costType", label: "Type" },
-          { key: "amount", label: "Amount (GHS)", align: "right", render: (row) => row.amount != null ? String(row.amount) : "—" },
+          { key: "amount", label: `Amount (${currencyCode()})`, align: "right", render: (row) => row.amount != null ? String(row.amount) : "—" },
           { key: "costDate", label: "Date", render: (row) => machineDate(row.costDate) },
           { key: "description", label: "Description", render: (row) => String(row.description ?? "—") },
           { key: "status", label: "Status", render: (row) => <StatusBadge status={String(row.status ?? "")} /> },
@@ -2354,7 +2355,7 @@ export function MaintenanceCostReportPage() {
           {editError && <p className="col-span-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{editError}</p>}
           <FormField label="Cost type"><select className={inputClass} value={editForm.costType} onChange={(event) => setEditForm({ ...editForm, costType: event.target.value })}>{COST_TYPES.map((type) => <option key={type}>{type}</option>)}</select></FormField>
           <FormField label="Status"><select className={inputClass} value={editForm.status} onChange={(event) => setEditForm({ ...editForm, status: event.target.value })}>{COST_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></FormField>
-          <TextField label="Amount (GHS)" type="number" value={editForm.amount} onChange={(value) => setEditForm({ ...editForm, amount: value })} required />
+          <TextField label={`Amount (${currencyCode()})`} type="number" value={editForm.amount} onChange={(value) => setEditForm({ ...editForm, amount: value })} required />
           <TextField label="Cost date" type="date" value={editForm.costDate} onChange={(value) => setEditForm({ ...editForm, costDate: value })} />
           <div className="sm:col-span-2"><TextField label="Description" value={editForm.description} onChange={(value) => setEditForm({ ...editForm, description: value })} /></div>
           <div className="col-span-2 flex justify-end gap-3">

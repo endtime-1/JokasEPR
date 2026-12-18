@@ -1,3 +1,4 @@
+import { currencyCode } from "./money";
 // Whole-house entry for the poultry Egg, Feed and Mortality record screens.
 //
 // Pick a house and every pen in it appears as its own small form, so a whole house is recorded in one go
@@ -98,7 +99,8 @@ export const HOUSE_FIELDS: Record<HouseEntryType, FieldDef[]> = {
   ],
   feed: [
     { key: "bags", label: `Bags (${KG_PER_BAG} kg each)`, kind: "decimal" },
-    { key: "costAmount", label: "Cost (GHS, optional)", kind: "decimal" }
+    // A getter, read each time the field is drawn: this list is built when the file loads, before the company's currency is known.
+    { key: "costAmount", get label() { return `Cost (${currencyCode()}, optional)`; }, kind: "decimal" }
   ],
   mortality: [
     { key: "deaths", label: "Deaths", kind: "int" },

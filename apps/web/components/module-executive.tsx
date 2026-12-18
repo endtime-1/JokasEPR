@@ -7,6 +7,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { PageHeader } from "./ui";
 import { ApiEnvelope, apiFetch } from "../lib/api";
 import { toBags } from "../lib/units";
+import { currencyCode } from "../lib/money";
 
 type Kpi = { label: string; value: string; sub?: string; tone?: "good" | "warning" | "critical" | "neutral" };
 type ChartCfg = { title: string; kind: "line" | "bar"; xKey: string; series: { key: string; name: string; color?: string }[]; data: (d: any) => Record<string, string | number>[] };
@@ -19,7 +20,7 @@ type ModuleCfg = {
 };
 
 const N = (v: unknown, dp = 0) => new Intl.NumberFormat("en-GH", { maximumFractionDigits: dp }).format(Number(v ?? 0));
-const GHS = (v: unknown) => `GHS ${N(v)}`;
+const GHS = (v: unknown) => `${currencyCode()} ${N(v)}`;
 // A weight shown the way the business counts it: 50 kg bags first, the kilograms underneath.
 const BAGS = (label: string, kg: unknown, tone?: Kpi["tone"]): Kpi => {
   const b = toBags(Number(kg ?? 0));

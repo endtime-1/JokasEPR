@@ -16,6 +16,7 @@ import {
   ImagePlus,
   LoaderCircle,
 } from "lucide-react";
+import { currencyCode } from "../../../../lib/money";
 
 interface AdminProduct {
   id: string;
@@ -183,7 +184,7 @@ function ProductRow({ product, onSaved }: { product: AdminProduct; onSaved: (p: 
 
         {/* Price */}
         <p className="shrink-0 text-sm font-semibold text-ink">
-          {product.unitPrice ? `GHS ${product.unitPrice.toLocaleString()}` : <span className="text-ink/30">No price</span>}
+          {product.unitPrice ? `${currencyCode()} ${product.unitPrice.toLocaleString()}` : <span className="text-ink/30">No price</span>}
         </p>
 
         {/* Expand */}
@@ -302,10 +303,10 @@ function ProductRow({ product, onSaved }: { product: AdminProduct; onSaved: (p: 
             {/* Price */}
             <div>
               <label className="mb-1 block text-xs font-semibold text-ink/60">
-                Unit Price <span className="font-normal text-ink/35">(GHS)</span>
+                Unit Price <span className="font-normal text-ink/35">({currencyCode()})</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink/40">GHS</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink/40">{currencyCode()}</span>
                 <input
                   type="number"
                   min={0}

@@ -10,6 +10,7 @@ import { ApiEnvelope, apiFetch } from "../lib/api";
 import { BarChart, SOYA_COLORS, bucketize } from "./soya-charts";
 import { ALL_TIME, Period, PeriodBar, periodLabel as labelOf, periodQuery } from "./dash-kit";
 import { FlowDiagram, Pictogram, Ring, YieldGauge, plainSummary } from "./soya-visuals";
+import { currencyCode } from "../lib/money";
 
 // 1 bag = 50 kg. 1 litre of oil = 1 kg.
 const BAG_KG = 50;
@@ -60,7 +61,7 @@ type DashboardData = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const fmt = (n: number | undefined | null, d = 0) => (n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: d, maximumFractionDigits: d });
-const ghs = (n: number) => `GHS ${fmt(n, 2)}`;
+const ghs = (n: number) => `${currencyCode()} ${fmt(n, 2)}`;
 const bags = (kg: number) => fmt(kg / BAG_KG, 1);
 
 function statusColor(status: string) {

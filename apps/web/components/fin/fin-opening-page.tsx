@@ -8,6 +8,7 @@ import { Spinner } from "../ui";
 import { FinAccount, FinContact, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
+import { currencyCode } from "../../lib/money";
 
 const control = "app-control w-full";
 
@@ -136,7 +137,7 @@ function CashStep({ status, asAt, canPost, reload }: { status: Status; asAt: str
                 <tr key={c.paymentAccountId}>
                   <td className="py-2 pr-3"><p className="font-medium">{c.name}</p><p className="text-xs text-ink/50">{c.ledgerCode} {c.ledgerName}</p></td>
                   <td className="w-56 py-2">
-                    {c.posted ? <span className="text-ink/70">Booked: GHS {cedi(c.openingBalance)}</span>
+                    {c.posted ? <span className="text-ink/70">Booked: {currencyCode()} {cedi(c.openingBalance)}</span>
                       : !c.isActive ? <span className="text-ink/45">Switched off</span>
                       : <input inputMode="decimal" className={control} placeholder="0.00" disabled={!canPost} value={values[c.paymentAccountId] ?? ""} onChange={(e) => setValues({ ...values, [c.paymentAccountId]: e.target.value })} />}
                   </td>
@@ -206,7 +207,7 @@ function CustomersStep({ status, asAt, canPost, reload }: { status: Status; asAt
   return (
     <StepShell n={2} title="Customers who owe us" done={status.customers.count > 0}>
       <p className="text-sm text-ink/60">One opening invoice per customer for what they still owed on the balance date. It is not a sale: nothing is added to income or tax, and each customer&apos;s statement and ageing start correctly. Customers must already exist under Contacts.</p>
-      {status.customers.count > 0 && <p className="text-sm text-ink/70">Booked so far: {status.customers.count} customer{status.customers.count === 1 ? "" : "s"}, GHS {cedi(status.customers.total)}.</p>}
+      {status.customers.count > 0 && <p className="text-sm text-ink/70">Booked so far: {status.customers.count} customer{status.customers.count === 1 ? "" : "s"}, {currencyCode()} {cedi(status.customers.total)}.</p>}
       {canPost && (
         <form onSubmit={submit} className="space-y-3">
           <FormField label="Paste from a spreadsheet: customer name (or code), amount, optional due date (YYYY-MM-DD)">
@@ -228,7 +229,7 @@ function CustomersStep({ status, asAt, canPost, reload }: { status: Status; asAt
           {rows.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[620px] text-left text-sm">
-                <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Customer</th><th className="py-1 pr-3">Owed (GHS)</th><th className="py-1 pr-3">Due date</th><th className="py-1 pr-3">Note</th><th /></tr></thead>
+                <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Customer</th><th className="py-1 pr-3">Owed ({currencyCode()})</th><th className="py-1 pr-3">Due date</th><th className="py-1 pr-3">Note</th><th /></tr></thead>
                 <tbody className="divide-y divide-line">
                   {rows.map((r, i) => (
                     <tr key={r.contactId}>
@@ -241,7 +242,7 @@ function CustomersStep({ status, asAt, canPost, reload }: { status: Status; asAt
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-sm text-ink/70">{rows.length} customer{rows.length === 1 ? "" : "s"}, total GHS {cedi(total)}</p>
+              <p className="mt-2 text-sm text-ink/70">{rows.length} customer{rows.length === 1 ? "" : "s"}, total {currencyCode()} {cedi(total)}</p>
             </div>
           )}
           <Outcome result={result} error={error} />
@@ -314,7 +315,7 @@ function SuppliersStep({ status, asAt, canPost, reload }: { status: Status; asAt
   return (
     <StepShell n={3} title="Suppliers we owe" done={status.suppliers.count > 0}>
       <p className="text-sm text-ink/60">One opening bill per supplier for what the business still owed them on the balance date. It is not a purchase: nothing is added to expenses or tax, and each supplier&apos;s balance and ageing start correctly. Suppliers must already exist under Contacts.</p>
-      {status.suppliers.count > 0 && <p className="text-sm text-ink/70">Booked so far: {status.suppliers.count} supplier{status.suppliers.count === 1 ? "" : "s"}, GHS {cedi(status.suppliers.total)}.</p>}
+      {status.suppliers.count > 0 && <p className="text-sm text-ink/70">Booked so far: {status.suppliers.count} supplier{status.suppliers.count === 1 ? "" : "s"}, {currencyCode()} {cedi(status.suppliers.total)}.</p>}
       {canPost && (
         <form onSubmit={submit} className="space-y-3">
           <FormField label="Paste from a spreadsheet: supplier name (or code), amount, optional due date (YYYY-MM-DD)">
@@ -336,7 +337,7 @@ function SuppliersStep({ status, asAt, canPost, reload }: { status: Status; asAt
           {rows.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[620px] text-left text-sm">
-                <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Supplier</th><th className="py-1 pr-3">We owe (GHS)</th><th className="py-1 pr-3">Due date</th><th className="py-1 pr-3">Note</th><th /></tr></thead>
+                <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Supplier</th><th className="py-1 pr-3">We owe ({currencyCode()})</th><th className="py-1 pr-3">Due date</th><th className="py-1 pr-3">Note</th><th /></tr></thead>
                 <tbody className="divide-y divide-line">
                   {rows.map((r, i) => (
                     <tr key={r.contactId}>
@@ -349,7 +350,7 @@ function SuppliersStep({ status, asAt, canPost, reload }: { status: Status; asAt
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-sm text-ink/70">{rows.length} supplier{rows.length === 1 ? "" : "s"}, total GHS {cedi(total)}</p>
+              <p className="mt-2 text-sm text-ink/70">{rows.length} supplier{rows.length === 1 ? "" : "s"}, total {currencyCode()} {cedi(total)}</p>
             </div>
           )}
           <Outcome result={result} error={error} />
@@ -374,7 +375,7 @@ function StockStep({ status }: { status: Status }) {
   return (
     <StepShell n={4} title="Stock" done={Number(status.stock.total) > 0}>
       <p className="text-sm text-ink/60">Stock comes in through Items, so quantities and values always agree. Import your items with an opening quantity and unit cost, dated on the balance date.</p>
-      <p className="text-sm text-ink/70">Opening stock booked so far: GHS {cedi(status.stock.total)}. <Link href="/fin/items" className="text-brand underline">Go to Items</Link></p>
+      <p className="text-sm text-ink/70">Opening stock booked so far: {currencyCode()} {cedi(status.stock.total)}. <Link href="/fin/items" className="text-brand underline">Go to Items</Link></p>
     </StepShell>
   );
 }
@@ -424,7 +425,7 @@ function OtherStep({ status, asAt, canPost, reload }: { status: Status; asAt: st
         <form onSubmit={submit} className="space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Account</th><th className="py-1 pr-3">Debit (GHS)</th><th className="py-1 pr-3">Credit (GHS)</th><th /></tr></thead>
+              <thead className="text-xs text-ink/50"><tr><th className="py-1 pr-3">Account</th><th className="py-1 pr-3">Debit ({currencyCode()})</th><th className="py-1 pr-3">Credit ({currencyCode()})</th><th /></tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r, i) => (
                   <tr key={i}>
@@ -462,7 +463,7 @@ function ReviewStep({ status }: { status: Status }) {
     <StepShell n={6} title="Review and close">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Books balanced</p><p className="text-lg font-bold">{status.trialBalance ? (status.trialBalance.balanced ? "Yes" : "NO: check the trial balance") : "Nothing booked yet"}</p></div>
-        <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Opening Balance Equity ({status.equity.account?.code ?? "3900"})</p><p className="text-lg font-bold">GHS {cedi(Math.abs(eq))} {eq >= 0 ? "credit" : "debit"}</p></div>
+        <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Opening Balance Equity ({status.equity.account?.code ?? "3900"})</p><p className="text-lg font-bold">{currencyCode()} {cedi(Math.abs(eq))} {eq >= 0 ? "credit" : "debit"}</p></div>
         <div className="rounded-lg bg-field p-3"><p className="text-xs text-ink/55">Balance date</p><p className="text-lg font-bold">{status.asAt ?? "Not set yet"}</p></div>
       </div>
       <p className="text-sm text-ink/60">Opening Balance Equity is the owners&apos; stake: what the business owned minus what it owed on the balance date. When everything above is entered, move it to Owner&apos;s Capital or Retained Earnings with a manual journal, then check the <Link href="/fin/accounting/trial-balance" className="text-brand underline">trial balance</Link>.</p>

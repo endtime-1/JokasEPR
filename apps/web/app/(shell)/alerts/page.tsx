@@ -16,6 +16,7 @@ import {
   Zap
 } from "lucide-react";
 import { apiFetch, ApiEnvelope, downloadReport, getCachedFirst, hasCached } from "../../../lib/api";
+import { currencyCode } from "../../../lib/money";
 
 type AiAlert = {
   id: string;
@@ -114,7 +115,7 @@ function timeAgo(dateStr: string): string {
 
 function formatForecast(forecast: AiForecast) {
   if (forecast.unit === "probability") return `${Math.round(forecast.forecastValue * 100)}%`;
-  if (forecast.unit === "GHS") return `GHS ${Number(forecast.forecastValue).toLocaleString()}`;
+  if (forecast.unit === currencyCode()) return `${currencyCode()} ${Number(forecast.forecastValue).toLocaleString()}`;
   return `${Number(forecast.forecastValue).toLocaleString()}${forecast.unit ? ` ${forecast.unit}` : ""}`;
 }
 

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiEnvelope, clearAllCache, refreshSession } from "../lib/api";
 import { signalAuthReady } from "../lib/auth-gate";
+import { setCurrency } from "../lib/money";
 
 type Profile = {
   id: string;
@@ -13,6 +14,8 @@ type Profile = {
   permissions: string[];
   warehouseIds: string[];
   hasGlobalAccess: boolean;
+  /** The currency this company keeps its money in. */
+  currency?: string;
 };
 
 type AuthContextValue = {
@@ -129,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           return;
         }
+        setCurrency(json.data?.currency); // before any page draws an amount
         setProfile(json.data);
         return;
       }

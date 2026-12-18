@@ -8,6 +8,7 @@ import { amount, errMsg, finGet } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 import { CalEvent, Day, Kind, addDaysTo, cashOutlook, groupByDate, monthGrid, parseYmd, signed, summarise, weekDays, ymd } from "./fin-calendar-model";
+import { currencyCode } from "../../lib/money";
 
 type Data = { from: string; to: string; today: string; currency: string; events: CalEvent[]; totals: { dueIn: string; dueOut: string; overdue: number } };
 type View = "month" | "week" | "agenda";
@@ -76,7 +77,7 @@ export function FinCalendarPage() {
   }, [from, to]);
 
   const loading = !data || data.from !== from || data.to !== to;
-  const cur = data?.currency ?? "GHS";
+  const cur = data?.currency ?? currencyCode();
   const today = data?.today ?? ymd(new Date());
   const all = data && !loading ? data.events : [];
   const shown = useMemo(() => all.filter((e) => !hidden.has(e.kind)), [all, hidden]);

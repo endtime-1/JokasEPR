@@ -9,6 +9,7 @@ import { ApiEnvelope, apiFetch, downloadReport } from "../lib/api";
 import { PageHeader } from "./ui";
 import { BarChart, SOYA_COLORS, bucketize } from "./soya-charts";
 import { FlowDiagram, YieldGauge, plainSummary } from "./soya-visuals";
+import { currencyCode } from "../lib/money";
 
 // 1 bag = 50 kg. 1 litre of oil = 1 kg.
 const BAG_KG = 50;
@@ -44,7 +45,7 @@ type Report = {
 };
 
 const fmt = (n: number | null | undefined, d = 0) => Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: d, maximumFractionDigits: d });
-const ghs = (n: number) => `GHS ${fmt(n, 2)}`;
+const ghs = (n: number) => `${currencyCode()} ${fmt(n, 2)}`;
 const bags = (kg: number) => fmt(kg / BAG_KG, 1);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (s: string, n: number) => iso(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));

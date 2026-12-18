@@ -24,6 +24,7 @@ import { useApiRecovery } from "../lib/use-api-recovery";
 import { BarChart, ChartBucket, bucketize } from "./soya-charts";
 import { Pictogram, Ring } from "./soya-visuals";
 import { ALL_TIME, Card, Hero, Kpi, MeterList, Period, PeriodBar, PlainWords, QuickLinks, StatusBars, periodLabel, periodQuery } from "./dash-kit";
+import { currencyCode } from "../lib/money";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -84,7 +85,7 @@ function fmt(n: number, decimals = 0) {
 }
 
 function fmtGhs(n: number) {
-  return `GHS ${fmt(n, 2)}`;
+  return `${currencyCode()} ${fmt(n, 2)}`;
 }
 
 function buildTrend(raw: TrendPoint[], valueKey: "producedKg" | "wastageKg", days = 7) {
@@ -316,7 +317,7 @@ export function FeedMillDashboardPage() {
         <Card title="Money in and money out" subtitle="What ingredients cost against what finished feed is worth" icon={TrendingUp}>
           <div className="p-5">
             <MeterList color="#2f6fd6" rows={[{ label: "Ingredients bought", value: data?.rawMaterialCost ?? 0, color: "#f47230" }, { label: "Finished feed worth", value: data?.finishedValue ?? 0, color: "#2f9e44" }]} unit="" />
-            <p className="mt-3 text-xs text-ink/50">Figures in GHS. Margin is worked out from expected sales against the real cost of each batch.</p>
+            <p className="mt-3 text-xs text-ink/50">Figures in {currencyCode()}. Margin is worked out from expected sales against the real cost of each batch.</p>
           </div>
         </Card>
       </section>

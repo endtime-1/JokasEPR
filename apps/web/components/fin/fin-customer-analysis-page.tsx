@@ -7,6 +7,7 @@ import { amount, errMsg, finGet } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
 import { LedgerPanel, PeriodPicker, Range, defaultRange } from "./fin-analysis-parts";
+import { currencyCode } from "../../lib/money";
 
 type RankRow = { contactId: string; code: string; name: string; isActive: boolean; sales: string; orders: number; share: number; owed: string; overdue: string; lastOrder: string | null; daysSinceOrder: number | null };
 type Ranking = { currency: string; months: number; customers: RankRow[]; totals: { sales: string; customers: number; owed: string; overdue: string; topFiveShare: number } };
@@ -65,7 +66,7 @@ export function FinCustomerAnalysisPage() {
       .finally(() => setLoading(false));
   }, [picked, range]);
 
-  const cur = rank?.currency ?? data?.currency ?? "GHS";
+  const cur = rank?.currency ?? data?.currency ?? currencyCode();
   const top = data ? Math.max(1, ...data.series.map((m) => Math.max(n(m.sales), n(m.collected)))) : 1;
   const ageTotal = data ? Math.max(1, data.position.ageing.reduce((s, a) => s + n(a.amount), 0)) : 1;
 

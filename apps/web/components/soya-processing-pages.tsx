@@ -10,6 +10,7 @@ import { ConfirmModal, Modal } from "./ui";
 import { ApiEnvelope, apiFetch, downloadReport, getCached, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { buildAutoColumns } from "../lib/auto-columns";
+import { currencyCode } from "../lib/money";
 
 type Option = {
   id: string;
@@ -88,7 +89,7 @@ function number(value: unknown) {
 }
 
 function money(value: unknown) {
-  return `GHS ${number(value)}`;
+  return `${currencyCode()} ${number(value)}`;
 }
 
 // Soya products are classified by name/SKU rather than fixed seed SKUs (the

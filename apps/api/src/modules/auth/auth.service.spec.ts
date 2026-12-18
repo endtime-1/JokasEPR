@@ -482,4 +482,36 @@ describe("AuthService", () => {
       await expect(service.buildProfile("inactive-user-id")).rejects.toThrow(UnauthorizedException);
     });
   });
+
+  describe("currencyOf()", () => {
+    const settings = { findFirst: jest.fn() };
+    beforeEach(() => {
+      (mockPrisma as unknown as { finSettings: typeof settings }).finSettings = settings;
+      settings.findFirst.mockReset();
+    });
+
+    it("returns the company's own currency, in capitals", async () => {
+      settings.findFirst.mockResolvedValue({ currency: "usd" });
+      expect(await service.currencyOf("company-a")).toBe("USD");
+    });
+
+    it("is GHS when the company has not set one, or the value is not a three-letter code", async () => {
+      settings.findFirst.mockResolvedValueOnce(null);
+      expect(await service.currencyOf("company-b")).toBe("GHS");
+      settings.findFirst.mockResolvedValueOnce({ currency: "cedis" });
+      expect(await service.currencyOf("company-c")).toBe("GHS");
+    });
+
+    it("still answers when the lookup fails, so signing in never breaks over it", async () => {
+      settings.findFirst.mockRejectedValue(new Error("db down"));
+      expect(await service.currencyOf("company-d")).toBe("GHS");
+    });
+
+    it("looks it up once, not on every page load", async () => {
+      settings.findFirst.mockResolvedValue({ currency: "NGN" });
+      await service.currencyOf("company-e");
+      await service.currencyOf("company-e");
+      expect(settings.findFirst).toHaveBeenCalledTimes(1);
+    });
+  });
 });

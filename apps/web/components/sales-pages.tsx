@@ -15,11 +15,12 @@ import { ConfirmModal, EmptyState, Modal, StatusBadge, useConfirm } from "./ui";
 import { SalesNav } from "./module-navs";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
+import { currencyCode } from "../lib/money";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function money(value: unknown) {
-  return `GHS ${Number(value ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${currencyCode()} ${Number(value ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function fmt(d?: string | null) {
@@ -652,7 +653,7 @@ export function CustomersPage({ create = false }: { create?: boolean }) {
               <div><FormLabel>Phone</FormLabel><input value={form.phone} onChange={f("phone")} className={inputCls} /></div>
               <div><FormLabel>Email</FormLabel><input type="email" value={form.email} onChange={f("email")} className={inputCls} /></div>
               <div className="sm:col-span-2"><FormLabel>Address</FormLabel><input value={form.address} onChange={f("address")} className={inputCls} /></div>
-              <div><FormLabel>Credit Limit (GHS)</FormLabel><input type="number" min={0} step="0.01" value={form.creditLimit} onChange={f("creditLimit")} className={inputCls} /></div>
+              <div><FormLabel>Credit Limit ({currencyCode()})</FormLabel><input type="number" min={0} step="0.01" value={form.creditLimit} onChange={f("creditLimit")} className={inputCls} /></div>
             </div>
             <button type="submit" disabled={saving} className="mt-5 app-button-primary disabled:opacity-50">
               {saving ? "Saving…" : "Create Customer"}
@@ -1157,7 +1158,7 @@ export function OrdersPage({ create = false }: { create?: boolean }) {
                     const pct = (used / limit) * 100;
                     return (
                       <p className={`mt-1.5 text-xs ${pct >= 100 ? "font-semibold text-red-600" : pct >= 80 ? "font-semibold text-amber-600" : "text-ink/50"}`}>
-                        Credit: GHS {available.toLocaleString("en-GH", { maximumFractionDigits: 2 })} available of GHS {limit.toLocaleString("en-GH", { maximumFractionDigits: 2 })} ({pct.toFixed(0)}% used)
+                        Credit: {currencyCode()} {available.toLocaleString("en-GH", { maximumFractionDigits: 2 })} available of {currencyCode()} {limit.toLocaleString("en-GH", { maximumFractionDigits: 2 })} ({pct.toFixed(0)}% used)
                       </p>
                     );
                   })()}
@@ -1168,10 +1169,10 @@ export function OrdersPage({ create = false }: { create?: boolean }) {
                     {opts.warehouses.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}
                   </select>
                 </div>
-                <div><FormLabel>Order Discount (GHS)</FormLabel>
+                <div><FormLabel>Order Discount ({currencyCode()})</FormLabel>
                   <input type="number" min={0} step="0.01" value={form.discountAmount} onChange={f("discountAmount")} className={inputCls} />
                 </div>
-                <div><FormLabel>Tax Amount (GHS)</FormLabel>
+                <div><FormLabel>Tax Amount ({currencyCode()})</FormLabel>
                   <input type="number" min={0} step="0.01" value={form.taxAmount} onChange={f("taxAmount")} className={inputCls} />
                 </div>
                 <div className="sm:col-span-2"><FormLabel>Notes</FormLabel>
@@ -1449,8 +1450,8 @@ export function QuotesPage({ create = false }: { create?: boolean }) {
                 </select>
               </div>
               <div><FormLabel>Valid until</FormLabel><input type="date" value={form.validUntil} onChange={(e) => setForm((p) => ({ ...p, validUntil: e.target.value }))} className={inputCls} /></div>
-              <div><FormLabel>Discount (GHS)</FormLabel><input type="number" min={0} step="0.01" value={form.discountAmount} onChange={(e) => setForm((p) => ({ ...p, discountAmount: e.target.value }))} className={inputCls} /></div>
-              <div><FormLabel>Tax (GHS)</FormLabel><input type="number" min={0} step="0.01" value={form.taxAmount} onChange={(e) => setForm((p) => ({ ...p, taxAmount: e.target.value }))} className={inputCls} /></div>
+              <div><FormLabel>Discount ({currencyCode()})</FormLabel><input type="number" min={0} step="0.01" value={form.discountAmount} onChange={(e) => setForm((p) => ({ ...p, discountAmount: e.target.value }))} className={inputCls} /></div>
+              <div><FormLabel>Tax ({currencyCode()})</FormLabel><input type="number" min={0} step="0.01" value={form.taxAmount} onChange={(e) => setForm((p) => ({ ...p, taxAmount: e.target.value }))} className={inputCls} /></div>
               <div className="sm:col-span-2"><FormLabel>Notes</FormLabel><textarea rows={2} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} className={inputCls} /></div>
             </div>
           </div>
@@ -1641,7 +1642,7 @@ export function PaymentsPage() {
                 {customerInvoices.map((inv) => <option key={inv.id} value={inv.id}>{inv.invoiceNumber} — {money(inv.balanceDue)}</option>)}
               </select>
             </div>
-            <div><FormLabel>Amount (GHS) *</FormLabel>
+            <div><FormLabel>Amount ({currencyCode()}) *</FormLabel>
               <input required type="number" min={0.01} step="0.01" value={form.amount} onChange={f("amount")} className={inputCls} />
             </div>
             <div><FormLabel>Payment Method</FormLabel>
@@ -1768,7 +1769,7 @@ export function ReturnsPage() {
                 <input required type="number" min={0} step={u.piecesPerUnit > 1 ? "0.001" : "1"} value={form.quantity} onChange={f("quantity")} className={inputCls} />
                 {u.piecesPerUnit > 1 && Number(form.quantity) > 0 && <span className="mt-0.5 block text-[10px] text-ink/45">= {(Number(form.quantity) * u.piecesPerUnit).toLocaleString()} pieces</span>}
               </div>
-              <div><FormLabel>Unit Price (GHS){u.piecesPerUnit > 1 ? ` / ${u.word.replace(/s$/, "")}` : ""} *</FormLabel>
+              <div><FormLabel>Unit Price ({currencyCode()}){u.piecesPerUnit > 1 ? ` / ${u.word.replace(/s$/, "")}` : ""} *</FormLabel>
                 <input required type="number" min={0} step="0.01" value={form.unitPrice} onChange={f("unitPrice")} className={inputCls} />
               </div>
             </>); })()}
@@ -2189,10 +2190,10 @@ export function PriceListsPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold text-ink/60">Price list name *</label>
-            <input value={form.name} onChange={f("name")} className={inputCls} placeholder="e.g. Standard GHS" required />
+            <input value={form.name} onChange={f("name")} className={inputCls} placeholder={`e.g. Standard ${currencyCode()}`} required />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-bold text-ink/60">Unit price (GHS) *</label>
+            <label className="mb-1 block text-xs font-bold text-ink/60">Unit price ({currencyCode()}) *</label>
             <input type="number" step="0.01" min="0" value={form.unitPrice} onChange={f("unitPrice")} className={inputCls} placeholder="0.00" required />
           </div>
           <div>
@@ -2231,7 +2232,7 @@ export function PriceListsPage() {
         columns={[
           { key: "name", label: "Name" },
           { key: "product", label: "Product", render: (r) => { const p = r.product as Record<string, unknown>; return p ? `${p.sku ?? p.code ?? ""} — ${p.name ?? ""}` : "—"; } },
-          { key: "unitPrice", label: "Unit Price (GHS)", align: "right", render: (r) => Number(r.unitPrice ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+          { key: "unitPrice", label: `Unit Price (${currencyCode()})`, align: "right", render: (r) => Number(r.unitPrice ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
           { key: "customerGroup", label: "Customer Group", render: (r) => { const g = r.customerGroup as Record<string, unknown>; return g ? `${g.code} — ${g.name}` : "All"; } },
           { key: "branch", label: "Branch", render: (r) => { const b = r.branch as Record<string, unknown>; return (b?.name as string) ?? "All"; } },
           { key: "validFrom", label: "Valid From", render: (r) => fmt(r.validFrom as string) },
@@ -2268,7 +2269,7 @@ export function PriceListsPage() {
             <input value={editForm.name} onChange={ef("name")} className={inputCls} required />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-bold text-ink/60">Unit price (GHS) *</label>
+            <label className="mb-1 block text-xs font-bold text-ink/60">Unit price ({currencyCode()}) *</label>
             <input type="number" step="0.01" min="0" value={editForm.unitPrice} onChange={ef("unitPrice")} className={inputCls} required />
           </div>
           <div>

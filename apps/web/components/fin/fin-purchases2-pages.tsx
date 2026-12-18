@@ -13,6 +13,7 @@ import { useFinHeader } from "./fin-shell";
 import { CostCentreField } from "./fin-cost-centre-ui";
 import { PurchasesTabs, SupplierSelect, usePurchaseLookups } from "./fin-purchases-pages";
 import { AttachmentsPanel } from "./fin-purchases-extras";
+import { currencyCode } from "../../lib/money";
 
 type ExpenseStatus = "PENDING" | "POSTED" | "REJECTED" | "VOID";
 const STATUS_LABEL: Record<ExpenseStatus, string> = { PENDING: "Waiting for approval", POSTED: "Posted", REJECTED: "Rejected", VOID: "Void" };
@@ -221,7 +222,7 @@ function LimitModal({ open, current, onClose, onDone }: { open: boolean; current
     <Modal open={open} onClose={onClose} title="Expense approval limit" size="sm">
       <form onSubmit={submit} className="grid gap-4">
         <p className="text-sm text-ink/65">An expense above this amount waits until a different person approves it. Use 0 to send every expense for approval.</p>
-        <FormField label="Limit (GHS)" required><input className={control} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} required autoFocus /></FormField>
+        <FormField label={`Limit (${currencyCode()})`} required><input className={control} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} required autoFocus /></FormField>
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <button type="button" className="app-button-secondary" onClick={onClose} disabled={busy}>Cancel</button>

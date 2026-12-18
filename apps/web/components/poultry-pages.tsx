@@ -12,6 +12,7 @@ import { useAuth } from "./auth-context";
 import { ConfirmModal, EmptyState, StatusBadge } from "./ui";
 import { HouseEntryGrid } from "./poultry-house-entry";
 import { HOUSE_ENTRY_TYPES, type HouseEntryType } from "../lib/poultry-house-entry";
+import { currencyCode } from "../lib/money";
 
 // Eggs are physically collected and counted in crates on the farm, not
 // individual pieces — 1 crate = 30 eggs. Mirrors the mobile Egg Collection
@@ -935,7 +936,7 @@ function BatchTable({ rows, loading, onEdit, onDelete }: { rows: BatchRow[]; loa
         { key: "mortality", label: "Mortality %", align: "right", render: (row) => `${row.mortalityRate}%` },
         { key: "egg", label: "Egg %", align: "right", render: (row) => `${row.eggProductionPercent}%` },
         { key: "fcr", label: "FCR", render: (row) => row.feedConversionRatio || "-" },
-        { key: "profit", label: "Profitability", render: (row) => `GHS ${row.profitability.toLocaleString()}` },
+        { key: "profit", label: "Profitability", render: (row) => `${currencyCode()} ${row.profitability.toLocaleString()}` },
         { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
         {
           key: "_actions", label: "",
@@ -2676,7 +2677,7 @@ function recordFields(type: string, isEditing = false) {
       { name: "notes", label: "Notes", kind: "text" }
     ],
     mortality: [date, { name: "birdCount", label: "Bird count", kind: "number", required: true }, { name: "reason", label: "Reason", kind: "text" }],
-    feed: [date, { name: "bags", label: "Bags (50 kg each)", kind: "number", required: true }, { name: "costAmount", label: "Cost (GHS)", kind: "number" }],
+    feed: [date, { name: "bags", label: "Bags (50 kg each)", kind: "number", required: true }, { name: "costAmount", label: `Cost (${currencyCode()})`, kind: "number" }],
     eggs: [date, { name: "goodEggs", label: "Good (pieces)", kind: "number", defaultValue: "0" }, { name: "crackedEggs", label: "Cracked (pieces)", kind: "number", defaultValue: "0" }, { name: "dirtyEggs", label: "Dirty (pieces)", kind: "number", defaultValue: "0" }, { name: "brokenEggs", label: "Broken (pieces)", kind: "number", defaultValue: "0" }, { name: "rejectedEggs", label: "Rejected (pieces)", kind: "number", defaultValue: "0" }],
     weights: [date, { name: "sampleSize", label: "Sample size", kind: "number", required: true }, { name: "averageWeightKg", label: "Average kg", kind: "number", required: true }],
     medications: [{ name: "medicationName", label: "Medication", kind: "text", required: true }, { name: "dosage", label: "Dosage", kind: "text", required: true }, { name: "route", label: "Route", kind: "text" }, { name: "startDate", label: "Start date", kind: "date", required: true }],

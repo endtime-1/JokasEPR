@@ -8,6 +8,7 @@ import { ApiEnvelope, apiFetch, downloadRowsAsCsv } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useAuth } from "./auth-context";
 import { Badge, ConfirmModal, Modal, PageHeader, Spinner, StatusBadge } from "./ui";
+import { currencyCode } from "../lib/money";
 
 // ── Types: what the Marketing Ledger API returns ─────────────────────────────────
 type Unit = { unit: string; planned: number; sold: number };
@@ -129,8 +130,8 @@ type Scorecard = {
 const nf0 = new Intl.NumberFormat("en-GH", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-GH", { maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const ghs = (n: number | null | undefined) => `GHS ${nf0.format(n ?? 0)}`;
-const ghs2 = (n: number | null | undefined) => `GHS ${nf2.format(n ?? 0)}`;
+const ghs = (n: number | null | undefined) => `${currencyCode()} ${nf0.format(n ?? 0)}`;
+const ghs2 = (n: number | null | undefined) => `${currencyCode()} ${nf2.format(n ?? 0)}`;
 const qty = (n: number) => nf1.format(n);
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `${nf1.format(n)}%`);
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${nf0.format(Math.abs(n))}`;
@@ -274,10 +275,10 @@ export function LedgerWeekPage({ initialWeek }: { initialWeek?: string }) {
         { key: "marketer", label: "Marketer" },
         { key: "plan", label: "Plan" },
         { key: "status", label: "Status" },
-        { key: "planned", label: "Planned (GHS)" },
-        { key: "sold", label: "Sold (GHS)" },
-        { key: "unplanned", label: "Of which unplanned (GHS)" },
-        { key: "variance", label: "Variance (GHS)" },
+        { key: "planned", label: `Planned (${currencyCode()})` },
+        { key: "sold", label: `Sold (${currencyCode()})` },
+        { key: "unplanned", label: `Of which unplanned (${currencyCode()})` },
+        { key: "variance", label: `Variance (${currencyCode()})` },
         { key: "attainment", label: "Attainment %" },
         { key: "customers", label: "Customers planned" },
         { key: "bought", label: "Customers who bought" },
@@ -354,7 +355,7 @@ export function LedgerWeekPage({ initialWeek }: { initialWeek?: string }) {
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Stat label="Planned" value={ghs(s.plannedValue)} sub={`${s.plansFiled} of ${s.marketers} marketers filed a plan`} />
           <Stat label="Sold" value={ghs(s.soldValue)} sub="credited to marketers this week" />
-          <Stat label="Variance" value={`${signed(s.varianceValue)}`} valueClass={tone(s.varianceValue)} sub="sold minus planned, GHS" />
+          <Stat label="Variance" value={`${signed(s.varianceValue)}`} valueClass={tone(s.varianceValue)} sub={`sold minus planned, ${currencyCode()}`} />
           <Stat label="Attainment" value={pct(s.attainmentPct)} sub="sold as a share of plan" />
           <Stat label="Weeks closed" value={`${s.plansClosed} / ${s.marketers}`} sub="reports filed for this week" />
         </div>
@@ -677,7 +678,7 @@ export function LedgerPlanPage() {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
         <Stat label="Planned" value={ghs(totals.plannedValue)} sub={totals.units.map((u) => `${qty(u.planned)} ${u.unit}`).join(" · ") || undefined} />
         <Stat label="Sold" value={ghs(totals.soldValue)} sub={totals.units.map((u) => `${qty(u.sold)} ${u.unit}`).join(" · ") || undefined} />
-        <Stat label="Variance" value={signed(totals.varianceValue)} valueClass={tone(totals.varianceValue)} sub="sold minus planned, GHS" />
+        <Stat label="Variance" value={signed(totals.varianceValue)} valueClass={tone(totals.varianceValue)} sub={`sold minus planned, ${currencyCode()}`} />
         <Stat label="Attainment" value={pct(totals.attainmentPct)} sub={!closed && detail.week.elapsedPct < 100 ? `${detail.week.elapsedPct}% of the week gone` : "sold ÷ planned"} />
         <Stat label="Hit rate" value={pct(totals.hitRatePct)} sub={`${totals.customersBought} of ${totals.customersPlanned} planned customers bought`} />
         <Stat label="Plan accuracy" value={pct(totals.accuracyPct)} sub="100% = sold exactly what and where planned" />
@@ -700,7 +701,7 @@ export function LedgerPlanPage() {
               <td className={`py-1 text-right font-semibold tabular-nums ${tone(totals.unplannedVariance)}`}>{signed(totals.unplannedVariance)}</td>
             </tr>
             <tr className="border-t border-line">
-              <td className="py-1 font-semibold">Total variance (GHS)</td>
+              <td className="py-1 font-semibold">Total variance ({currencyCode()})</td>
               <td className={`py-1 text-right font-bold tabular-nums ${tone(totals.varianceValue)}`}>{signed(totals.varianceValue)}</td>
             </tr>
           </tbody>
@@ -716,8 +717,8 @@ export function LedgerPlanPage() {
               <th className={th}>Product</th>
               <th className={thR}>Planned</th>
               <th className={thR}>Sold</th>
-              <th className={thR}>Planned GHS</th>
-              <th className={thR}>Sold GHS</th>
+              <th className={thR}>Planned {currencyCode()}</th>
+              <th className={thR}>Sold {currencyCode()}</th>
               <th className={thR}>Variance</th>
               <th className={th}>Result</th>
               <th className={th}>{closed ? "Explanation" : "Note"}</th>
@@ -1234,7 +1235,7 @@ export function LedgerPlanFormPage({ editing = false, initialWeek, initialMarket
                 <th className={th}>Customer</th>
                 <th className={th}>Product</th>
                 <th className={thR}>Expected quantity</th>
-                <th className={thR}>Price each (GHS)</th>
+                <th className={thR}>Price each ({currencyCode()})</th>
                 <th className={thR}>Value</th>
                 <th className={th}>Note</th>
                 <th className={th} />

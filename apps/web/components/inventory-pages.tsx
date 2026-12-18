@@ -14,6 +14,7 @@ import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
 import { useAuth } from "./auth-context";
 import { WarehouseStockLedger } from "./inventory-stock-ledger";
+import { currencyCode } from "../lib/money";
 
 type Option = {
   id: string;
@@ -766,7 +767,7 @@ const WH_TYPE_LABEL: Record<string, string> = {
   FEED_STORE: "Feed Store", SOYA_STORE: "Soya Store", EGG_STORE: "Egg Store"
 };
 const whTypeLabel = (t?: string | null) => (t ? WH_TYPE_LABEL[t] ?? t.replace(/_/g, " ") : "—");
-const ghs = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
+const ghs = (n: unknown) => `${currencyCode()} ${Number(n ?? 0).toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
 const qty = (n: unknown) => Number(n ?? 0).toLocaleString("en-GH", { maximumFractionDigits: 2 });
 
 type WarehouseOverviewRow = {

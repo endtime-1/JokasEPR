@@ -8,6 +8,7 @@ import { DataTable } from "./data-table";
 import { ConfirmModal, LockedNote } from "./ui";
 import { ApiEnvelope, apiFetch, getCached, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { currencyCode } from "../lib/money";
 
 type Option = { id: string; branchId?: string; productionSiteId?: string; code?: string; sku?: string; name: string; finishedProductId?: string; isDefault?: boolean };
 type PlanningOptions = { branches: Option[]; productionSites: Option[]; warehouses: Option[]; finishedFeeds: Option[]; formulas: Option[]; rawMaterials: Option[] };
@@ -63,7 +64,7 @@ function number(value: unknown) {
 }
 
 function money(value: unknown) {
-  return `GHS ${number(value)}`;
+  return `${currencyCode()} ${number(value)}`;
 }
 
 function useOptions() {
@@ -1164,7 +1165,7 @@ export function InventoryAvailabilityCheckPage() {
           { key: "required", label: "Required (kg)", align: "right", render: (row) => number((row as unknown as MrpItem).requiredQuantityKg) },
           { key: "available", label: "Available (kg)", align: "right", render: (row) => number((row as unknown as MrpItem).availableQuantityKg) },
           { key: "shortage", label: "Shortage (kg)", align: "right", render: (row) => { const r = row as unknown as MrpItem; return <span className={Number(r.shortageQuantityKg) > 0 ? "text-red-600 font-semibold" : "text-ink/40"}>{number(r.shortageQuantityKg)}</span>; } },
-          { key: "cost", label: "Est. Cost (GHS)", align: "right", render: (row) => { const r = row as unknown as MrpItem; return Number(r.estimatedShortageCost) > 0 ? money(r.estimatedShortageCost) : "—"; } },
+          { key: "cost", label: `Est. Cost (${currencyCode()})`, align: "right", render: (row) => { const r = row as unknown as MrpItem; return Number(r.estimatedShortageCost) > 0 ? money(r.estimatedShortageCost) : "—"; } },
           { key: "status", label: "Status", render: (row) => { const r = row as unknown as MrpItem; return <span className={statusColor(r)}>{statusLabel(r)}</span>; } },
         ]}
         rows={items as unknown as Record<string, unknown>[]}

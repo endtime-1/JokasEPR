@@ -7,6 +7,7 @@ import { Badge, EmptyState, Spinner } from "../ui";
 import { errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
+import { currencyCode } from "../../lib/money";
 
 const control = "app-control w-full";
 
@@ -16,7 +17,7 @@ type RateRow = { id: string; currency: string; rateDate: string; rate: string; s
 
 /** The base currency and the active foreign currencies the company trades in. */
 export function useCurrencies() {
-  const [data, setData] = useState<CurrencyList>({ base: "GHS", currencies: [] });
+  const [data, setData] = useState<CurrencyList>({ base: currencyCode(), currencies: [] });
   useEffect(() => {
     let live = true;
     finGet<CurrencyList>("/currencies").then((r) => live && setData(r.data)).catch(() => undefined);

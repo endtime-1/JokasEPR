@@ -16,6 +16,7 @@ import { useAuth } from "./auth-context";
 import { ProcurementNav } from "./module-navs";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
+import { currencyCode } from "../lib/money";
 
 // RejectPurchaseRequestDto/RejectPurchaseOrderDto/QualityFailGRNDto all
 // require a non-empty reason/qualityNotes string server-side — used by the
@@ -54,7 +55,7 @@ function RejectReasonModal({
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function money(v: unknown) {
-  return `GHS ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${currencyCode()} ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function fmt(d?: string | Date | null) {
@@ -752,7 +753,7 @@ export function CreateSupplierPage() {
   const { opts, optionsError } = useProcurementOptions();
   const [form, setForm] = useState({
     code: "", name: "", contactPerson: "", phone: "", email: "",
-    address: "", categoryId: "", paymentTermsDays: "", currency: "GHS",
+    address: "", categoryId: "", paymentTermsDays: "", currency: currencyCode(),
     taxId: "", status: "ACTIVE", notes: "",
   });
   const [saving, setSaving] = useState(false);
@@ -839,7 +840,7 @@ export function CreateSupplierPage() {
               <div>
                 <FormLabel>Currency</FormLabel>
                 <select value={form.currency} onChange={f("currency")} className={inputCls}>
-                  {["GHS", "USD", "EUR", "GBP"].map((c) => (
+                  {[currencyCode(), "USD", "EUR", "GBP"].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -3395,7 +3396,7 @@ export function PriceHistoryPage() {
   const [loading, setLoading] = useState(!hasCached("/procurement/price-history"));
   const { opts, optionsError } = useProcurementOptions();
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ supplierId: "", productName: "", unitPrice: "", currency: "GHS", effectiveDate: "", notes: "" });
+  const [form, setForm] = useState({ supplierId: "", productName: "", unitPrice: "", currency: currencyCode(), effectiveDate: "", notes: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -3423,7 +3424,7 @@ export function PriceHistoryPage() {
         body: JSON.stringify({ ...form, unitPrice: Number(form.unitPrice) }),
       });
       setShowForm(false);
-      setForm({ supplierId: "", productName: "", unitPrice: "", currency: "GHS", effectiveDate: "", notes: "" });
+      setForm({ supplierId: "", productName: "", unitPrice: "", currency: currencyCode(), effectiveDate: "", notes: "" });
       load();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to save");
@@ -3478,7 +3479,7 @@ export function PriceHistoryPage() {
               <div>
                 <FormLabel>Currency</FormLabel>
                 <select value={form.currency} onChange={f("currency")} className={inputCls}>
-                  {["GHS", "USD", "EUR", "GBP"].map((c) => <option key={c} value={c}>{c}</option>)}
+                  {[currencyCode(), "USD", "EUR", "GBP"].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div>

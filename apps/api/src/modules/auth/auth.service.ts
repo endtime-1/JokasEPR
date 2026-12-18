@@ -35,6 +35,25 @@ const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 min — well inside the 15-min 
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly profileCache = new Map<string, { profile: AuthenticatedUser; expiresAt: number }>();
+  private readonly currencyCache = new Map<string, { code: string; expiresAt: number }>();
+
+  /**
+   * The currency this company keeps its money in (a setting of its own; GHS until it says otherwise). The web app shows every
+   * amount with it, so nothing on screen has to name a currency by itself.
+   */
+  async currencyOf(companyId: string): Promise<string> {
+    const hit = this.currencyCache.get(companyId);
+    if (hit && hit.expiresAt > Date.now()) return hit.code;
+    let code = "GHS";
+    try {
+      const settings = await this.prisma.finSettings.findFirst({ where: { companyId }, select: { currency: true } });
+      if (settings?.currency && /^[A-Za-z]{3}$/.test(settings.currency)) code = settings.currency.toUpperCase();
+    } catch {
+      // the profile must still load if this lookup fails: show the default
+    }
+    this.currencyCache.set(companyId, { code, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+    return code;
+  }
   private readonly PROFILE_CACHE_MAX = 1000;
 
   constructor(

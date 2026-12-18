@@ -11,6 +11,7 @@ import { BarChart, ChartBucket } from "./soya-charts";
 import { EGG_COLORS, EggTray, LineChart, Step, Waterfall } from "./egg-sales-charts";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { currencyCode } from "../lib/money";
 
 type Warehouse = { id: string; code?: string; name: string; branchId: string; onHandCrates: number };
 type Options = { warehouses: Warehouse[]; eggsProductConfigured: boolean; piecesPerCrate: number };
@@ -253,7 +254,7 @@ function EggSalesDashboard() {
           </Card>
           <div className="mb-6 grid gap-6 lg:grid-cols-2">
             <BarChart title="Crates sold" subtitle="How selling went over time" buckets={soldBuckets} series={[{ name: "Crates sold", color: EGG_COLORS.sold }]} unit="" decimals={1} emptyText="No sales in this period." />
-            <BarChart title="Money from eggs (GHS)" subtitle="What those sales earned" buckets={moneyBuckets} series={[{ name: "GHS", color: EGG_COLORS.store }]} unit="" emptyText="No sales in this period." />
+            <BarChart title={`Money from eggs (${currencyCode()})`} subtitle="What those sales earned" buckets={moneyBuckets} series={[{ name: currencyCode(), color: EGG_COLORS.store }]} unit="" emptyText="No sales in this period." />
           </div>
         </>
       ) : tab === "stock" ? (
@@ -297,13 +298,13 @@ function EggSalesDashboard() {
             <Card title="Top buyers" subtitle="By money paid in this period" icon={Store}>
               <div className="p-5">
                 {data.buyers.length === 0 ? <p className="text-sm text-ink/45">No sales in this period.</p> : (
-                  <MeterList color={EGG_COLORS.sold} unit=" GHS" rows={data.buyers.slice(0, 8).map((b) => ({ label: b.name, value: b.revenue, sub: `${nf(b.crates, 1)} cr`, muted: b.name.startsWith("Walk-in") }))} />
+                  <MeterList color={EGG_COLORS.sold} unit={` ${currencyCode()}`} rows={data.buyers.slice(0, 8).map((b) => ({ label: b.name, value: b.revenue, sub: `${nf(b.crates, 1)} cr`, muted: b.name.startsWith("Walk-in") }))} />
                 )}
               </div>
             </Card>
-            <Card title="Average price per crate" subtitle="How the selling price changed over time (GHS)" icon={TrendingUp}>
+            <Card title="Average price per crate" subtitle={`How the selling price changed over time (${currencyCode()})`} icon={TrendingUp}>
               <div className="p-4">
-                <LineChart fromZero={false} color={EGG_COLORS.store} decimals={2} unit=" GHS"
+                <LineChart fromZero={false} color={EGG_COLORS.store} decimals={2} unit={` ${currencyCode()}`}
                   points={groups.filter((g) => sumDays(g.days, "sold") > 0).map((g) => ({ label: g.label, value: sumDays(g.days, "revenue") / sumDays(g.days, "sold") }))} />
               </div>
             </Card>
@@ -438,7 +439,7 @@ function SaleForm({ opts, onSaved }: { opts: Options; onSaved: (message: string)
           </select>
         </span>
       </label>
-      <label className="grid gap-1 text-sm font-semibold">Price per crate (GHS)<input required type="number" min={0} step="0.01" className={inputClass} value={form.unitPriceCrate} onChange={(e) => setForm({ ...form, unitPriceCrate: e.target.value })} /></label>
+      <label className="grid gap-1 text-sm font-semibold">Price per crate ({currencyCode()})<input required type="number" min={0} step="0.01" className={inputClass} value={form.unitPriceCrate} onChange={(e) => setForm({ ...form, unitPriceCrate: e.target.value })} /></label>
       <label className="grid gap-1 text-sm font-semibold">Sale # (optional)<input className={inputClass} value={form.saleNumber} onChange={(e) => setForm({ ...form, saleNumber: e.target.value })} placeholder="Made for you if left blank" /></label>
       <label className="grid gap-1 text-sm font-semibold">Notes<input className={inputClass} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
 

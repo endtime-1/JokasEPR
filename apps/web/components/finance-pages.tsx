@@ -11,6 +11,7 @@ import { Badge, ConfirmModal, EmptyState, Modal, StatusBadge } from "./ui";
 import { useAuth } from "./auth-context";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
+import { currencyCode } from "../lib/money";
 
 // ─── Shared Types ────────────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ function useFinanceOptions() {
 }
 
 function money(v: unknown) {
-  return `GHS ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${currencyCode()} ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function pct(v: unknown) {
@@ -363,7 +364,7 @@ export function FinanceDashboardPage() {
             </span>
           </div>
           {loading ? <div className="h-8 w-16 animate-pulse rounded-md bg-slate-100" /> : <p className={`font-display tabular-nums text-3xl font-bold tracking-tight ${pendingCount > 0 ? "text-brandDark" : "text-slate-900"}`}>{pendingCount}</p>}
-          <p className="mt-1 text-xs text-slate-400">Large expenses ≥ GHS 5,000</p>
+          <p className="mt-1 text-xs text-slate-400">Large expenses ≥ {currencyCode()} 5,000</p>
           <Link href="/finance/expenses?status=PENDING_APPROVAL" className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">Review now <ChevronRight className="h-3.5 w-3.5" /></Link>
         </div>
 
@@ -814,7 +815,7 @@ export function ExpenseListPage() {
 // ─── Create Expense ───────────────────────────────────────────────────────────
 
 export function CreateExpensePage() {
-  useFinancePageHeader("Record Expense", "Expenses above GHS 5,000 require manager approval.");
+  useFinancePageHeader("Record Expense", `Expenses above ${currencyCode()} 5,000 require manager approval.`);
   const { options, optionsError } = useFinanceOptions();
   const [form, setForm] = useState({ categoryId: "", description: "", amount: "", expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: "CASH", vendorName: "", receiptRef: "", branchId: "", bankAccountId: "", notes: "" });
   const [error, setError] = useState("");
@@ -862,7 +863,7 @@ export function CreateExpensePage() {
           <input className={inputClass} value={form.description} onChange={(e) => set("description", e.target.value)} required maxLength={240} />
         </FormField>
         <div className="grid gap-4 md:grid-cols-2">
-          <FormField label="Amount (GHS) *">
+          <FormField label={`Amount (${currencyCode()}) *`}>
             <input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required />
           </FormField>
           <FormField label="Payment Method *">
@@ -898,7 +899,7 @@ export function CreateExpensePage() {
         </FormField>
         {Number(form.amount) >= 5000 && (
           <p className="flex items-center gap-2 rounded-md bg-orange-50 p-3 text-sm text-orange-700">
-            <CircleAlert className="h-4 w-4" /> This expense exceeds GHS 5,000 and will require manager approval.
+            <CircleAlert className="h-4 w-4" /> This expense exceeds {currencyCode()} 5,000 and will require manager approval.
           </p>
         )}
         <button type="submit" className={btnPrimary} disabled={loading}>{loading ? "Saving…" : "Record Expense"}</button>
@@ -965,7 +966,7 @@ export function RevenuePage() {
             <FormField label="Date *">
               <input type="date" className={inputClass} value={form.revenueDate} onChange={(e) => set("revenueDate", e.target.value)} required />
             </FormField>
-            <FormField label="Amount (GHS) *">
+            <FormField label={`Amount (${currencyCode()}) *`}>
               <input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required />
             </FormField>
           </div>
@@ -1063,7 +1064,7 @@ export function CustomerPaymentsPage() {
           {error && <p className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <FormField label="Customer Name *"><input className={inputClass} value={form.customerName} onChange={(e) => set("customerName", e.target.value)} required /></FormField>
-            <FormField label="Amount (GHS) *"><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
+            <FormField label={`Amount (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
             <FormField label="Payment Date *"><input type="date" className={inputClass} value={form.paymentDate} onChange={(e) => set("paymentDate", e.target.value)} required /></FormField>
             <FormField label="Payment Method"><select className={selectClass} value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)}>{["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CHEQUE"].map((m) => <option key={m} value={m}>{m.replace(/_/g, " ")}</option>)}</select></FormField>
             <FormField label="Invoice Reference"><input className={inputClass} value={form.invoiceRef} onChange={(e) => set("invoiceRef", e.target.value)} /></FormField>
@@ -1211,7 +1212,7 @@ export function SupplierPaymentsPage() {
                 </select>
               </FormField>
             )}
-            <FormField label="Amount (GHS) *"><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
+            <FormField label={`Amount (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
             <FormField label="Payment Date *"><input type="date" className={inputClass} value={form.paymentDate} onChange={(e) => set("paymentDate", e.target.value)} required /></FormField>
             <FormField label="Payment Method"><select className={selectClass} value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)}>{["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CHEQUE"].map((m) => <option key={m} value={m}>{m.replace(/_/g, " ")}</option>)}</select></FormField>
             <FormField label="Purchase Order Ref"><input className={inputClass} value={form.purchaseOrderRef} onChange={(e) => set("purchaseOrderRef", e.target.value)} /></FormField>
@@ -1296,7 +1297,7 @@ export function PettyCashPage() {
                 <option value="REPLENISHMENT">Replenishment</option>
               </select>
             </FormField>
-            <FormField label="Amount (GHS) *"><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
+            <FormField label={`Amount (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.amount} onChange={(e) => set("amount", e.target.value)} min="0.01" step="0.01" required /></FormField>
             <FormField label="Date *"><input type="date" className={inputClass} value={form.transactionDate} onChange={(e) => set("transactionDate", e.target.value)} required /></FormField>
             <FormField label="Category">
               <select className={selectClass} value={form.categoryId} onChange={(e) => set("categoryId", e.target.value)}>
@@ -1420,11 +1421,11 @@ export function PayrollPage() {
             <FormField label="Employee Name *"><input className={inputClass} value={form.employeeName} onChange={(e) => set("employeeName", e.target.value)} required /></FormField>
             <FormField label="Employee Code"><input className={inputClass} value={form.employeeCode} onChange={(e) => set("employeeCode", e.target.value)} /></FormField>
             <FormField label="Branch"><select className={selectClass} value={form.branchId} onChange={(e) => set("branchId", e.target.value)}><option value="">None</option>{options.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></FormField>
-            <FormField label="Basic Salary (GHS) *"><input type="number" className={inputClass} value={form.basicSalary} onChange={(e) => set("basicSalary", e.target.value)} min="0" step="0.01" required /></FormField>
-            <FormField label="Allowances (GHS)"><input type="number" className={inputClass} value={form.allowances} onChange={(e) => set("allowances", e.target.value)} min="0" step="0.01" /></FormField>
-            <FormField label="Deductions (GHS)"><input type="number" className={inputClass} value={form.deductions} onChange={(e) => set("deductions", e.target.value)} min="0" step="0.01" /></FormField>
-            <FormField label="Tax Deduction (GHS)"><input type="number" className={inputClass} value={form.taxDeduction} onChange={(e) => set("taxDeduction", e.target.value)} min="0" step="0.01" /></FormField>
-            <FormField label="SSNIT (GHS)"><input type="number" className={inputClass} value={form.ssnit} onChange={(e) => set("ssnit", e.target.value)} min="0" step="0.01" /></FormField>
+            <FormField label={`Basic Salary (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.basicSalary} onChange={(e) => set("basicSalary", e.target.value)} min="0" step="0.01" required /></FormField>
+            <FormField label={`Allowances (${currencyCode()})`}><input type="number" className={inputClass} value={form.allowances} onChange={(e) => set("allowances", e.target.value)} min="0" step="0.01" /></FormField>
+            <FormField label={`Deductions (${currencyCode()})`}><input type="number" className={inputClass} value={form.deductions} onChange={(e) => set("deductions", e.target.value)} min="0" step="0.01" /></FormField>
+            <FormField label={`Tax Deduction (${currencyCode()})`}><input type="number" className={inputClass} value={form.taxDeduction} onChange={(e) => set("taxDeduction", e.target.value)} min="0" step="0.01" /></FormField>
+            <FormField label={`SSNIT (${currencyCode()})`}><input type="number" className={inputClass} value={form.ssnit} onChange={(e) => set("ssnit", e.target.value)} min="0" step="0.01" /></FormField>
             <FormField label="Bank Account"><select className={selectClass} value={form.bankAccountId} onChange={(e) => set("bankAccountId", e.target.value)}><option value="">None</option>{options.bankAccounts.map((b) => <option key={b.id} value={b.id}>{b.accountName}</option>)}</select></FormField>
           </div>
           <div className="mt-4 rounded-md bg-field p-3 text-sm">
@@ -1567,7 +1568,7 @@ export function BankAccountsPage() {
                 {["CURRENT", "SAVINGS", "FIXED_DEPOSIT", "MOBILE_MONEY"].map((t) => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}
               </select>
             </FormField>
-            <FormField label="Opening Balance (GHS)"><input type="number" className={inputClass} value={form.openingBalance} onChange={(e) => set("openingBalance", e.target.value)} min="0" step="0.01" /></FormField>
+            <FormField label={`Opening Balance (${currencyCode()})`}><input type="number" className={inputClass} value={form.openingBalance} onChange={(e) => set("openingBalance", e.target.value)} min="0" step="0.01" /></FormField>
           </div>
           <div className="mt-4"><FormField label="Notes"><textarea className={inputClass + " min-h-16"} value={form.notes} onChange={(e) => set("notes", e.target.value)} /></FormField></div>
           <div className="mt-4"><button type="submit" className={btnPrimary} disabled={loading}>{loading ? "Saving…" : "Save Account"}</button></div>
@@ -2076,8 +2077,8 @@ export function BatchProfitabilityPage() {
             <FormField label="Batch ID *"><input className={inputClass} value={form.batchId} onChange={(e) => set("batchId", e.target.value)} required /></FormField>
             <FormField label="Period Start *"><input type="date" className={inputClass} value={form.periodStart} onChange={(e) => set("periodStart", e.target.value)} required /></FormField>
             <FormField label="Period End *"><input type="date" className={inputClass} value={form.periodEnd} onChange={(e) => set("periodEnd", e.target.value)} required /></FormField>
-            <FormField label="Total Revenue (GHS) *"><input type="number" className={inputClass} value={form.totalRevenue} onChange={(e) => set("totalRevenue", e.target.value)} min="0" step="0.01" required /></FormField>
-            <FormField label="Total Cost (GHS) *"><input type="number" className={inputClass} value={form.totalCost} onChange={(e) => set("totalCost", e.target.value)} min="0" step="0.01" required /></FormField>
+            <FormField label={`Total Revenue (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.totalRevenue} onChange={(e) => set("totalRevenue", e.target.value)} min="0" step="0.01" required /></FormField>
+            <FormField label={`Total Cost (${currencyCode()}) *`}><input type="number" className={inputClass} value={form.totalCost} onChange={(e) => set("totalCost", e.target.value)} min="0" step="0.01" required /></FormField>
             {form.totalRevenue && form.totalCost && (
               <div className="flex flex-col justify-end">
                 <p className="text-sm text-ink/60">Gross Profit</p>

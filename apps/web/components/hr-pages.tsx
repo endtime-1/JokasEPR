@@ -12,6 +12,7 @@ import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
 import { ALL_TIME, Card as DCard, Kpi as DKpi, MeterList, Period, PeriodBar, PlainWords, periodLabel, periodQuery } from "./dash-kit";
 import { Ring } from "./soya-visuals";
+import { currencyCode } from "../lib/money";
 
 // â"€â"€â"€ Helpers â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
@@ -98,7 +99,7 @@ function EmployeeAvatar({ url, name, size, text = "text-sm", ring = "" }: {
 }
 
 function money(v: unknown) {
-  return `GHS ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${currencyCode()} ${Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function fmt(d?: string | Date | null) {
@@ -684,7 +685,7 @@ export function CreateEmployeePage() {
               <div><p className="font-semibold text-ink">Payroll & Banking</p><p className="text-xs text-ink/50">Salary and bank account for payroll processing</p></div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label className="mb-1.5 block text-xs font-semibold text-ink/70">Basic Salary (GHS)</label><input type="number" min={0} step={0.01} value={form.basicSalary} onChange={f("basicSalary")} placeholder="0.00" className="w-full min-h-10 app-control py-2 focus:border-brand focus:outline-none" /></div>
+              <div><label className="mb-1.5 block text-xs font-semibold text-ink/70">Basic Salary ({currencyCode()})</label><input type="number" min={0} step={0.01} value={form.basicSalary} onChange={f("basicSalary")} placeholder="0.00" className="w-full min-h-10 app-control py-2 focus:border-brand focus:outline-none" /></div>
               <div><label className="mb-1.5 block text-xs font-semibold text-ink/70">Bank Name</label><input value={form.bankName} onChange={f("bankName")} className="w-full min-h-10 app-control py-2 focus:border-brand focus:outline-none" /></div>
               <div><label className="mb-1.5 block text-xs font-semibold text-ink/70">Bank Account Number</label><input value={form.bankAccount} onChange={f("bankAccount")} className="w-full min-h-10 app-control py-2 focus:border-brand focus:outline-none" /></div>
               <div><label className="mb-1.5 block text-xs font-semibold text-ink/70">SSNIT Number</label><input value={form.ssnitNumber} onChange={f("ssnitNumber")} className="w-full min-h-10 app-control py-2 focus:border-brand focus:outline-none" /></div>
@@ -1259,7 +1260,7 @@ export function EmployeeDetailPage({ id }: { id: string }) {
                       {opts.employeeRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
                   </div>
-                  <div><label className="mb-1 block text-xs font-medium">Basic Salary (GHS)</label><input type="number" min={0} step={0.01} value={editForm.basicSalary} onChange={ef("basicSalary")} className="w-full app-control py-2" /></div>
+                  <div><label className="mb-1 block text-xs font-medium">Basic Salary ({currencyCode()})</label><input type="number" min={0} step={0.01} value={editForm.basicSalary} onChange={ef("basicSalary")} className="w-full app-control py-2" /></div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div><label className="mb-1 block text-xs font-medium">Branch</label>
@@ -3751,9 +3752,9 @@ export function SalaryBandsPage() {
                 </select>
               </div>
               <div><label className="mb-1 block text-xs font-medium">Effective Date *</label><input required type="date" value={form.effectiveDate} onChange={f("effectiveDate")} className="w-full app-control py-2" /></div>
-              <div><label className="mb-1 block text-xs font-medium">Min Salary (GHS) *</label><input required type="number" min="0" value={form.minSalary} onChange={f("minSalary")} className="w-full app-control py-2" /></div>
-              <div><label className="mb-1 block text-xs font-medium">Mid Salary (GHS)</label><input type="number" min="0" value={form.midSalary} onChange={f("midSalary")} className="w-full app-control py-2" /></div>
-              <div><label className="mb-1 block text-xs font-medium">Max Salary (GHS) *</label><input required type="number" min="0" value={form.maxSalary} onChange={f("maxSalary")} className="w-full app-control py-2" /></div>
+              <div><label className="mb-1 block text-xs font-medium">Min Salary ({currencyCode()}) *</label><input required type="number" min="0" value={form.minSalary} onChange={f("minSalary")} className="w-full app-control py-2" /></div>
+              <div><label className="mb-1 block text-xs font-medium">Mid Salary ({currencyCode()})</label><input type="number" min="0" value={form.midSalary} onChange={f("midSalary")} className="w-full app-control py-2" /></div>
+              <div><label className="mb-1 block text-xs font-medium">Max Salary ({currencyCode()}) *</label><input required type="number" min="0" value={form.maxSalary} onChange={f("maxSalary")} className="w-full app-control py-2" /></div>
             </div>
             <button type="submit" disabled={saving} className="app-button-primary">{saving ? "Saving…" : "Save"}</button>
           </form>
@@ -3763,9 +3764,9 @@ export function SalaryBandsPage() {
           columns={[
             { key: "grade", label: "Grade" },
             { key: "role", label: "Role", render: (r) => r.employeeRole?.name ?? "—" },
-            { key: "minSalary", label: "Min (GHS)", align: "right", render: (r) => Number(r.minSalary).toLocaleString() },
-            { key: "midSalary", label: "Mid (GHS)", align: "right", render: (r) => r.midSalary ? Number(r.midSalary).toLocaleString() : "—" },
-            { key: "maxSalary", label: "Max (GHS)", align: "right", render: (r) => Number(r.maxSalary).toLocaleString() },
+            { key: "minSalary", label: `Min (${currencyCode()})`, align: "right", render: (r) => Number(r.minSalary).toLocaleString() },
+            { key: "midSalary", label: `Mid (${currencyCode()})`, align: "right", render: (r) => r.midSalary ? Number(r.midSalary).toLocaleString() : "—" },
+            { key: "maxSalary", label: `Max (${currencyCode()})`, align: "right", render: (r) => Number(r.maxSalary).toLocaleString() },
             { key: "effectiveDate", label: "Effective", render: (r) => r.effectiveDate?.slice(0, 10) },
           ]}
           rows={rows}
@@ -4230,7 +4231,7 @@ export function ApprovalWorkflowPage() {
             {error && <p className="text-sm text-red-600">{error}</p>}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div><label className="mb-1 block text-xs font-medium">Entity Type *</label><input required value={form.entityType} onChange={f("entityType")} placeholder="e.g. LEAVE, PAYROLL" className="w-full app-control py-2" /></div>
-              <div><label className="mb-1 block text-xs font-medium">Min Amount (GHS)</label><input type="number" min="0" value={form.minAmount} onChange={f("minAmount")} placeholder="Optional threshold" className="w-full app-control py-2" /></div>
+              <div><label className="mb-1 block text-xs font-medium">Min Amount ({currencyCode()})</label><input type="number" min="0" value={form.minAmount} onChange={f("minAmount")} placeholder="Optional threshold" className="w-full app-control py-2" /></div>
               <div className="col-span-2"><label className="mb-1 block text-xs font-medium">Steps (JSON array) *</label><textarea required value={form.steps} onChange={f("steps")} rows={3} className="w-full app-control py-2 font-mono text-xs" /></div>
             </div>
             <button type="submit" disabled={saving} className="app-button-primary">{saving ? "Saving…" : "Save"}</button>
@@ -4245,7 +4246,7 @@ export function ApprovalWorkflowPage() {
                 <p className="font-semibold">{c.entityType}</p>
                 <StatusBadge status={c.isActive ? "ACTIVE" : "INACTIVE"} />
               </div>
-              {c.minAmount && <p className="text-xs text-ink/60 mb-2">Threshold: GHS {Number(c.minAmount).toLocaleString()}</p>}
+              {c.minAmount && <p className="text-xs text-ink/60 mb-2">Threshold: {currencyCode()} {Number(c.minAmount).toLocaleString()}</p>}
               <div className="flex gap-2 flex-wrap">
                 {(c.steps ?? []).map((step: any, i: number) => (
                   <div key={i} className="flex items-center gap-1">
@@ -4315,9 +4316,9 @@ export function ComplianceReportPage() {
             <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm space-y-1">
               <p className="font-semibold text-green-800 capitalize">{result.type} Report Generated — {result.report?.period}</p>
               {result.totalEmployees !== undefined && <p>Employees: <strong>{result.totalEmployees}</strong></p>}
-              {result.totalEmployeeSsnit !== undefined && <p>Total Employee SSNIT: <strong>GHS {Number(result.totalEmployeeSsnit).toFixed(2)}</strong></p>}
-              {result.totalEmployerSsnit !== undefined && <p>Total Employer SSNIT: <strong>GHS {Number(result.totalEmployerSsnit).toFixed(2)}</strong></p>}
-              {result.totalPaye !== undefined && <p>Total PAYE: <strong>GHS {Number(result.totalPaye).toFixed(2)}</strong></p>}
+              {result.totalEmployeeSsnit !== undefined && <p>Total Employee SSNIT: <strong>{currencyCode()} {Number(result.totalEmployeeSsnit).toFixed(2)}</strong></p>}
+              {result.totalEmployerSsnit !== undefined && <p>Total Employer SSNIT: <strong>{currencyCode()} {Number(result.totalEmployerSsnit).toFixed(2)}</strong></p>}
+              {result.totalPaye !== undefined && <p>Total PAYE: <strong>{currencyCode()} {Number(result.totalPaye).toFixed(2)}</strong></p>}
               {result.total !== undefined && <p>Total Headcount: <strong>{result.total}</strong></p>}
             </div>
           )}

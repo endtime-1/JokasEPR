@@ -35,6 +35,7 @@ import { MainAppLink } from "./main-app-link";
 import { BrandLogo } from "./brand-logo";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
+import { currencyCode } from "../lib/money";
 
 // ─── Nav Config ──────────────────────────────────────────────────────────────
 
@@ -228,7 +229,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
         <div>
           <p className="text-sm font-bold text-white">Finance</p>
-          <p className="text-[10px] uppercase tracking-widest text-white/35">GHS · Ghana Cedi</p>
+          <p className="text-[10px] uppercase tracking-widest text-white/35">{currencyCode()}</p>
         </div>
       </div>
 
@@ -412,7 +413,7 @@ export function FinanceShell({ children }: { children: React.ReactNode }) {
           {/* Currency badge */}
           <span className="hidden items-center gap-1.5 rounded-full border border-brand/20 bg-brand/5 px-3 py-1 text-[11px] font-bold text-brand sm:inline-flex">
             <DollarSign className="h-3 w-3" />
-            GHS
+            {currencyCode()}
           </span>
           <ThemeToggle />
           <NotificationBell />

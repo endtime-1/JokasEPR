@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../lib/api";
 import { ALL_TIME, Hero, Kpi, Period, PeriodBar, PlainWords, periodQuery } from "./dash-kit";
+import { currencyCode } from "../lib/money";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,7 +57,7 @@ function fmt(n: number, decimals = 0) {
 }
 
 function fmtGhs(n: number) {
-  return `GHS ${fmt(n, 2)}`;
+  return `${currencyCode()} ${fmt(n, 2)}`;
 }
 
 function statusColor(status: string) {

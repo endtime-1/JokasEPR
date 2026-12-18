@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Download, Loader2 } from "lucide-react";
 import { PageHeader } from "./ui";
 import { ApiEnvelope, apiFetch, downloadReport } from "../lib/api";
+import { currencyCode } from "../lib/money";
 
 type Finding = { level: "OK" | "WATCH" | "INFO"; title: string; detail: string };
 type Analysis = {
@@ -107,7 +108,7 @@ export function EggAnalysisPage() {
             <div className={`app-card p-4 ${h.notAccountedFor > 0.05 ? "border-amber-300 bg-amber-50" : ""}`}>
               <p className="text-xs font-semibold text-ink/55">Not accounted for</p>
               <p className="mt-1 text-2xl font-extrabold tabular-nums">{crates(h.notAccountedFor)} <span className="text-sm font-semibold text-ink/50">crates</span></p>
-              <p className="text-xs tabular-nums text-ink/60">{eggsOf(h.notAccountedFor, per)} eggs · {h.notAccountedForPercent}% of production{h.estimatedValue !== null ? ` · about GHS ${money(h.estimatedValue)}` : ""}</p>
+              <p className="text-xs tabular-nums text-ink/60">{eggsOf(h.notAccountedFor, per)} eggs · {h.notAccountedForPercent}% of production{h.estimatedValue !== null ? ` · about ${currencyCode()} ${money(h.estimatedValue)}` : ""}</p>
             </div>
           </div>
 
@@ -154,7 +155,7 @@ export function EggAnalysisPage() {
                 <div className="bg-white px-5 py-3"><p className="text-xs text-ink/55">Sent to head office</p><p className="font-bold tabular-nums">{crates(data.transfers.summary.sent)}</p></div>
                 <div className="bg-white px-5 py-3"><p className="text-xs text-ink/55">Received</p><p className="font-bold tabular-nums">{crates(data.transfers.summary.received)}{data.transfers.summary.shortBy > 0 && <span className="ml-1 text-xs font-semibold text-amber-700">({crates(data.transfers.summary.shortBy)} short)</span>}</p></div>
                 <div className="bg-white px-5 py-3"><p className="text-xs text-ink/55">Egg sales</p><p className="font-bold tabular-nums">{data.sales.total.sales} sales · {crates(data.sales.total.crates)} crates</p></div>
-                <div className="bg-white px-5 py-3"><p className="text-xs text-ink/55">Sales value</p><p className="font-bold tabular-nums">GHS {money(data.sales.total.amount)}</p></div>
+                <div className="bg-white px-5 py-3"><p className="text-xs text-ink/55">Sales value</p><p className="font-bold tabular-nums">{currencyCode()} {money(data.sales.total.amount)}</p></div>
               </div>
             </section>
           </div>
@@ -162,7 +163,7 @@ export function EggAnalysisPage() {
           <section className="app-card mb-6 overflow-x-auto">
             <p className="border-b border-line px-5 py-3 font-bold">Month by month (crates)</p>
             <table className="w-full min-w-[760px] text-sm">
-              <thead className="border-b border-line text-left text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-5 py-2">Month</th><th className="px-3 py-2 text-right">Produced</th><th className="px-3 py-2 text-right">Credited</th><th className="px-3 py-2 text-right">Written off</th><th className="px-3 py-2 text-right">Sent</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Sold</th><th className="px-5 py-2 text-right">Sales (GHS)</th></tr></thead>
+              <thead className="border-b border-line text-left text-xs uppercase tracking-wide text-ink/50"><tr><th className="px-5 py-2">Month</th><th className="px-3 py-2 text-right">Produced</th><th className="px-3 py-2 text-right">Credited</th><th className="px-3 py-2 text-right">Written off</th><th className="px-3 py-2 text-right">Sent</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Sold</th><th className="px-5 py-2 text-right">Sales ({currencyCode()})</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {data.months.map((m) => <tr key={m.month}><td className="px-5 py-2 font-semibold">{m.month}</td><td className="px-3 py-2 text-right tabular-nums">{crates(m.recorded)}</td><td className="px-3 py-2 text-right tabular-nums">{crates(m.credited)}</td><td className="px-3 py-2 text-right tabular-nums">{m.writeOffs ? crates(m.writeOffs) : ""}</td><td className="px-3 py-2 text-right tabular-nums">{crates(m.sentOut)}</td><td className="px-3 py-2 text-right tabular-nums">{crates(m.received)}</td><td className="px-3 py-2 text-right tabular-nums">{crates(m.sold)}</td><td className="px-5 py-2 text-right tabular-nums">{money(m.soldAmount)}</td></tr>)}
               </tbody>

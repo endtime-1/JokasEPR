@@ -6,6 +6,7 @@ import { ApiEnvelope, apiFetch } from "../lib/api";
 import { useFinancePageHeader } from "./finance-shell";
 import { DataTable } from "./data-table";
 import { ConfirmModal } from "./ui";
+import { currencyCode } from "../lib/money";
 
 const money = (v: unknown) => Number(v ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -110,7 +111,7 @@ export function IncomeStatementPage() {
           <StatementTable title="Revenue" rows={data.revenue} total={data.totalRevenue} totalLabel="Total revenue" />
           <StatementTable title="Expenses" rows={data.expenses} total={data.totalExpenses} totalLabel="Total expenses" />
           <div className={`rounded-2xl border p-5 text-lg font-extrabold ${data.netProfit >= 0 ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-800"}`}>
-            {data.netProfit >= 0 ? "Net profit" : "Net loss"}: GHS {money(Math.abs(data.netProfit))}
+            {data.netProfit >= 0 ? "Net profit" : "Net loss"}: {currencyCode()} {money(Math.abs(data.netProfit))}
           </div>
         </>
       )}

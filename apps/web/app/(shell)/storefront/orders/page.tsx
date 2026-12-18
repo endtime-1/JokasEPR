@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ConfirmModal } from "../../../../components/ui";
+import { currencyCode } from "../../../../lib/money";
 
 interface OrderItem { name: string; qty: number; unitPrice: number; total: number; }
 interface AdminOrder {
@@ -118,7 +119,7 @@ function OrderCard({ order, onUpdated }: { order: AdminOrder; onUpdated: (o: Adm
         </div>
 
         {/* Total */}
-        <p className="shrink-0 text-sm font-black text-ink">GHS {order.total.toLocaleString()}</p>
+        <p className="shrink-0 text-sm font-black text-ink">{currencyCode()} {order.total.toLocaleString()}</p>
 
         {/* Expand */}
         <button
@@ -174,15 +175,15 @@ function OrderCard({ order, onUpdated }: { order: AdminOrder; onUpdated: (o: Adm
                     <tr key={i}>
                       <td className="px-3 py-2 font-medium text-ink">{item.name}</td>
                       <td className="px-3 py-2 text-right text-ink/70">{item.qty}</td>
-                      <td className="px-3 py-2 text-right text-ink/70">GHS {item.unitPrice.toLocaleString()}</td>
-                      <td className="px-3 py-2 text-right font-semibold text-ink">GHS {item.total.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-right text-ink/70">{currencyCode()} {item.unitPrice.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-ink">{currencyCode()} {item.total.toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-field">
                     <td colSpan={3} className="px-3 py-2 text-right text-xs font-bold uppercase tracking-wide text-ink/50">Total</td>
-                    <td className="px-3 py-2 text-right font-black text-ink">GHS {order.total.toLocaleString()}</td>
+                    <td className="px-3 py-2 text-right font-black text-ink">{currencyCode()} {order.total.toLocaleString()}</td>
                   </tr>
                 </tfoot>
               </table>

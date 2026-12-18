@@ -12,6 +12,7 @@ import { ApiEnvelope, apiFetch, getCached, getCachedFirst, hasCached } from "../
 import { buildAutoColumns } from "../lib/auto-columns";
 import { groupByFeedForm } from "../lib/feed";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { currencyCode } from "../lib/money";
 
 type Option = {
   id: string;
@@ -195,7 +196,7 @@ function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
 }
 
 function money(value: unknown) {
-  return `GHS ${Number(value ?? 0).toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
+  return `${currencyCode()} ${Number(value ?? 0).toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
 }
 
 function number(value: unknown) {
@@ -614,7 +615,7 @@ export function FormulaBuilderPage() {
             <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
               <div>
                 <h2 className="text-sm font-bold text-ink">Ingredient List</h2>
-                <p className="text-xs text-ink/45">Select each ingredient, enter kg per batch and unit cost (GHS/kg)</p>
+                <p className="text-xs text-ink/45">Select each ingredient, enter kg per batch and unit cost ({currencyCode()}/kg)</p>
               </div>
               {validRows.length > 0 && (
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-600">
@@ -632,8 +633,8 @@ export function FormulaBuilderPage() {
                     <th className="py-2.5 pr-4 text-right" style={{ minWidth: 120 }}>kg per batch *</th>
                     <th className="py-2.5 pr-4 text-right" style={{ minWidth: 100 }}>Qty per kg</th>
                     <th className="py-2.5 pr-4 text-right" style={{ minWidth: 120 }}>Qty per Bag (50kg)</th>
-                    <th className="py-2.5 pr-4 text-right" style={{ minWidth: 120 }}>Price (GHS/kg)</th>
-                    <th className="py-2.5 pr-4 text-right" style={{ minWidth: 110 }}>Line Cost (GHS)</th>
+                    <th className="py-2.5 pr-4 text-right" style={{ minWidth: 120 }}>Price ({currencyCode()}/kg)</th>
+                    <th className="py-2.5 pr-4 text-right" style={{ minWidth: 110 }}>Line Cost ({currencyCode()})</th>
                     <th className="w-10 py-2.5 pr-4" />
                   </tr>
                 </thead>
@@ -739,14 +740,14 @@ export function FormulaBuilderPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-ink/40">Total Ingredient Cost</p>
                 <p className="mt-0.5 text-lg font-bold text-ink">
                   {totalCost.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  <span className="ml-1 text-xs font-normal text-ink/40">GHS</span>
+                  <span className="ml-1 text-xs font-normal text-ink/40">{currencyCode()}</span>
                 </p>
               </div>
               <div className="px-5 py-3.5 text-center">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-ink/40">Cost per 100 kg</p>
                 <p className="mt-0.5 text-lg font-bold text-brand">
                   {costPer100Kg.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  <span className="ml-1 text-xs font-normal text-ink/40">GHS</span>
+                  <span className="ml-1 text-xs font-normal text-ink/40">{currencyCode()}</span>
                 </p>
               </div>
             </div>
@@ -1299,8 +1300,8 @@ export function FeedFormulaDetailsPage({ mode = "details" }: { mode?: "details" 
                     <th className="py-2.5 pr-4 text-right">kg per batch</th>
                     <th className="py-2.5 pr-4 text-right">Qty per kg</th>
                     <th className="py-2.5 pr-4 text-right">Qty per Bag (50kg)</th>
-                    <th className="py-2.5 pr-4 text-right">Price (GHS/kg)</th>
-                    <th className="py-2.5 pr-4 text-right">Amount (GHS)</th>
+                    <th className="py-2.5 pr-4 text-right">Price ({currencyCode()}/kg)</th>
+                    <th className="py-2.5 pr-4 text-right">Amount ({currencyCode()})</th>
                     <th className="py-2.5 pr-5" />
                   </tr>
                 </thead>
@@ -1416,7 +1417,7 @@ export function FeedFormulaDetailsPage({ mode = "details" }: { mode?: "details" 
                         <td className="py-2.5 pr-4" />
                         <td className="py-2.5 pr-4" />
                         <td className="py-2.5 pr-4" />
-                        <td className="py-2.5 pr-4 text-right text-brand">{number(totalCost)} GHS</td>
+                        <td className="py-2.5 pr-4 text-right text-brand">{number(totalCost)} {currencyCode()}</td>
                         <td className="py-2.5 pr-5" />
                       </tr>
                     </tfoot>
@@ -1470,7 +1471,7 @@ export function FeedFormulaDetailsPage({ mode = "details" }: { mode?: "details" 
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-ink/55">Unit Cost (GHS/kg)</label>
+                <label className="mb-1.5 block text-xs font-semibold text-ink/55">Unit Cost ({currencyCode()}/kg)</label>
                 <input
                   type="number" min="0" step="0.01" placeholder="0.00"
                   className="min-h-10 w-full app-control text-right"
@@ -2397,7 +2398,7 @@ export function FeedBatchCreatePage() {
             {(["laborCost", "packagingCost", "overheadCost", "expectedSalesValue"] as const).map((field) => (
               <div key={field}>
                 <label className="mb-1.5 block text-xs font-semibold text-ink/55">
-                  {field === "laborCost" ? "Labor cost (GHS)" : field === "packagingCost" ? "Packaging cost (GHS)" : field === "overheadCost" ? "Overhead cost (GHS)" : "Expected sales value (GHS)"}
+                  {field === "laborCost" ? `Labor cost (${currencyCode()})` : field === "packagingCost" ? `Packaging cost (${currencyCode()})` : field === "overheadCost" ? `Overhead cost (${currencyCode()})` : `Expected sales value (${currencyCode()})`}
                 </label>
                 <input
                   type="number" min="0" step="0.01" placeholder={field === "expectedSalesValue" ? "auto from price list" : "0.00"}
@@ -2721,7 +2722,7 @@ export function FeedBatchDetailsPage() {
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-ink/55">Unit price (GHS/kg) *</label>
+              <label className="mb-1.5 block text-xs font-semibold text-ink/55">Unit price ({currencyCode()}/kg) *</label>
               <input type="number" min="0" step="0.01" required
                 className="min-h-10 w-full app-control text-right"
                 value={saleForm.unitPrice}
@@ -2775,7 +2776,7 @@ export function FeedBatchDetailsPage() {
             {(["laborCost", "packagingCost", "overheadCost", "expectedSalesValue"] as const).map((field) => (
               <div key={field}>
                 <label className="mb-1.5 block text-xs font-semibold text-ink/55">
-                  {field === "laborCost" ? "Labor cost (GHS)" : field === "packagingCost" ? "Packaging cost (GHS)" : field === "overheadCost" ? "Overhead cost (GHS)" : "Expected sales value (GHS)"}
+                  {field === "laborCost" ? `Labor cost (${currencyCode()})` : field === "packagingCost" ? `Packaging cost (${currencyCode()})` : field === "overheadCost" ? `Overhead cost (${currencyCode()})` : `Expected sales value (${currencyCode()})`}
                 </label>
                 <input type="number" min="0" step="0.01" placeholder="0.00"
                   className="min-h-10 w-full app-control text-right"
@@ -3536,8 +3537,8 @@ function IngredientSheet({ ing, mode, getBags, onBagChange }: IngSheetProps) {
           <div className="flex flex-wrap gap-6">
             <div className="text-right">
               <p className="text-[10px] font-bold uppercase text-ink/40">Price per kg</p>
-              <p className="text-lg font-black text-brand">{ing.unitCost > 0 ? `GHS ${ing.unitCost.toFixed(2)}` : "—"}</p>
-              {ing.unitCost > 0 && <p className="text-[10px] text-ink/40">GHS {(ing.unitCost * 50).toFixed(2)} / 50 kg bag</p>}
+              <p className="text-lg font-black text-brand">{ing.unitCost > 0 ? `${currencyCode()} ${ing.unitCost.toFixed(2)}` : "—"}</p>
+              {ing.unitCost > 0 && <p className="text-[10px] text-ink/40">{currencyCode()} {(ing.unitCost * 50).toFixed(2)} / 50 kg bag</p>}
             </div>
             <div className="text-right">
               <p className="text-[10px] font-bold uppercase text-ink/40">Stock Available</p>
@@ -3624,12 +3625,12 @@ function IngredientSheet({ ing, mode, getBags, onBagChange }: IngSheetProps) {
         <>
           <div className="mx-6 flex flex-wrap items-center gap-3 border-t border-b border-line py-3">
             <span className="text-[11px] font-bold uppercase tracking-wide text-ink/40">Ingredient Price</span>
-            <span className="text-base font-black text-brand">GHS {ing.unitCost.toFixed(2)} / kg</span>
+            <span className="text-base font-black text-brand">{currencyCode()} {ing.unitCost.toFixed(2)} / kg</span>
             <span className="text-ink/25">·</span>
-            <span className="text-sm text-ink/50">GHS {(ing.unitCost * 50).toFixed(2)} per 50 kg bag</span>
+            <span className="text-sm text-ink/50">{currencyCode()} {(ing.unitCost * 50).toFixed(2)} per 50 kg bag</span>
             {totalCostGhs > 0 && (
               <span className="ml-auto rounded-lg bg-brand/10 px-3 py-1 text-sm font-bold text-brand">
-                Planned cost: GHS {fmt(totalCostGhs, 2)}
+                Planned cost: {currencyCode()} {fmt(totalCostGhs, 2)}
               </span>
             )}
           </div>
@@ -3652,15 +3653,15 @@ function IngredientSheet({ ing, mode, getBags, onBagChange }: IngSheetProps) {
                     <tr key={u.formulaId} className="border-b border-line/40 last:border-0 hover:bg-field/30">
                       <td className="py-2 pr-4 font-semibold text-ink">{u.formulaName}</td>
                       <td className="py-2 pr-4 text-right font-mono text-ink/70">{fmt(u.kgsPerTon, 2)}</td>
-                      <td className="py-2 pr-4 text-right text-ink/60">GHS {ing.unitCost.toFixed(2)}</td>
-                      <td className="py-2 text-right font-bold text-ink">GHS {fmt(costPerTon, 2)}</td>
+                      <td className="py-2 pr-4 text-right text-ink/60">{currencyCode()} {ing.unitCost.toFixed(2)}</td>
+                      <td className="py-2 text-right font-bold text-ink">{currencyCode()} {fmt(costPerTon, 2)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-line bg-brand/5">
                     <td colSpan={3} className="py-2.5 pr-4 text-right text-[11px] font-bold uppercase tracking-wide text-brand/70">Total Ingredient Cost for This Plan</td>
-                    <td className="py-2.5 text-right font-black text-brand">{totalCostGhs > 0 ? "GHS " + fmt(totalCostGhs, 2) : "—"}</td>
+                    <td className="py-2.5 text-right font-black text-brand">{totalCostGhs > 0 ? `${currencyCode()} ` + fmt(totalCostGhs, 2) : "—"}</td>
                   </tr>
                 </tfoot>
               </table>

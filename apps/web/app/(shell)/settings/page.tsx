@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../../../lib/api";
 import { ConfirmModal } from "../../../components/ui";
 import { useApiRecovery } from "../../../lib/use-api-recovery";
+import { currencyCode } from "../../../lib/money";
 
 type Row = Record<string, any> & { id: string; code?: string; name?: string };
 type MasterData = Record<string, Row[]>;
@@ -543,11 +544,11 @@ export default function SettingsPage() {
               <p className="text-xs text-ink/55">Used to calculate profitability on flock batches. Set your local market prices.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink/70">Egg price per unit (GHS)</label>
+                  <label className="mb-1 block text-xs font-medium text-ink/70">Egg price per unit ({currencyCode()})</label>
                   <input className={inputClass} type="number" step="0.01" min="0" value={settings["poultry.pricing"].eggPricePerUnit} onChange={(e) => updateSetting("poultry.pricing", { ...settings["poultry.pricing"], eggPricePerUnit: Number(e.target.value) })} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-ink/70">Broiler price per kg (GHS)</label>
+                  <label className="mb-1 block text-xs font-medium text-ink/70">Broiler price per kg ({currencyCode()})</label>
                   <input className={inputClass} type="number" step="0.01" min="0" value={settings["poultry.pricing"].broilerPricePerKg} onChange={(e) => updateSetting("poultry.pricing", { ...settings["poultry.pricing"], broilerPricePerKg: Number(e.target.value) })} />
                 </div>
               </div>

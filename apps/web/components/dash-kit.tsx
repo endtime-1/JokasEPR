@@ -6,9 +6,10 @@
 import { ReactNode } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, ChartBar, FileText, RefreshCw } from "lucide-react";
+import { currencyCode } from "../lib/money";
 
 export const nf = (n: number | undefined | null, d = 0) => (n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: d, maximumFractionDigits: d });
-export const ghs = (n: number | undefined | null) => `GHS ${nf(n, 2)}`;
+export const ghs = (n: number | undefined | null) => `${currencyCode()} ${nf(n, 2)}`;
 
 export type Tone = "blue" | "orange" | "violet" | "green" | "teal" | "slate" | "red" | "amber";
 const TONES: Record<Tone, { wrap: string; icon: string }> = {

@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { SOYA_COLORS } from "./soya-charts";
+import { currencyCode } from "../lib/money";
 
 // Self-explaining pictures for the soya dashboard and report: a flow diagram (the journey of the beans),
 // an oil-yield dial, picture counts (bags and drums) and a progress ring. Plain words, big numbers.
@@ -55,13 +56,13 @@ export function FlowDiagram({ data }: { data: FlowInput }) {
   const oilMoved = data.oil.soldL + data.oil.toFeedRoomL + data.oil.toOtherStoresL;
   const cakeMoved = data.cake.soldKg + data.cake.toFeedRoomKg + data.cake.toOtherStoresKg;
   const oilDests: Dest[] = [
-    { label: "Sold to market", value: data.oil.soldL, sub: `${nf(data.oil.soldL, 1)} L · GHS ${nf(data.oil.soldAmount)}` },
+    { label: "Sold to market", value: data.oil.soldL, sub: `${nf(data.oil.soldL, 1)} L · ${currencyCode()} ${nf(data.oil.soldAmount)}` },
     { label: "Sent to feed room", value: data.oil.toFeedRoomL, sub: `${nf(data.oil.toFeedRoomL, 1)} L` },
     { label: "Sent to other stores", value: data.oil.toOtherStoresL, sub: `${nf(data.oil.toOtherStoresL, 1)} L` },
     { label: "Kept in the oil store", value: Math.max(O - oilMoved, 0), sub: `${nf(Math.max(O - oilMoved, 0), 1)} L` }
   ].map((d) => ({ ...d, color: SOYA_COLORS.oil, tint: "#e6f0fc", from: "oil" }));
   const cakeDests: Dest[] = [
-    { label: "Sold to market", value: data.cake.soldKg, sub: `${nf(data.cake.soldKg)} kg · GHS ${nf(data.cake.soldAmount)}` },
+    { label: "Sold to market", value: data.cake.soldKg, sub: `${nf(data.cake.soldKg)} kg · ${currencyCode()} ${nf(data.cake.soldAmount)}` },
     { label: "Sent to feed room", value: data.cake.toFeedRoomKg, sub: `${nf(data.cake.toFeedRoomKg)} kg · ${bagsOf(data.cake.toFeedRoomKg)} bags` },
     { label: "Sent to other stores", value: data.cake.toOtherStoresKg, sub: `${nf(data.cake.toOtherStoresKg)} kg` },
     { label: "Kept in the cake store", value: Math.max(C - cakeMoved, 0), sub: `${nf(Math.max(C - cakeMoved, 0))} kg · ${bagsOf(Math.max(C - cakeMoved, 0))} bags` }
@@ -268,7 +269,7 @@ export function plainSummary(d: {
     lines.push(`That gave ${nf(d.oilL, 1)} litres of oil (we expected about ${nf(d.expectedOilL, 1)}) and ${nf(d.cakeKg)} kg of cake, which is ${bags(d.cakeKg)}.`);
   } else lines.push("No beans were processed, so no new oil or cake was made.");
   const parts: string[] = [];
-  if (d.oilSoldL > 0 || d.cakeSoldKg > 0) parts.push(`sold ${[d.oilSoldL > 0 ? `${nf(d.oilSoldL, 1)} L of oil` : "", d.cakeSoldKg > 0 ? `${nf(d.cakeSoldKg)} kg of cake` : ""].filter(Boolean).join(" and ")} to the market for GHS ${nf(d.salesAmount)}`);
+  if (d.oilSoldL > 0 || d.cakeSoldKg > 0) parts.push(`sold ${[d.oilSoldL > 0 ? `${nf(d.oilSoldL, 1)} L of oil` : "", d.cakeSoldKg > 0 ? `${nf(d.cakeSoldKg)} kg of cake` : ""].filter(Boolean).join(" and ")} to the market for ${currencyCode()} ${nf(d.salesAmount)}`);
   if (d.oilToFeedL > 0 || d.cakeToFeedKg > 0) parts.push(`sent ${[d.oilToFeedL > 0 ? `${nf(d.oilToFeedL, 1)} L of oil` : "", d.cakeToFeedKg > 0 ? `${nf(d.cakeToFeedKg)} kg of cake` : ""].filter(Boolean).join(" and ")} to the feed room`);
   if (parts.length) lines.push(`We ${parts.join(" and ")}.`);
   return lines;

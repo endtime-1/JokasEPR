@@ -5,6 +5,7 @@ import { ArrowRight, Bird, Boxes, Factory, ShoppingCart, Wheat, type LucideIcon 
 import { toBags, toCrates } from "../lib/units";
 import { OwnerPoultryCards } from "./owner-poultry-cards";
 import { OwnerFeedCards, OwnerSoyaCards } from "./owner-feed-soya-cards";
+import { currencyCode } from "../lib/money";
 
 // "owner" is this business's layout; "standard" is the general grid kept for SaaS.
 export const OWNER_LAYOUT = process.env.NEXT_PUBLIC_DASHBOARD_LAYOUT !== "standard";
@@ -49,7 +50,7 @@ const TONE: Record<SectionCard["tone"], { wrap: string; val: string; dot: string
 
 function fmt(value: number, unit?: string): string {
   const n = new Intl.NumberFormat("en-GH", { maximumFractionDigits: unit === "kg" || unit === "L" || unit === "crates" ? 1 : 0 }).format(value);
-  if (unit === "GHS") return `GHS ${n}`;
+  if (unit === currencyCode()) return `${currencyCode()} ${n}`;
   return n;
 }
 
@@ -78,7 +79,7 @@ export function MetricCard({ card, skin }: { card: SectionCard; skin?: CardSkin 
         {conv ? conv.main : fmt(card.value, card.unit)}
         {conv
           ? <span className="ml-1 text-xs font-bold text-ink/40">{conv.mainUnit}</span>
-          : card.unit && card.unit !== "GHS" && <span className="ml-1 text-xs font-bold text-ink/40">{card.unit}</span>}
+          : card.unit && card.unit !== currencyCode() && <span className="ml-1 text-xs font-bold text-ink/40">{card.unit}</span>}
       </strong>
       {conv && card.value > 0 && (
         <span className="mt-1 block text-[11px] font-semibold text-ink/40">{conv.under}</span>

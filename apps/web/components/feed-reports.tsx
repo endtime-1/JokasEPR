@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { ApiEnvelope, apiFetch, downloadReport } from "../lib/api";
 import { PageHeader } from "./ui";
+import { currencyCode } from "../lib/money";
 
 type Material = {
   productId: string; name: string; sku: string; uom: string;
@@ -38,7 +39,7 @@ type Report = {
 };
 
 const fmt = (n: number | null | undefined, d = 0) => Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: d, maximumFractionDigits: d });
-const ghs = (n: number) => `GHS ${fmt(n, 2)}`;
+const ghs = (n: number) => `${currencyCode()} ${fmt(n, 2)}`;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (s: string, n: number) => iso(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));
 const longDate = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -249,7 +250,7 @@ export function FeedReportsPage() {
         <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
           {/* Headline numbers */}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi label="Raw materials used" value={`${fmt(s.rawUsedKg)} kg`} sub={`${fmt(totals.usedCost > 0 ? totals.usedCost : 0, 2)} GHS cost`} icon={FlaskConical} tone="amber" delta={<Delta pct={c.rawUsedKgChangePct} goodWhenUp />} />
+            <Kpi label="Raw materials used" value={`${fmt(s.rawUsedKg)} kg`} sub={`${fmt(totals.usedCost > 0 ? totals.usedCost : 0, 2)} ${currencyCode()} cost`} icon={FlaskConical} tone="amber" delta={<Delta pct={c.rawUsedKgChangePct} goodWhenUp />} />
             <Kpi label="Feed produced" value={`${fmt(s.producedKg)} kg`} sub={`${fmt(s.bags50Kg)} bags of 50 kg · ${s.batches} batch${s.batches === 1 ? "" : "es"}`} icon={Factory} tone="green" delta={<Delta pct={c.producedKgChangePct} />} />
             <Kpi label="Raw materials left in store" value={`${fmt(s.rawStockKg)} kg`} sub={`Worth ${ghs(s.rawStockValue)}`} icon={Warehouse} tone="blue" />
             <Kpi label="Finished feed in stock" value={`${fmt(s.finishedStockKg)} kg`} sub={`${fmt(s.finishedStockKg / 50)} bags equivalent`} icon={PackageCheck} tone="teal" />

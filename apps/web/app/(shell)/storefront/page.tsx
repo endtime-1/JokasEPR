@@ -19,6 +19,7 @@ import {
   ChartBar,
   ArrowRight,
 } from "lucide-react";
+import { currencyCode } from "../../../lib/money";
 
 interface RecentOrder {
   id: string;
@@ -175,11 +176,11 @@ export default function StorefrontDashboard() {
           </div>
           <div>
             <p className="font-display tabular-nums text-2xl font-black text-ink">
-              {loading ? skel("w-20") : <>GHS {fmt(stats?.revenueThisMonth ?? 0)}</>}
+              {loading ? skel("w-20") : <>{currencyCode()} {fmt(stats?.revenueThisMonth ?? 0)}</>}
             </p>
             <p className="text-xs text-ink/50">Revenue this month</p>
             {!loading && stats && stats.totalRevenue > 0 && (
-              <p className="text-[10px] text-ink/35">GHS {fmt(stats.totalRevenue)} all-time</p>
+              <p className="text-[10px] text-ink/35">{currencyCode()} {fmt(stats.totalRevenue)} all-time</p>
             )}
           </div>
         </div>
@@ -338,7 +339,7 @@ export default function StorefrontDashboard() {
 
                   {/* Amount */}
                   <p className="text-sm font-black text-ink whitespace-nowrap">
-                    GHS {fmt(order.total)}
+                    {currencyCode()} {fmt(order.total)}
                   </p>
 
                   {/* Quick actions */}

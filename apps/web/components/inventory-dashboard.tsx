@@ -24,6 +24,7 @@ import { useApiRecovery } from "../lib/use-api-recovery";
 import { BarChart, bucketize } from "./soya-charts";
 import { Ring } from "./soya-visuals";
 import { ALL_TIME, Card, Hero, Kpi, MeterList, Period, PeriodBar, PlainWords, periodLabel, periodQuery } from "./dash-kit";
+import { currencyCode } from "../lib/money";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -87,7 +88,7 @@ function fmt(n: number | undefined | null, decimals = 0) {
 }
 
 function fmtGhs(n: number | undefined | null) {
-  return `GHS ${fmt(n, 2)}`;
+  return `${currencyCode()} ${fmt(n, 2)}`;
 }
 
 function movementTypeColor(type: string) {

@@ -6,6 +6,7 @@ import { DataTable } from "./data-table";
 import { ConfirmModal, PageHeader } from "./ui";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { useApiRecovery } from "../lib/use-api-recovery";
+import { currencyCode } from "../lib/money";
 
 type Warehouse = { id: string; code?: string; name: string; branchId: string; onHandCrates: number };
 type Options = { warehouses: Warehouse[]; eggsProductConfigured: boolean; piecesPerCrate: number };
@@ -24,7 +25,7 @@ type SaleRow = {
 };
 
 const inputClass = "min-h-11 rounded-md border border-line px-3";
-const money = (v: string | number | undefined) => `GHS ${Number(v ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (v: string | number | undefined) => `${currencyCode()} ${Number(v ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function EggSalesRecordPage() {
   const [opts, setOpts] = useState<Options>(() => getCachedFirst<ApiEnvelope<Options>>("/egg-sales/options")?.data ?? { warehouses: [], eggsProductConfigured: true, piecesPerCrate: 30 });
@@ -163,7 +164,7 @@ export function EggSalesRecordPage() {
           </div>
           {quantityNum > 0 && <span className="text-[11px] font-normal text-ink/45">= {crates.toLocaleString(undefined, { maximumFractionDigits: 2 })} crate(s), {Math.round(pieces).toLocaleString()} piece(s)</span>}
         </label>
-        <label className="grid gap-1 text-sm font-semibold">Price per crate (GHS)<input required type="number" min={0} step="0.01" className={inputClass} value={form.unitPriceCrate} onChange={(e) => setForm({ ...form, unitPriceCrate: e.target.value })} /></label>
+        <label className="grid gap-1 text-sm font-semibold">Price per crate ({currencyCode()})<input required type="number" min={0} step="0.01" className={inputClass} value={form.unitPriceCrate} onChange={(e) => setForm({ ...form, unitPriceCrate: e.target.value })} /></label>
         <div className="grid content-end">
           <span className="text-xs font-semibold uppercase tracking-wide text-ink/45">Total</span>
           <span className="text-xl font-extrabold text-ink">{money(total)}</span>

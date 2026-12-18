@@ -147,8 +147,8 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Get("me")
-  me(@CurrentUser() user: AuthenticatedUser) {
-    return { data: user };
+  async me(@CurrentUser() user: AuthenticatedUser) {
+    return { data: { ...user, currency: await this.authService.currencyOf(user.companyId) } };
   }
 
   // L6: JwtAuthGuard must run first so LoginRateLimitGuard can key its
