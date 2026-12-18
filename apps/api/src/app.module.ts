@@ -10,6 +10,7 @@ import { validateEnvironment } from "./config/env.validation";
 import { AiModule } from "./modules/ai/ai.module";
 import { AlertsModule } from "./modules/alerts/alerts.module";
 import { AuditModule } from "./modules/audit/audit.module";
+import { SearchModule } from "./modules/search/search.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { DashboardModule } from "./modules/dashboard/dashboard.module";
 import { FeedProductionModule } from "./modules/feed-production/feed-production.module";
@@ -50,6 +51,7 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     PrismaModule,
     DutyRemindersModule,
     AuditModule,
+    SearchModule,
     AuthModule,
     AiModule,
     AlertsModule,

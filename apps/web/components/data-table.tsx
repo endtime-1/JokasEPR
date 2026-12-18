@@ -1,6 +1,6 @@
 "use client";
 
-import { isValidElement, useMemo, useState } from "react";
+import { isValidElement, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Search } from "lucide-react";
 import { downloadRowsAsCsv } from "../lib/api";
 import { sortRows } from "../lib/sort";
@@ -103,6 +103,13 @@ export function DataTable<T extends Record<string, unknown>>({
   const [sortKey, setSortKey] = useState("");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(0);
+
+  // A link from the Ctrl+K search (".../orders?q=SO-10") opens the list already filtered to that record.
+  // Read after the page loads, so what the server draws and what the browser draws first are the same.
+  useEffect(() => {
+    const fromLink = new URLSearchParams(window.location.search).get("q")?.trim();
+    if (fromLink) setSearch(fromLink.slice(0, 80));
+  }, []);
 
   const searchableCols = columns.filter((c) => c.searchable !== false);
 

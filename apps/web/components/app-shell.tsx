@@ -8,6 +8,7 @@ import { BrandLogo } from "./brand-logo";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
 import { InstallAppButton } from "./install-app-button";
+import { GlobalSearch } from "./global-search";
 import {
   AlertTriangle,
   BellRing,
@@ -220,13 +221,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchFocus, setSearchFocus] = useState(0);
   const [apiDownBanner, setApiDownBanner] = useState(false);
   const [dataErrorToast, setDataErrorToast] = useState(false);
   const [recoveryKey, setRecoveryKey] = useState(0);
   const dataErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Where you are: the header shows it and the browser tab carries it, so many tabs stay tellable apart.
   const crumbs = buildCrumbs(pathname, navGroups.flatMap((group) => group.items));
@@ -366,15 +364,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   function openSearch() {
-    setSearchQuery("");
-    setSearchFocus(0);
     setSearchOpen(true);
   }
 
   function closeSearch() {
     setSearchOpen(false);
-    setSearchQuery("");
-    setSearchFocus(0);
   }
 
   useEffect(() => {
@@ -387,10 +381,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen]);
-
-  useEffect(() => {
-    if (searchOpen) setTimeout(() => searchInputRef.current?.focus(), 20);
   }, [searchOpen]);
 
   async function handleSignOut() {
@@ -718,137 +708,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* ── Global Search Modal ──────────────────────────────────────────── */}
-      {searchOpen && (() => {
-        const allItems = visibleGroups.flatMap((g) =>
-          g.items.map((item) => ({ ...item, group: g.title }))
-        );
-        const q = searchQuery.toLowerCase().trim();
-        const filtered = q
-          ? allItems.filter(
-              (item) =>
-                item.label.toLowerCase().includes(q) ||
-                item.group.toLowerCase().includes(q)
-            )
-          : allItems;
-        const clamped = Math.min(Math.max(searchFocus, 0), Math.max(filtered.length - 1, 0));
-
-        function onSearchKey(e: React.KeyboardEvent) {
-          if (e.key === "ArrowDown") { e.preventDefault(); setSearchFocus((f) => Math.min(f + 1, filtered.length - 1)); }
-          else if (e.key === "ArrowUp") { e.preventDefault(); setSearchFocus((f) => Math.max(f - 1, 0)); }
-          else if (e.key === "Enter" && filtered[clamped]) {
-            closeSearch();
-            router.push(filtered[clamped].href);
-          }
-          else if (e.key === "Escape") closeSearch();
-        }
-
-        return (
-          <div className="fixed inset-0 z-[100] flex items-start justify-center px-4 pt-[10vh]">
-            <div
-              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-              onClick={closeSearch}
-              aria-hidden
-            />
-            <div className="relative z-10 w-full max-w-[540px] overflow-hidden rounded-2xl border border-line bg-white shadow-modal animate-slide-up">
-              {/* Search input */}
-              <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
-                <div className="grid h-7 w-7 place-items-center rounded-lg bg-brand/10">
-                  <Search className="h-3.5 w-3.5 text-brand" />
-                </div>
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  placeholder="Search modules, pages…"
-                  value={searchQuery}
-                  onChange={(e) => { setSearchQuery(e.target.value); setSearchFocus(0); }}
-                  onKeyDown={onSearchKey}
-                  className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink/35 focus:outline-none"
-                  autoComplete="off"
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => { setSearchQuery(""); setSearchFocus(0); searchInputRef.current?.focus(); }}
-                    className="rounded-lg p-1 text-ink/40 hover:bg-field hover:text-ink"
-                    aria-label="Clear"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                <kbd className="rounded-md border border-line bg-field px-1.5 py-0.5 text-[10px] font-bold text-ink/30">ESC</kbd>
-              </div>
-
-              {/* Results */}
-              <div className="max-h-[420px] overflow-y-auto">
-                {filtered.length === 0 ? (
-                  <div className="py-14 text-center">
-                    <p className="text-sm font-medium text-ink/40">No results for "{searchQuery}"</p>
-                    <p className="mt-1 text-xs text-ink/25">Try a different keyword</p>
-                  </div>
-                ) : (
-                  (() => {
-                    let globalIdx = -1;
-                    const groups = visibleGroups
-                      .map((g) => ({
-                        title: g.title,
-                        items: filtered.filter((item) => item.group === g.title)
-                      }))
-                      .filter((g) => g.items.length > 0);
-
-                    return groups.map((g) => (
-                      <div key={g.title}>
-                        <p className="px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.1em] text-ink/35">
-                          {g.title}
-                        </p>
-                        {g.items.map((item) => {
-                          globalIdx++;
-                          const idx = globalIdx;
-                          const Icon = item.icon;
-                          const isFocused = idx === clamped && filtered.length > 0;
-                          return (
-                            <Link
-                              key={item.href}
-                              href={item.href}
-                              onClick={closeSearch}
-                              onMouseEnter={() => setSearchFocus(idx)}
-                              className={`flex items-center gap-3 px-4 py-2.5 text-sm transition-all ${
-                                isFocused
-                                  ? "bg-brand text-white"
-                                  : "text-ink hover:bg-field"
-                              }`}
-                            >
-                              <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
-                                isFocused ? "bg-white/20" : "bg-field"
-                              }`}>
-                                <Icon className={`h-3.5 w-3.5 ${isFocused ? "text-white" : "text-brand"}`} aria-hidden />
-                              </span>
-                              <span className="flex-1 font-medium">{item.label}</span>
-                              <ChevronRight
-                                className={`h-3.5 w-3.5 shrink-0 ${isFocused ? "text-white/60" : "text-ink/20"}`}
-                                aria-hidden
-                              />
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    ));
-                  })()
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="flex items-center gap-4 border-t border-line bg-field/60 px-4 py-2.5">
-                {[["↑↓", "navigate"], ["↵", "open"], ["ESC", "close"]].map(([key, label]) => (
-                  <span key={key} className="flex items-center gap-1.5 text-[10px] text-ink/40">
-                    <kbd className="rounded border border-line bg-white px-1.5 py-0.5 font-bold">{key}</kbd>
-                    {label}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* ── Global search (Ctrl+K): pages and records ───────────────────── */}
+      {searchOpen && (
+        <GlobalSearch
+          pages={visibleGroups.map((g) => ({ title: g.title, items: g.items.map((i) => ({ href: i.href, label: i.label, icon: i.icon })) }))}
+          onClose={closeSearch}
+        />
+      )}
     </div>
     </>
   );
