@@ -101,6 +101,27 @@ maybe("needs your attention (real database)", () => {
     expect((await attention.list(c.companyId, () => false)).items).toEqual([]);
   });
 
+  it("flags inbox items that have waited too long, and records changed after Finance saw them, only to people who work the inbox", async () => {
+    const c = await setup();
+    const row = (over: Record<string, unknown>) => ({ ownerCompanyId: c.companyId, companyId: c.companyId, kind: "EXPENSE", source: "OLD_EXPENSE", sourceId: randomUUID(), sourceRef: "X", eventDate: parseDay(ymd(-1)), partyName: "Goil", amount: "50.00", ...over });
+    await prisma.finInboxItem.createMany({ data: [
+      row({ sourceRef: "NEW" }),
+      row({ sourceRef: "OLD-1", createdAt: new Date(Date.now() - 5 * 86_400_000) }),
+      row({ sourceRef: "OLD-2", createdAt: new Date(Date.now() - 9 * 86_400_000) }),
+      row({ sourceRef: "CHANGED", sourceChanged: true, sourceChangeNote: "amount changed" }),
+      row({ sourceRef: "DONE-CHANGED", status: "ACCEPTED", sourceChanged: true, sourceChangeNote: "amount changed" }),
+      row({ sourceRef: "REJECTED-CHANGED", status: "REJECTED", sourceChanged: true, sourceChangeNote: "not counted" })
+    ] });
+    const r = await attention.list(c.companyId, all);
+    expect(byKey(r, "inbox-stale")).toMatchObject({ severity: "late", title: "2 inbox items have waited 3 days or more" });
+    expect(byKey(r, "inbox-changed")).toMatchObject({ severity: "late", title: "2 records were changed after Finance saw them" });
+    expect(byKey(r, "inbox")).toMatchObject({ severity: "soon", title: "4 items are in the approval inbox" });
+    // worst first
+    expect(r.items.map((i) => i.key).slice(0, 2).sort()).toEqual(["inbox-changed", "inbox-stale"]);
+    // someone who cannot work the inbox sees none of it
+    expect((await attention.list(c.companyId, (p) => p === "fin.sales.view")).items).toEqual([]);
+  });
+
   it("reminds about payroll only late in the month, only if payroll is set up, and only until it is started", async () => {
     const c = await setup();
     const day = parseDay(new Date()).getUTCDate();

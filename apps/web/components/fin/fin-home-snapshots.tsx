@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { amount, finGet } from "./fin-api";
+import { currencyCode } from "../../lib/money";
 
 type Share = { name: string; amount: number; share: number; id?: string };
 type Mix = { total: number; items: Share[] };
@@ -91,7 +92,7 @@ function CashTrend({ points }: { points: { month: string; balance: number }[] })
   const change = last.balance - first.balance;
   return (
     <div>
-      <p className="text-2xl font-bold tabular-nums text-ink"><span className="mr-1 text-sm font-semibold text-muted">GH₵</span>{amount(last.balance)}</p>
+      <p className="text-2xl font-bold tabular-nums text-ink"><span className="mr-1 text-sm font-semibold text-muted">{currencyCode()}</span>{amount(last.balance)}</p>
       <p className={`text-[13px] ${change >= 0 ? "text-emerald-700" : "text-red-700"}`}>{change >= 0 ? "Up " : "Down "}{amount(Math.abs(change))} since {monthName(first.month)}</p>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 w-full" role="img" aria-label="Cash and bank balance at each month end">
         {lo < 0 && <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="rgb(var(--c-line))" strokeDasharray="3 3" />}
@@ -118,13 +119,13 @@ export function HomeSnapshots() {
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card title="Cash & bank balances" note="At the end of each month" href="/fin/banking"><CashTrend points={s.cash} /></Card>
-        <Card title="Revenue by account" note={`Total GH₵ ${amount(s.income.total)}`} href="/fin/reports/profit-loss"><BarList items={s.income.items} empty="No revenue booked this year yet." /></Card>
-        <Card title="Expenses by account" note={`Total GH₵ ${amount(s.spending.total)}`} href="/fin/reports/profit-loss"><BarList items={s.spending.items} empty="No expenses booked this year yet." /></Card>
-        <Card title="Top customers" note={`${s.customers.parties} billed, GH₵ ${amount(s.customers.total)}`} href="/fin/sales/customer-analysis"><BarList items={s.customers.items} empty="No invoices this year yet." link={(id) => `/fin/sales/customer-analysis?customer=${id}`} /></Card>
-        <Card title="Top suppliers" note={`${s.suppliers.parties} billed, GH₵ ${amount(s.suppliers.total)}`} href="/fin/purchases/supplier-analysis"><BarList items={s.suppliers.items} empty="No supplier bills this year yet." link={(id) => `/fin/purchases/supplier-analysis?supplier=${id}`} /></Card>
+        <Card title="Revenue by account" note={`Total ${currencyCode()} ${amount(s.income.total)}`} href="/fin/reports/profit-loss"><BarList items={s.income.items} empty="No revenue booked this year yet." /></Card>
+        <Card title="Expenses by account" note={`Total ${currencyCode()} ${amount(s.spending.total)}`} href="/fin/reports/profit-loss"><BarList items={s.spending.items} empty="No expenses booked this year yet." /></Card>
+        <Card title="Top customers" note={`${s.customers.parties} billed, ${currencyCode()} ${amount(s.customers.total)}`} href="/fin/sales/customer-analysis"><BarList items={s.customers.items} empty="No invoices this year yet." link={(id) => `/fin/sales/customer-analysis?customer=${id}`} /></Card>
+        <Card title="Top suppliers" note={`${s.suppliers.parties} billed, ${currencyCode()} ${amount(s.suppliers.total)}`} href="/fin/purchases/supplier-analysis"><BarList items={s.suppliers.items} empty="No supplier bills this year yet." link={(id) => `/fin/purchases/supplier-analysis?supplier=${id}`} /></Card>
         <div className="grid gap-4">
-          <Card title="Accounts receivable ageing" note={`GH₵ ${amount(s.receivablesAgeing.total)} owed to you`} href="/fin/reports/aged-receivables"><AgeingBar a={s.receivablesAgeing} empty="Nobody owes you anything." /></Card>
-          <Card title="Accounts payable ageing" note={`GH₵ ${amount(s.payablesAgeing.total)} owed by you`} href="/fin/purchases/payables"><AgeingBar a={s.payablesAgeing} empty="You owe no supplier anything." /></Card>
+          <Card title="Accounts receivable ageing" note={`${currencyCode()} ${amount(s.receivablesAgeing.total)} owed to you`} href="/fin/reports/aged-receivables"><AgeingBar a={s.receivablesAgeing} empty="Nobody owes you anything." /></Card>
+          <Card title="Accounts payable ageing" note={`${currencyCode()} ${amount(s.payablesAgeing.total)} owed by you`} href="/fin/purchases/payables"><AgeingBar a={s.payablesAgeing} empty="You owe no supplier anything." /></Card>
         </div>
       </div>
     </section>

@@ -6,6 +6,8 @@ import { CircleCheck, ChevronRight, Inbox, Landmark, Receipt, ShoppingCart, User
 import { useAuth } from "../auth-context";
 import { amount, finGet, hasFinPermission } from "./fin-api";
 import { HomeSnapshots } from "./fin-home-snapshots";
+import { currencyCode } from "../../lib/money";
+import { CalEvent, addDaysTo, ymd } from "./fin-calendar-model";
 
 type Pl = { revenue: number; expenses: number; profit: number };
 type Dash = {
@@ -72,13 +74,58 @@ function Kpi({ label, value, chip, tone, note, href, spark }: { label: string; v
         <span>{label}</span>
         {spark && <Spark values={spark} />}
       </div>
-      <p className="text-[26px] font-bold leading-tight tracking-tight text-ink tabular-nums"><span className="mr-1 text-sm font-semibold text-muted">GH₵</span>{amount(value)}</p>
+      <p className="text-[26px] font-bold leading-tight tracking-tight text-ink tabular-nums"><span className="mr-1 text-sm font-semibold text-muted">{currencyCode()}</span>{amount(value)}</p>
       <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted"><Chip tone={tone}>{chip}</Chip>{note}</p>
     </Link>
   );
 }
 
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+
+/** What falls due in the next seven days, from the financial calendar. */
+function ComingUp() {
+  const [events, setEvents] = useState<CalEvent[] | null>(null);
+  const [cur, setCur] = useState("");
+  useEffect(() => {
+    const today = new Date();
+    finGet<{ events: CalEvent[]; currency: string }>(`/calendar?from=${ymd(today)}&to=${ymd(addDaysTo(today, 7))}`)
+      .then((r) => { setEvents(r.data.events); setCur(r.data.currency); })
+      .catch(() => setEvents([]));
+  }, []);
+  // The month-end reminders matter on the calendar; here the money and the pay days matter.
+  const shown = (events ?? []).filter((e) => e.kind !== "month-end").slice(0, 8);
+  return (
+    <section aria-label="Coming up" className="app-card p-5">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-ink">Coming up</h2>
+          <p className="text-[13px] text-muted">The next seven days</p>
+        </div>
+        <Link href="/fin/calendar" className="text-sm font-semibold text-brand underline">Open the calendar</Link>
+      </div>
+      {!events ? (
+        <div className="mt-4 space-y-3" aria-hidden>{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-field" />)}</div>
+      ) : shown.length === 0 ? (
+        <p className="mt-4 rounded-lg bg-field px-3 py-3 text-sm text-muted">Nothing falls due in the next seven days.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-line">
+          {shown.map((e, i) => (
+            <li key={`${e.date}-${e.kind}-${i}`}>
+              <Link href={e.href} className="flex items-center gap-3 py-2.5 hover:text-brandDark">
+                <span className="w-20 shrink-0 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted">{new Date(`${e.date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-sm font-semibold text-ink">{e.title}</span>
+                  <span className="block truncate text-[13px] text-muted">{e.sub}{e.overdue ? <span className="font-semibold text-red-700"> · past due</span> : ""}</span>
+                </span>
+                {e.amount && <span className={`shrink-0 text-sm font-semibold tabular-nums ${e.direction === "out" ? "text-red-700" : "text-emerald-700"}`}>{e.direction === "out" ? "-" : ""}{cur || currencyCode()} {amount(Number(e.amount))}</span>}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /** The home page: how the business stands, what needs doing, and the quick ways in. */
 export function FinHome() {
@@ -173,8 +220,8 @@ export function FinHome() {
         </article>
       </section>
 
-      {canReports && <HomeSnapshots />}
-
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+      <ComingUp />
       {recent && recent.items.length > 0 && (
         <section aria-label="Recent activity" className="app-card p-5">
           <h2 className="text-base font-bold text-ink">Recent transactions</h2>
@@ -191,6 +238,9 @@ export function FinHome() {
           </ul>
         </section>
       )}
+      </div>
+
+      {canReports && <HomeSnapshots />}
 
       {actions.length > 0 && (
         <section aria-label="Quick actions" className="app-card p-5">

@@ -24,6 +24,9 @@ const AREA_PERMISSION: Record<string, string> = {
   settings: "fin.settings.view", payroll: "fin.payroll.view", pos: "fin.pos.view", items: "fin.items.view", contacts: "fin.contacts.view"
 };
 
+/** An inbox item waiting this long is flagged as late. The inbox page uses the same number for its own badge. */
+const INBOX_STALE_DAYS = 3;
+
 @Injectable()
 export class FinAttentionService {
   constructor(private readonly prisma: PrismaService) {}
@@ -106,7 +109,15 @@ export class FinAttentionService {
     }
 
     if (can("fin.accounting.view")) {
-      const waiting = await this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING" } });
+      const staleBefore = new Date(today.getTime() - INBOX_STALE_DAYS * DAY_MS);
+      const [waiting, stale, changed] = await Promise.all([
+        this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING" } }),
+        this.prisma.finInboxItem.count({ where: { companyId, status: "PENDING", createdAt: { lt: staleBefore } } }),
+        this.prisma.finInboxItem.count({ where: { companyId, sourceChanged: true, status: { in: ["PENDING", "ACCEPTED"] } } })
+      ]);
+      // Changed after Finance saw it is the one to look at first: it may no longer match what was booked.
+      if (changed > 0) items.push({ key: "inbox-changed", severity: "late", title: `${plural(changed, "record was", "records were")} changed after Finance saw ${changed === 1 ? "it" : "them"}`, sub: "Check them before they are booked, or that the books still agree", href: "/fin/inbox" });
+      if (stale > 0) items.push({ key: "inbox-stale", severity: "late", title: `${plural(stale, "inbox item has", "inbox items have")} waited ${INBOX_STALE_DAYS} days or more`, sub: "Accept, reject or mark as already recorded", href: "/fin/inbox" });
       if (waiting > 0) items.push({ key: "inbox", severity: "soon", title: `${plural(waiting, "item is", "items are")} in the approval inbox`, sub: "Money recorded elsewhere, waiting to be accepted", href: "/fin/inbox" });
     }
 
