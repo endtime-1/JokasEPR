@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import Link from "next/link";
 import { FinBookSwitcher } from "./fin-book-switcher";
 import { useDocumentTitle } from "../../lib/use-document-title";
+import { MainAppLink } from "../main-app-link";
 import { BackToTop, MobileBar, NewMenu, QuickJump, SectionTabs, activeChild, sectionOf } from "./fin-nav";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -319,10 +320,10 @@ function Sidebar({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
 
       <div className="mt-3 h-px bg-line" />
       <div className="mt-3 space-y-0.5">
-        <Link href="/" onClick={onNavigate} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:bg-field hover:text-ink">
+        <MainAppLink onClick={onNavigate} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:bg-field hover:text-ink">
           <ArrowLeft className="h-4 w-4 shrink-0" />
           Back to Main App
-        </Link>
+        </MainAppLink>
         {profile && (
           <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
             <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-surface">
@@ -423,9 +424,9 @@ export function FinShell({ children }: { children: React.ReactNode }) {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
-          <Link href="/" className="flex items-center gap-2 lg:hidden">
+          <MainAppLink className="flex items-center gap-2 lg:hidden">
             <BrandLogo className="h-7 w-7 rounded-lg" />
-          </Link>
+          </MainAppLink>
           {header.title && <p className="min-w-0 truncate text-base font-bold tracking-tight text-ink lg:hidden">{header.title}</p>}
           <div className="flex-1" />
           <div className="hidden lg:block"><FinBookSwitcher compact /></div>

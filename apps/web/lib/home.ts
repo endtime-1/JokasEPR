@@ -53,3 +53,27 @@ export function homeFor(who: Who | null | undefined): string {
   for (const [permission, page] of BY_VIEW) if (has(permission)) return page;
   return "/profile";
 }
+
+// "Back to the main app" from Finance: the person's main working area, leaving Finance out. If the front door were used,
+// someone whose start page is Finance (an accountant) would be sent straight back to Finance.
+const MAIN_APP: ReadonlyArray<readonly [string, string]> = [
+  ["sales.read", "/sales"],
+  ["procurement.read", "/procurement"],
+  ["inventory.read", "/inventory"],
+  ["egg-sales.read", "/egg-sales"],
+  ["feed.read", "/feed-production"],
+  ["soya.read", "/soya-processing"],
+  ["poultry.read", "/poultry"],
+  ["hr.read", "/hr"],
+  ["market-planning.read", "/market-planning"],
+  ["maintenance.read", "/maintenance"],
+  ["quality.read", "/quality"]
+];
+
+/** The page to go to when leaving Finance for the rest of the app. Never Finance itself. */
+export function mainAppFor(who: Who | null | undefined): string {
+  if (!who) return "/profile";
+  if (who.hasGlobalAccess || who.permissions.includes("executive.read")) return "/dashboard";
+  for (const [permission, page] of MAIN_APP) if (who.permissions.includes(permission)) return page;
+  return "/profile";
+}

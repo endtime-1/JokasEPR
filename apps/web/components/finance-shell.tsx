@@ -31,6 +31,7 @@ import {
   X
 } from "lucide-react";
 import { useAuth } from "./auth-context";
+import { MainAppLink } from "./main-app-link";
 import { BrandLogo } from "./brand-logo";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
@@ -247,14 +248,13 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       {/* Back to main + user footer */}
       <div className="mt-3 space-y-0.5">
-        <Link
-          href="/"
+        <MainAppLink
           onClick={onNavigate}
           className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/45 transition hover:bg-white/[0.06] hover:text-white"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" />
           Back to Main App
-        </Link>
+        </MainAppLink>
 
         {profile && (
           <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
@@ -395,9 +395,9 @@ export function FinanceShell({ children }: { children: React.ReactNode }) {
           </button>
 
           {/* Logo — mobile only */}
-          <Link href="/" className="flex items-center gap-2 lg:hidden">
+          <MainAppLink className="flex items-center gap-2 lg:hidden">
             <BrandLogo className="h-7 w-7 rounded-lg" />
-          </Link>
+          </MainAppLink>
 
           {/* Page title */}
           {title && (
