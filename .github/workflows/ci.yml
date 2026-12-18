@@ -1,0 +1,93 @@
+name: CI
+
+# Runs on every change. Unlike the old deploy workflow (which targets the retired shared host), this one
+# starts a real MariaDB 10.11 with the finance safety triggers, so the database-backed finance tests
+# (the ones that prove the ledger cannot be edited) run on every change instead of only by hand.
+
+on:
+  push:
+    branches: [main, vps-migration]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: citest
+          MARIADB_DATABASE: ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    env:
+      # The same database serves every database-backed test: all tables, plus the finance safety triggers.
+      DATABASE_URL: mysql://root:citest@127.0.0.1:3306/ci
+      FIN_TEST_DATABASE_URL: mysql://root:citest@127.0.0.1:3306/ci
+      SOYA_TEST_DATABASE_URL: mysql://root:citest@127.0.0.1:3306/ci
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Generate Prisma client
+        run: pnpm --filter @jokas/db prisma:generate
+
+      - name: Build shared package
+        run: pnpm --filter @jokas/shared build
+
+      - name: Lint and typecheck
+        run: |
+          pnpm --filter @jokas/shared lint
+          pnpm --filter @jokas/api lint
+          pnpm --filter @jokas/web lint
+          pnpm --filter @jokas/storefront lint
+
+      # The migration history cannot build a database from nothing (its first migration is PostgreSQL),
+      # so the tables are made from the schema and the safety triggers are then applied from the migrations.
+      - name: Build the test database (tables, then safety triggers)
+        run: |
+          pnpm --filter @jokas/db exec prisma db push --skip-generate --accept-data-loss
+          node scripts/fin-test-db.js | mysql -h127.0.0.1 -uroot -pcitest ci
+          mysql -h127.0.0.1 -uroot -pcitest -N -e "SELECT COUNT(*) AS triggers FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='ci'"
+
+      - name: API tests (including the database-backed finance tests)
+        run: pnpm --filter @jokas/api exec jest --runInBand --testTimeout=120000
+
+      - name: Build API
+        run: pnpm --filter @jokas/api build
+
+      - name: Build web
+        run: pnpm --filter @jokas/web build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
