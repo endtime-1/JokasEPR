@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Plus, Printer, Trash2 } from "lucide-react";
 import { downloadRowsAsCsv } from "../../lib/api";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
@@ -105,6 +105,7 @@ const tone = { DRAFT: "neutral", APPROVED: "default", BILLED: "success", CANCELL
 const blank = (): Line => ({ itemId: null, description: "", quantity: "1", unitCost: "" });
 
 export function FinPurchaseOrdersPage() {
+  const confirm = useConfirm();
   useFinHeader("Purchase orders", "Order, approve, then turn into a bill when the goods arrive");
   const canCreate = useFinPermission("fin.purchases.create");
   const canApprove = useFinPermission("fin.purchases.approve");
@@ -169,7 +170,7 @@ export function FinPurchaseOrdersPage() {
               <button className="app-button-secondary" onClick={() => window.print()}><Printer className="h-4 w-4" aria-hidden /> Print</button>
               {open.status === "DRAFT" && canApprove && <button className="app-button-primary" onClick={() => void act(open, "approve")}>Approve</button>}
               {open.status === "APPROVED" && canCreate && <button className="app-button-primary" onClick={() => void act(open, "bill", { billDate: today() })}>Goods arrived: make the bill</button>}
-              {(open.status === "DRAFT" || open.status === "APPROVED") && canCreate && <button className="app-button-secondary" onClick={() => window.confirm("Cancel this order?") && void act(open, "cancel")}>Cancel order</button>}
+              {(open.status === "DRAFT" || open.status === "APPROVED") && canCreate && <button className="app-button-secondary" onClick={async () => (await confirm({ message: "Cancel this order?", confirmLabel: "Cancel order", variant: "danger" })) && void act(open, "cancel")}>Cancel order</button>}
               {open.billId && <Link className="app-button-secondary" href={`/fin/purchases/bills/${open.billId}`}>Open the bill</Link>}
             </div>
           </div>

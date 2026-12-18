@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { FormField } from "../form-field";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { BankingTabs, PayAccount, Pager, control, useLedgerAccounts, usePayAccounts, usePaged } from "./fin-banking-parts";
@@ -207,6 +207,7 @@ function ImportTab({ account, onDone }: { account: PayAccount; onDone: () => voi
 // ─── match ───────────────────────────────────────────────────────────────────
 
 function MatchTab({ account, onChanged }: { account: PayAccount; onChanged: () => void }) {
+  const confirm = useConfirm();
   const canEdit = useFinPermission("fin.banking.create");
   const canPost = useFinPermission("fin.banking.post");
   const [status, setStatus] = useState<"UNMATCHED" | "MATCHED" | "IGNORED" | "all">("UNMATCHED");
@@ -229,7 +230,7 @@ function MatchTab({ account, onChanged }: { account: PayAccount; onChanged: () =
     }
   }
   async function applyRules() {
-    if (!window.confirm("Post every line a rule suggests? Each one becomes a ledger entry and is matched.")) return;
+    if (!(await confirm({ title: "Post suggested lines", message: "Post every line a rule suggests? Each one becomes a ledger entry and is matched.", confirmLabel: "Post them" }))) return;
     setMsg("");
     try {
       const r = await finSend<{ posted: number; failed: { description: string; message: string }[]; remaining: number }>("POST", "/banking/rules/apply", { paymentAccountId: account.id });
@@ -391,6 +392,7 @@ function CreateModal({ line, onClose, onDone }: { line: Line | null; onClose: ()
 type BankRule = { id: string; name: string; paymentAccountId: string | null; direction: string; contains: string; minAmount: string | null; maxAmount: string | null; counterAccount: string; priority: number; isActive: boolean };
 
 function RulesTab({ account }: { account: PayAccount }) {
+  const confirm = useConfirm();
   const canEdit = useFinPermission("fin.banking.create");
   const ledger = useLedgerAccounts(["EXPENSE", "REVENUE", "LIABILITY", "ASSET", "EQUITY"]);
   const [rules, setRules] = useState<BankRule[]>([]);
@@ -423,7 +425,7 @@ function RulesTab({ account }: { account: PayAccount }) {
     try { await finSend("PATCH", `/banking/rules/${r.id}`, { isActive: !r.isActive }); await load(); } catch (err) { setError(errMsg(err)); }
   }
   async function remove(r: BankRule) {
-    if (!window.confirm(`Delete the rule "${r.name}"? Entries it already made stay.`)) return;
+    if (!(await confirm({ message: `Delete the rule "${r.name}"? Entries it already made stay.`, confirmLabel: "Delete", variant: "danger" }))) return;
     try { await finSend("DELETE", `/banking/rules/${r.id}`); await load(); } catch (err) { setError(errMsg(err)); }
   }
 

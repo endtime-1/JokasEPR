@@ -3,7 +3,7 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, FileUp } from "lucide-react";
-import { Spinner } from "../ui";
+import { Spinner, useConfirm } from "../ui";
 import { errMsg, finSend, today } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { PickedFile, readPickedFile } from "./fin-import-file";
@@ -33,6 +33,7 @@ const STATUS: Record<Row["status"], { text: string; cls: string }> = {
 };
 
 export function FinImportPage() {
+  const confirm = useConfirm();
   useFinHeader("Import from file", "Bring in customers, suppliers, items and opening balances from QuickBooks, Sage or Excel");
   const [kind, setKind] = useState<Kind>("customers");
   const [asAt, setAsAt] = useState("2026-12-31");
@@ -85,7 +86,7 @@ export function FinImportPage() {
   }
 
   async function commit() {
-    if (!window.confirm(`Book these opening balances as at ${asAt}? Posted entries cannot be deleted, only reversed.`)) return;
+    if (!(await confirm({ title: "Book opening balances", message: `Book these opening balances as at ${asAt}? Posted entries cannot be deleted, only reversed.`, confirmLabel: "Book them" }))) return;
     setBusy(true); setError("");
     try {
       setDone((await finSend<Done>("POST", "/import/opening/commit", body())).data);

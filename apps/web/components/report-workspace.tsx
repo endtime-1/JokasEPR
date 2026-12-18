@@ -9,6 +9,7 @@ import { ArrowLeft, Download, Save, Trash2, Upload } from "lucide-react";
 import { ApiEnvelope, apiFetch, apiFetchResponse } from "../lib/api";
 import { Book, WorkbookData, bookToWorkbook, cellCount, pack, unpack, workbookToExport } from "../lib/workbook";
 import type { EditorHandle } from "./workbook-editor";
+import { useConfirm } from "./ui";
 
 const Loading = () => <p className="p-4 text-sm font-semibold text-ink/50">Opening the spreadsheet…</p>;
 // next/dynamic does not pass a ref through, so it travels as an ordinary prop.
@@ -29,6 +30,7 @@ type Opened = { initial: WorkbookData; module: string; openSheet: number; notice
 const MAX_CELLS = 80_000;
 
 function List() {
+  const confirm = useConfirm();
   const [rows, setRows] = useState<Saved[] | null>(null);
   const [error, setError] = useState("");
 
@@ -59,7 +61,7 @@ function List() {
   }, []);
 
   async function remove(row: Saved) {
-    if (!window.confirm(`Delete the workspace "${row.name}"?`)) return;
+    if (!(await confirm({ message: `Delete the workspace "${row.name}"?`, confirmLabel: "Delete", variant: "danger" }))) return;
     try {
       await apiFetch(`/report-workspaces/${row.id}`, { method: "DELETE" });
       setRows((all) => all?.filter((r) => r.id !== row.id) ?? null);

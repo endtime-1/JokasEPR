@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FinBookSwitcher } from "./fin-book-switcher";
+import { useDocumentTitle } from "../../lib/use-document-title";
 import { BackToTop, MobileBar, NewMenu, QuickJump, SectionTabs, activeChild, sectionOf } from "./fin-nav";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -376,6 +377,8 @@ export function FinShell({ children }: { children: React.ReactNode }) {
 
   const items = visibleNav(profile);
   const section = sectionOf(items, pathname);
+  const currentTab = activeChild(section, pathname);
+  useDocumentTitle(currentTab && section && currentTab.label !== section.label ? `${currentTab.label} · ${section.label} · Finance` : section ? `${section.label} · Finance` : "Finance");
   const newItems = NEW_ITEMS.filter((n) => hasFinPermission(profile, n.permission));
 
   return (

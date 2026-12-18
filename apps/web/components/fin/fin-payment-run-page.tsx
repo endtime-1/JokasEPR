@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { downloadRowsAsCsv } from "../../lib/api";
 import { FormField } from "../form-field";
-import { Spinner } from "../ui";
+import { Spinner, useConfirm } from "../ui";
 import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { usePurchaseLookups } from "./fin-purchases-pages";
@@ -28,6 +28,7 @@ export function FinPaymentRunPage() {
 }
 
 function Body() {
+  const confirm = useConfirm();
   const canPay = useFinPermission("fin.purchases.post");
   const { moneyAccounts } = usePurchaseLookups();
   const [dueOn, setDueOn] = useState(today());
@@ -63,7 +64,7 @@ function Body() {
     e.preventDefault();
     if (!preview) return;
     const suppliers = preview.suppliers.map((s) => ({ contactId: s.contactId, billIds: s.bills.filter((b) => picked.has(b.id)).map((b) => b.id) })).filter((s) => s.billIds.length > 0);
-    if (!window.confirm(`Pay ${suppliers.length} supplier(s), ${n(chosenTotal)} in all? Each is recorded as its own payment.`)) return;
+    if (!(await confirm({ title: "Pay suppliers", message: `Pay ${suppliers.length} supplier(s), ${n(chosenTotal)} in all? Each is recorded as its own payment.`, confirmLabel: "Pay" }))) return;
     setBusy(true);
     setError("");
     try {

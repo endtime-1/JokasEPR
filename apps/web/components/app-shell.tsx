@@ -48,6 +48,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ApiEnvelope, apiFetch, clearAllCache } from "../lib/api";
+import { buildCrumbs, pageTitle } from "../lib/crumbs";
+import { useDocumentTitle } from "../lib/use-document-title";
 
 type NavItem = {
   href: string;
@@ -225,6 +227,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [recoveryKey, setRecoveryKey] = useState(0);
   const dataErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Where you are: the header shows it and the browser tab carries it, so many tabs stay tellable apart.
+  const crumbs = buildCrumbs(pathname, navGroups.flatMap((group) => group.items));
+  useDocumentTitle(pageTitle(crumbs));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -578,6 +584,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {apiDownBannerEl}
       {dataErrorToastEl}
+      <a
+        href="#main-content"
+        className="sr-only z-[200] rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      >
+        Skip to content
+      </a>
       <div className="min-h-screen bg-canvas text-ink lg:grid lg:grid-cols-[300px_1fr]">
       {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden"
@@ -634,15 +646,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand/10">
                   <Building2 aria-hidden className="h-3.5 w-3.5 text-brand" />
                 </div>
-                <div className="text-sm">
-                  <span className="font-semibold text-ink">
-                    {profile?.fullName
-                      ? (profile.roles?.[0] ?? "Admin")
-                      : "Loading…"}
-                  </span>
-                  <span className="mx-1.5 text-ink/30">/</span>
-                  <span className="text-ink/55">Live Agribusiness Management System</span>
-                </div>
+                <nav aria-label="You are here" className="min-w-0 text-sm">
+                  <ol className="flex min-w-0 items-center">
+                    <li className="shrink-0">
+                      <Link href="/dashboard" className="font-semibold text-ink hover:text-brand">Akoko</Link>
+                    </li>
+                    {crumbs.map((crumb, index) => (
+                      <li key={crumb.href} className="flex min-w-0 items-center">
+                        <ChevronRight aria-hidden className="mx-1.5 h-3.5 w-3.5 shrink-0 text-ink/30" />
+                        {index === crumbs.length - 1 ? (
+                          <span aria-current="page" className="truncate font-medium text-ink/70">{crumb.label}</span>
+                        ) : (
+                          <Link href={crumb.href} className="truncate text-ink/55 hover:text-brand">{crumb.label}</Link>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
               </div>
             </div>
 
@@ -672,7 +692,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="px-5 py-7 lg:px-8">
+        <main id="main-content" tabIndex={-1} className="px-5 py-7 outline-none lg:px-8">
           {pageAuthorized ? (
             <Fragment key={recoveryKey}>{children}</Fragment>
           ) : (

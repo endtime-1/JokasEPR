@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { downloadRowsAsCsv } from "../../lib/api";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { FinAccount, amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { useFinHeader } from "./fin-shell";
@@ -17,6 +17,7 @@ const th = "px-3 py-3 text-xs uppercase tracking-wide text-ink/50";
 const num = "px-3 py-2 text-right tabular-nums";
 
 export function FinAssetsPage() {
+  const confirm = useConfirm();
   useFinHeader("Fixed assets", "Buildings, machines, vehicles and equipment, and their depreciation");
   const canPost = useFinPermission("fin.accounting.post");
   const canVoid = useFinPermission("fin.accounting.void");
@@ -102,7 +103,7 @@ export function FinAssetsPage() {
                         canPost && (
                           <>
                             <button className="underline" onClick={() => setSelling(a)}>Sell or scrap</button>
-                            {!a.lastPeriod && <button className="ml-2 underline" onClick={() => window.confirm(`Remove ${a.name}? Only for an entry made by mistake.`) && void act(async () => { await finSend("DELETE", `/assets/${a.id}`); return "Removed."; })}>Remove</button>}
+                            {!a.lastPeriod && <button className="ml-2 underline" onClick={async () => (await confirm({ message: `Remove ${a.name}? Only for an entry made by mistake.`, confirmLabel: "Remove", variant: "danger" })) && void act(async () => { await finSend("DELETE", `/assets/${a.id}`); return "Removed."; })}>Remove</button>}
                           </>
                         )
                       )}

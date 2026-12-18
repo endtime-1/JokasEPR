@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plug, RefreshCw } from "lucide-react";
 import { FormField } from "../form-field";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { errMsg, finGet, finSend, useFinPermission } from "./fin-api";
 import { ErrorNote, FinGuard } from "./fin-common";
 import { Pager, usePaged } from "./fin-banking-parts";
@@ -58,6 +58,7 @@ export function FinIntegrationsSettingsPage() {
 }
 
 function LinkCard({ link, canEdit, onChanged }: { link: LinkInfo; canEdit: boolean; onChanged: () => void }) {
+  const confirm = useConfirm();
   const { income, taxCodes } = useSalesLookups();
   const [tax, setTax] = useState(link.defaultTaxCodeId ?? "");
   const [account, setAccount] = useState(link.defaultAccountId ?? "");
@@ -103,9 +104,10 @@ function LinkCard({ link, canEdit, onChanged }: { link: LinkInfo; canEdit: boole
         </div>
         <label className={`flex shrink-0 items-center gap-2 text-sm font-semibold ${link.available && canEdit ? "" : "opacity-50"}`}>
           <input type="checkbox" className="h-5 w-5" checked={link.enabled} disabled={!link.available || !canEdit || busy === "toggle"}
-            onChange={(e) => {
-              if (e.target.checked && !window.confirm("Switch this link on? From now on, newly approved orders will appear as DRAFT invoices for you to review. Orders approved before now are not imported.")) return;
-              void save({ enabled: e.target.checked }, "toggle");
+            onChange={async (e) => {
+              const turnOn = e.target.checked;
+              if (turnOn && !(await confirm({ title: "Switch this link on", confirmLabel: "Switch on", message: "Switch this link on? From now on, newly approved orders will appear as DRAFT invoices for you to review. Orders approved before now are not imported." }))) return;
+              void save({ enabled: turnOn }, "toggle");
             }} />
           {link.enabled ? "ON" : "OFF"}
         </label>

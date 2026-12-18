@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { FinAccount, amount, errMsg, finGet, finSend, useFinPermission } from "./fin-api";
 import { CostCentreField } from "./fin-cost-centre-ui";
 import { ErrorNote, FinGuard } from "./fin-common";
@@ -68,6 +68,7 @@ const bulkKind = (i: Item): BulkKind | null =>
 const ORDER: BulkKind[] = ["sales", "payments", "cash"];
 
 export function FinInboxPage() {
+  const confirm = useConfirm();
   useFinHeader("Approval inbox", "Money recorded elsewhere in the system, waiting for the accountant");
   const canDecide = useFinPermission("fin.accounting.post");
   const [filter, setFilter] = useState<string>("PENDING");
@@ -203,7 +204,7 @@ export function FinInboxPage() {
                 </select>
               </label>
             )}
-            <button className="app-button-primary" disabled={!!posting || chosen.length === 0 || (needsMoney && !moneyId)} onClick={() => window.confirm(`Post ${chosen.length} item(s), total ${amount(chosen.reduce((n, i) => n + Math.round(i.amount * 100), 0) / 100)}, to the books?`) && void postMany(chosen)}>
+            <button className="app-button-primary" disabled={!!posting || chosen.length === 0 || (needsMoney && !moneyId)} onClick={async () => (await confirm({ title: "Post to the books", confirmLabel: "Post", message: `Post ${chosen.length} item(s), total ${amount(chosen.reduce((n, i) => n + Math.round(i.amount * 100), 0) / 100)}, to the books?` })) && void postMany(chosen)}>
               Accept selected ({chosen.length})
             </button>
             {posting && <span className="text-sm text-ink/60">{posting}</span>}

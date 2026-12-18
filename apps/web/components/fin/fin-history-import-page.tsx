@@ -3,7 +3,7 @@
 import { ChangeEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, FileUp } from "lucide-react";
-import { Spinner } from "../ui";
+import { Spinner, useConfirm } from "../ui";
 import { errMsg, finSend } from "./fin-api";
 import { FinGuard } from "./fin-common";
 import { PickedFile, readPickedFile } from "./fin-import-file";
@@ -25,6 +25,7 @@ const STATUS: Record<Row["status"], { text: string; cls: string }> = {
 };
 
 export function FinHistoryImportPage() {
+  const confirm = useConfirm();
   useFinHeader("Import past transactions", "Bring in your old transactions from a QuickBooks, Sage or Excel journal");
   const [file, setFile] = useState<PickedFile | null>(null);
   const [from, setFrom] = useState("");
@@ -68,7 +69,7 @@ export function FinHistoryImportPage() {
 
   async function commit() {
     if (!preview) return;
-    if (!window.confirm(`Book ${preview.counts.ready} past transactions? Posted entries cannot be deleted, only reversed.`)) return;
+    if (!(await confirm({ title: "Book past transactions", message: `Book ${preview.counts.ready} past transactions? Posted entries cannot be deleted, only reversed.`, confirmLabel: "Book them" }))) return;
     setBusy(true); setError("");
     try {
       setDone((await finSend<Done>("POST", "/import/history/commit", body())).data);

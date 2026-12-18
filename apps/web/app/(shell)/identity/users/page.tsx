@@ -7,6 +7,7 @@ import { FormField } from "../../../../components/form-field";
 import { ApiEnvelope, apiFetch, getCachedFirst } from "../../../../lib/api";
 import { useAuth } from "../../../../components/auth-context";
 import { useApiRecovery } from "../../../../lib/use-api-recovery";
+import { useConfirm } from "../../../../components/ui";
 
 type Role = {
   id: string;
@@ -93,6 +94,7 @@ function CheckboxList({
 }
 
 export default function UsersPage() {
+  const confirm = useConfirm();
   // H-WEB-4: reset-password and delete render for anyone who can view this
   // page, even without identity.manage — the server independently enforces
   // the real permission on both actions regardless of what the page shows,
@@ -320,7 +322,7 @@ export default function UsersPage() {
   }
 
   async function resetTwoFactor(user: UserRow) {
-    if (!window.confirm("Switch off two-step sign-in for " + user.fullName + "? They can set it up again from their profile.")) return;
+    if (!(await confirm({ title: "Switch off two-step sign-in", message: "Switch off two-step sign-in for " + user.fullName + "? They can set it up again from their profile.", confirmLabel: "Switch off", variant: "danger" }))) return;
     setError("");
     try {
       await apiFetch("/auth/2fa/reset/" + user.id, { method: "POST" });

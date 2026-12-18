@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Link2 } from "lucide-react";
 import { errMsg, finGet, finSend, useFinPermission } from "./fin-api";
+import { useConfirm } from "../ui";
 
 type Status = { enabled: boolean; link: string | null };
 
 /** On a customer's record: switch their portal link on or off, copy it, or replace it (the old one stops working at once). */
 export function PortalSection({ contactId, phone }: { contactId: string; phone: string | null }) {
+  const confirm = useConfirm();
   const canEdit = useFinPermission("fin.sales.create");
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
@@ -54,7 +56,7 @@ export function PortalSection({ contactId, phone }: { contactId: string; phone: 
           <div className="flex flex-wrap gap-3">
             <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline" onClick={() => void copy()}><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy link"}</button>
             {phone && <a className="text-xs font-semibold text-brand hover:underline" href={wa} target="_blank" rel="noreferrer">Send on WhatsApp</a>}
-            {canEdit && <button type="button" className="text-xs font-semibold text-ink/70 hover:underline" disabled={busy} onClick={() => { if (window.confirm("Make a new link? The old one will stop working straight away.")) void run(() => finSend<Status>("POST", `/sales/portal/${contactId}/new-link`)); }}>Make a new link</button>}
+            {canEdit && <button type="button" className="text-xs font-semibold text-ink/70 hover:underline" disabled={busy} onClick={async () => { if (await confirm({ title: "Make a new link", message: "Make a new link? The old one will stop working straight away.", confirmLabel: "Make a new link", variant: "danger" })) void run(() => finSend<Status>("POST", `/sales/portal/${contactId}/new-link`)); }}>Make a new link</button>}
             {canEdit && <button type="button" className="text-xs font-semibold text-red-600 hover:underline" disabled={busy} onClick={() => void run(() => finSend<Status>("PUT", `/sales/portal/${contactId}`, { enabled: false }))}>Switch off</button>}
           </div>
         </div>

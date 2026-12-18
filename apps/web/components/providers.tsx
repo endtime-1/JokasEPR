@@ -2,12 +2,14 @@
 
 import type { ReactNode } from "react";
 import { AuthProvider } from "./auth-context";
-import { ToastProvider } from "./ui";
+import { ConfirmProvider, ToastProvider } from "./ui";
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
-      <AuthProvider>{children}</AuthProvider>
+      <ConfirmProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </ConfirmProvider>
     </ToastProvider>
   );
 }

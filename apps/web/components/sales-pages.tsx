@@ -11,7 +11,7 @@ import {
 import { ApiEnvelope, apiFetch, downloadReport, getCached, getCachedFirst, hasCached, invalidateCache } from "../lib/api";
 import { groupByFeedForm } from "../lib/feed";
 import { DataTable } from "./data-table";
-import { ConfirmModal, EmptyState, Modal, StatusBadge } from "./ui";
+import { ConfirmModal, EmptyState, Modal, StatusBadge, useConfirm } from "./ui";
 import { SalesNav } from "./module-navs";
 import { useApiRecovery } from "../lib/use-api-recovery";
 import { useLatestRequest } from "../lib/use-latest-request";
@@ -952,6 +952,7 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
 const orderStatusLabel = (s: string) => ORDER_STATUS_LABEL[s] ?? s.replace(/_/g, " ");
 
 export function OrdersPage({ create = false }: { create?: boolean }) {
+  const confirm = useConfirm();
   const { opts, optionsError } = useSalesOptions();
   const router = useRouter();
   const [rows, setRows] = useState<SalesOrder[]>(() => getCachedFirst<ApiEnvelope<SalesOrder[]>>("/sales/orders")?.data ?? []);
@@ -1081,7 +1082,7 @@ export function OrdersPage({ create = false }: { create?: boolean }) {
   }
 
   async function cancelOrder(id: string) {
-    if (!window.confirm("Cancel this sales order? This cannot be undone.")) return;
+    if (!(await confirm({ message: "Cancel this sales order? This cannot be undone.", confirmLabel: "Cancel order", variant: "danger" }))) return;
     setError(""); setRaiseMsg(""); setShortage(null); setBusyId(id);
     try {
       await apiFetch(`/sales/orders/${id}/cancel`, { method: "PATCH" });

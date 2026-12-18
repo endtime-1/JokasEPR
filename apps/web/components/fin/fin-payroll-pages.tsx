@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Download, Printer, Trash2 } from "lucide-react";
 import { downloadRowsAsCsv } from "../../lib/api";
-import { Badge, Modal, Spinner } from "../ui";
+import { Badge, Modal, Spinner, useConfirm } from "../ui";
 import { amount, errMsg, finGet, finSend, today, useFinPermission } from "./fin-api";
 import { CostCentreCell, useCostCentres } from "./fin-cost-centre-ui";
 import { ErrorNote, FinGuard } from "./fin-common";
@@ -109,6 +109,7 @@ export function FinPayrollPage() {
 type Action = { kind: "pay" | "PAYE" | "SSNIT" | "void" };
 
 export function FinPayRunPage({ runId }: { runId: string }) {
+  const confirm = useConfirm();
   const canEdit = useFinPermission("fin.payroll.create");
   const canApprove = useFinPermission("fin.payroll.approve");
   const canPost = useFinPermission("fin.payroll.post");
@@ -185,8 +186,8 @@ export function FinPayRunPage({ runId }: { runId: string }) {
           {run && <Badge variant={tone[run.status]}>{run.status.toLowerCase()}</Badge>}
           <div className="flex-1" />
           {live && <button className="app-button-secondary" onClick={bankFile}><Download className="h-4 w-4" aria-hidden /> Bank file</button>}
-          {draft && canEdit && <button className="app-button-secondary" disabled={busy} onClick={() => window.confirm("Delete this draft pay run?") && act(async () => { await finSend("DELETE", `/payroll/runs/${runId}`); window.location.assign("/fin/payroll"); })}>Delete draft</button>}
-          {draft && canApprove && <button className="app-button-primary" disabled={busy} onClick={() => window.confirm("Approve and post this payroll to the books?") && act(() => finSend("POST", `/payroll/runs/${runId}/approve`))}>Approve</button>}
+          {draft && canEdit && <button className="app-button-secondary" disabled={busy} onClick={async () => (await confirm({ message: "Delete this draft pay run?", confirmLabel: "Delete", variant: "danger" })) && act(async () => { await finSend("DELETE", `/payroll/runs/${runId}`); window.location.assign("/fin/payroll"); })}>Delete draft</button>}
+          {draft && canApprove && <button className="app-button-primary" disabled={busy} onClick={async () => (await confirm({ title: "Approve payroll", message: "Approve and post this payroll to the books?", confirmLabel: "Approve and post" })) && act(() => finSend("POST", `/payroll/runs/${runId}/approve`))}>Approve</button>}
           {run?.status === "APPROVED" && canPost && <button className="app-button-primary" onClick={() => setAction({ kind: "pay" })}>Record salaries paid</button>}
           {live && canPost && !run?.payeSent && !!run?.totals.paye && <button className="app-button-secondary" onClick={() => setAction({ kind: "PAYE" })}>Record PAYE sent</button>}
           {live && canPost && !run?.ssnitSent && <button className="app-button-secondary" onClick={() => setAction({ kind: "SSNIT" })}>Record SSNIT sent</button>}
@@ -236,7 +237,7 @@ export function FinPayRunPage({ runId }: { runId: string }) {
                       <td className={`${num} font-semibold`}>{amount(l.net)}</td>
                       <td className="px-3 py-2 text-right print:hidden">
                         <button className="text-xs underline" onClick={() => setSlip(l)}>Payslip</button>
-                        {draft && canEdit && <button className="ml-2 align-middle text-ink/40 hover:text-red-600" aria-label={`Leave out ${l.employeeName}`} onClick={() => window.confirm(`Leave ${l.employeeName} out of this month?`) && act(() => finSend("DELETE", `/payroll/runs/${runId}/lines/${l.id}`))}><Trash2 className="h-3.5 w-3.5" /></button>}
+                        {draft && canEdit && <button className="ml-2 align-middle text-ink/40 hover:text-red-600" aria-label={`Leave out ${l.employeeName}`} onClick={async () => (await confirm({ message: `Leave ${l.employeeName} out of this month?`, confirmLabel: "Leave out", variant: "danger" })) && act(() => finSend("DELETE", `/payroll/runs/${runId}/lines/${l.id}`))}><Trash2 className="h-3.5 w-3.5" /></button>}
                       </td>
                     </tr>
                   ))}

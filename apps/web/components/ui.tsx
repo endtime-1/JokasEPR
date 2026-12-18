@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -378,6 +379,8 @@ export function useToast() {
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   onClose,
@@ -392,15 +395,51 @@ export function Modal({
   size?: "sm" | "md" | "lg";
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      // Keep Tab inside the dialog, so the keyboard cannot wander onto the page behind it.
+      if (e.key === "Tab" && panelRef.current) {
+        const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+        if (items.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
+        const first = items[0]!;
+        const last = items[items.length - 1]!;
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || active === panelRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  // Move focus into the dialog when it opens, and give it back to the button that opened it when it closes.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const target = panel?.querySelector<HTMLElement>("[data-autofocus]") ?? panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
+    target?.focus();
+    return () => {
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -421,7 +460,7 @@ export function Modal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
@@ -431,10 +470,12 @@ export function Modal({
         aria-hidden
       />
       <div
-        className={`animate-slide-up relative flex max-h-[90vh] w-full ${widths[size]} flex-col rounded-xl border border-line bg-white shadow-modal`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`animate-slide-up relative flex max-h-[90vh] w-full ${widths[size]} flex-col rounded-xl border border-line bg-surface shadow-modal outline-none`}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-4">
-          <h3 id="modal-title" className="text-base font-bold text-ink">
+          <h3 id={titleId} className="text-base font-bold text-ink">
             {title}
           </h3>
           <button
@@ -476,13 +517,14 @@ export function ConfirmModal({
     <Modal open={open} onClose={onClose} title={title} size="sm">
       <p className="text-sm leading-relaxed text-ink/70">{message}</p>
       <div className="mt-5 flex justify-end gap-3">
-        <button className="app-button-secondary" onClick={onClose} disabled={loading}>
+        <button className="app-button-secondary" onClick={onClose} disabled={loading} {...(variant === "danger" ? { "data-autofocus": true } : {})}>
           Cancel
         </button>
         <button
           className={variant === "danger" ? "app-button-danger" : "app-button-primary"}
           onClick={onConfirm}
           disabled={loading}
+          {...(variant === "danger" ? {} : { "data-autofocus": true })}
         >
           {loading && <Spinner size="xs" />}
           {confirmLabel}
@@ -490,6 +532,57 @@ export function ConfirmModal({
       </div>
     </Modal>
   );
+}
+
+// ─── useConfirm ───────────────────────────────────────────────────────────────
+// One look for every "are you sure?", instead of the browser's own pop-up. Use it like this:
+//   const confirm = useConfirm();
+//   if (!(await confirm({ title: "Delete rule", message: "…", confirmLabel: "Delete", variant: "danger" }))) return;
+// A plain string works too: await confirm("Cancel this order?").
+
+export type ConfirmOptions = { title?: string; message: string; confirmLabel?: string; variant?: "danger" | "primary" };
+type ConfirmFn = (options: string | ConfirmOptions) => Promise<boolean>;
+
+// Outside a provider (a test, a stray page) fall back to the browser pop-up rather than doing nothing.
+const ConfirmContext = createContext<ConfirmFn>(async (options) => window.confirm(typeof options === "string" ? options : options.message));
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [pending, setPending] = useState<{ options: ConfirmOptions; resolve: (answer: boolean) => void } | null>(null);
+
+  const confirm = useCallback<ConfirmFn>(
+    (options) =>
+      new Promise<boolean>((resolve) => {
+        setPending((previous) => {
+          previous?.resolve(false); // a second question replaces the first, which counts as "no"
+          return { options: typeof options === "string" ? { message: options } : options, resolve };
+        });
+      }),
+    []
+  );
+
+  function answer(value: boolean) {
+    pending?.resolve(value);
+    setPending(null);
+  }
+
+  return (
+    <ConfirmContext.Provider value={confirm}>
+      {children}
+      <ConfirmModal
+        open={pending !== null}
+        onClose={() => answer(false)}
+        onConfirm={() => answer(true)}
+        title={pending?.options.title ?? "Please confirm"}
+        message={pending?.options.message ?? ""}
+        confirmLabel={pending?.options.confirmLabel ?? "Yes, go ahead"}
+        variant={pending?.options.variant ?? "primary"}
+      />
+    </ConfirmContext.Provider>
+  );
+}
+
+export function useConfirm(): ConfirmFn {
+  return useContext(ConfirmContext);
 }
 
 // ─── PageHeader ───────────────────────────────────────────────────────────────
