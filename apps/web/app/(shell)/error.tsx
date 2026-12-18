@@ -41,7 +41,7 @@ export default function ShellError({ error, reset }: { error: Error & { digest?:
         <button className="app-button-primary" onClick={() => (stale ? window.location.reload() : reset())}>
           {stale ? "Reload" : "Try again"}
         </button>
-        <Link href="/dashboard" className="app-button-secondary">Go to the dashboard</Link>
+        <Link href="/" className="app-button-secondary">Go to your start page</Link>
       </div>
     </div>
   );

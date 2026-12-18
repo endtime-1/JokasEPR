@@ -37,7 +37,7 @@ export default function LoginPage() {
           setCode("");
           return;
         }
-        window.location.href = "/dashboard";
+        window.location.href = "/"; // the front door sends each person to their own main page
         return;
       }
       if (!response.ok) {

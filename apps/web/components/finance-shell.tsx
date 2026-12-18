@@ -248,7 +248,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       {/* Back to main + user footer */}
       <div className="mt-3 space-y-0.5">
         <Link
-          href="/dashboard"
+          href="/"
           onClick={onNavigate}
           className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/45 transition hover:bg-white/[0.06] hover:text-white"
         >
@@ -395,7 +395,7 @@ export function FinanceShell({ children }: { children: React.ReactNode }) {
           </button>
 
           {/* Logo — mobile only */}
-          <Link href="/dashboard" className="flex items-center gap-2 lg:hidden">
+          <Link href="/" className="flex items-center gap-2 lg:hidden">
             <BrandLogo className="h-7 w-7 rounded-lg" />
           </Link>
 

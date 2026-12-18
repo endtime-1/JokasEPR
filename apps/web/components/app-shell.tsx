@@ -50,6 +50,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { ApiEnvelope, apiFetch, clearAllCache } from "../lib/api";
 import { buildCrumbs, pageTitle } from "../lib/crumbs";
+import { homeFor } from "../lib/home";
 import { useDocumentTitle } from "../lib/use-document-title";
 
 type NavItem = {
@@ -229,6 +230,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Where you are: the header shows it and the browser tab carries it, so many tabs stay tellable apart.
   const crumbs = buildCrumbs(pathname, navGroups.flatMap((group) => group.items));
   useDocumentTitle(pageTitle(crumbs));
+
+  useEffect(() => {
+    if (!ready || !profile || pathname !== "/dashboard") return;
+    if (!hasAccess(permissionForPath(pathname), profile.permissions ?? [], profile.hasGlobalAccess)) router.replace(homeFor(profile));
+  }, [ready, profile, pathname, router]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -529,7 +535,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {/* Brand */}
       <div className="mb-5 flex items-center gap-3 px-1">
-        <Link href="/dashboard" onClick={onNavigate} className="flex min-w-0 items-center gap-3">
+        <Link href="/" onClick={onNavigate} className="flex min-w-0 items-center gap-3">
           <div className="relative shrink-0">
             <BrandLogo className="h-11 w-11 rounded-xl shadow-lg shadow-brand/20" />
             <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-sidebar bg-emerald-400 shadow-sm" />
@@ -639,7 +645,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <nav aria-label="You are here" className="min-w-0 text-sm">
                   <ol className="flex min-w-0 items-center">
                     <li className="shrink-0">
-                      <Link href="/dashboard" className="font-semibold text-ink hover:text-brand">Akoko</Link>
+                      <Link href="/" className="font-semibold text-ink hover:text-brand">Akoko</Link>
                     </li>
                     {crumbs.map((crumb, index) => (
                       <li key={crumb.href} className="flex min-w-0 items-center">
@@ -685,6 +691,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main id="main-content" tabIndex={-1} className="px-5 py-7 outline-none lg:px-8">
           {pageAuthorized ? (
             <Fragment key={recoveryKey}>{children}</Fragment>
+          ) : pathname === "/dashboard" ? (
+            <div className="grid min-h-[60vh] place-items-center text-sm text-ink/50" role="status" aria-live="polite">Opening your page…</div>
           ) : (
             <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 rounded-2xl border border-line bg-white p-10 text-center">
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-red-50 text-red-500">
@@ -698,10 +706,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               </div>
               <Link
-                href="/profile"
+                href="/"
                 className="mt-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand/25 transition hover:bg-brand/90"
               >
-                Back to your profile
+                Go to your start page
               </Link>
             </div>
           )}
