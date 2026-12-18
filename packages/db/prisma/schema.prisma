@@ -9565,6 +9565,9 @@ model FinInboxItem {
   detail         String?   @db.VarChar(300)
   status         String    @default("PENDING") @db.VarChar(10)
   sourceGone     Boolean   @default(false)
+  // The record was changed where it was first entered after Finance saw it; the note says what changed.
+  sourceChanged    Boolean   @default(false)
+  sourceChangeNote String?   @db.VarChar(300)
   resultType     String?   @db.VarChar(20)
   resultId       String?   @db.VarChar(36)
   note           String?   @db.VarChar(300)

@@ -30,6 +30,11 @@ type Item = {
   enteredBy?: { name: string; at: string } | null;
   /** Days a waiting item has been waiting. */
   waitingDays?: number;
+  /** Changed where it was first entered after Finance saw it; the note says what changed. */
+  sourceChanged?: boolean;
+  sourceChangeNote?: string | null;
+  /** Entered and accepted by the same person. */
+  selfApproved?: boolean;
   resultType?: string | null;
   resultId?: string | null;
 };
@@ -248,10 +253,13 @@ export function FinInboxPage() {
               {i.enteredBy && <p className="text-xs text-ink/60">Entered by <span className="font-semibold text-ink/80">{i.enteredBy.name}</span> · {when(i.enteredBy.at)}</p>}
               {i.detail && <p className="text-xs text-ink/60">{i.detail}</p>}
               {i.note && <p className="text-xs text-ink/60">Note: {i.note}</p>}
+              {i.sourceChanged && i.sourceChangeNote && (i.status === "PENDING" || i.status === "ACCEPTED") && <p className="text-xs font-semibold text-red-700">{i.sourceChangeNote}{i.status === "ACCEPTED" ? " Check that the books still agree." : ""}</p>}
               {rowError[i.id] && <p className="text-xs font-semibold text-red-600" role="alert">{rowError[i.id]}</p>}
               {i.status === "ACCEPTED" && recordLink(i.resultType, i.resultId) && <Link className="text-xs font-semibold underline" href={recordLink(i.resultType, i.resultId)!.href}>{recordLink(i.resultType, i.resultId)!.label}</Link>}
               <div className="mt-1 flex flex-wrap gap-2">
                 {i.status === "PENDING" && (i.waitingDays ?? 0) >= WAITING_WARN_DAYS && <Badge variant="warning">Waiting {i.waitingDays} days</Badge>}
+                {i.sourceChanged && (i.status === "PENDING" || i.status === "ACCEPTED") && <Badge variant="danger">Changed where it was recorded</Badge>}
+                {i.selfApproved && <Badge variant="warning">Entered and accepted by the same person</Badge>}
                 {i.possibleDuplicate && <Badge variant="danger">Possible duplicate: same amount and day</Badge>}
                 {i.sourceGone && i.status === "ACCEPTED" && <Badge variant="danger">Cancelled at source after you accepted it: reverse it</Badge>}
               </div>

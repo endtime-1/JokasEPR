@@ -77,17 +77,42 @@ export class FinInboxService {
 
     // A record that has since been cancelled or removed at its source is withdrawn, or flagged if already accepted.
     const present = new Set(events.map((e) => `${e.source}:${e.sourceId}`));
-    const open = await this.prisma.finInboxItem.findMany({ where: { ownerCompanyId: owner, status: { in: ["PENDING", "ACCEPTED"] }, eventDate: { gte: since }, sourceGone: false }, select: { id: true, source: true, sourceId: true, status: true } });
+    const open = await this.prisma.finInboxItem.findMany({ where: { ownerCompanyId: owner, status: { in: ["PENDING", "ACCEPTED"] }, eventDate: { gte: since }, sourceGone: false }, select: { id: true, companyId: true, source: true, sourceId: true, sourceRef: true, status: true, amount: true, eventDate: true, sourceChanged: true, sourceChangeNote: true } });
     const gone = open.filter((i) => !present.has(`${i.source}:${i.sourceId}`));
     if (gone.length) {
       await this.prisma.finInboxItem.updateMany({ where: { id: { in: gone.filter((g) => g.status === "PENDING").map((g) => g.id) }, status: "PENDING" }, data: { status: "CANCELLED", sourceGone: true, note: "Cancelled or removed where it was recorded." } });
       await this.prisma.finInboxItem.updateMany({ where: { id: { in: gone.filter((g) => g.status === "ACCEPTED").map((g) => g.id) } }, data: { sourceGone: true } });
     }
-    return { added, cancelled: gone.length, needsGoLive: false };
+
+    // A record that is still there but was changed where it was first entered (its amount or its date) after Finance saw it.
+    // A waiting item is brought up to date. An accepted one keeps what was booked and is flagged, so the difference is looked at.
+    const now = new Map(events.map((e) => [`${e.source}:${e.sourceId}`, e]));
+    let changed = 0;
+    for (const item of open) {
+      const e = now.get(`${item.source}:${item.sourceId}`);
+      if (!e) continue;
+      const wasAmount = decimalToPesewas(item.amount);
+      const nowAmount = Math.round(Number(e.amount) * 100);
+      const wasDay = dayString(item.eventDate);
+      const nowDay = dayString(e.eventDate);
+      if (wasAmount === nowAmount && wasDay === nowDay) continue;
+      const parts: string[] = [];
+      if (wasAmount !== nowAmount) parts.push(`the amount ${pesewasToDecimal(wasAmount)} became ${pesewasToDecimal(nowAmount)}`);
+      if (wasDay !== nowDay) parts.push(`the date ${wasDay} became ${nowDay}`);
+      const note = `Changed where it was recorded: ${parts.join("; ")}.`.slice(0, 300);
+      if (item.sourceChanged && item.sourceChangeNote === note) continue; // already flagged for exactly this change
+      await this.prisma.finInboxItem.update({
+        where: { id: item.id },
+        data: item.status === "PENDING" ? { amount: pesewasToDecimal(nowAmount), eventDate: e.eventDate, sourceChanged: true, sourceChangeNote: note } : { sourceChanged: true, sourceChangeNote: note }
+      });
+      await this.audit.write({ companyId: item.companyId, area: "accounting", action: "SOURCE_CHANGED", entityType: "FinInboxItem", entityId: item.id, summary: `${item.sourceRef}: ${note}${item.status === "ACCEPTED" ? " It was already accepted into the books." : ""}` });
+      changed += 1;
+    }
+    return { added, cancelled: gone.length, changed, needsGoLive: false };
   }
 
   async list(companyId: string, status: string) {
-    const where = status === "ALL" ? { companyId } : status === "ATTENTION" ? { companyId, OR: [{ sourceGone: true, status: "ACCEPTED" }, { status: "WORKING" }] } : { companyId, status };
+    const where = status === "ALL" ? { companyId } : status === "ATTENTION" ? { companyId, OR: [{ sourceGone: true, status: "ACCEPTED" }, { status: "WORKING" }, { sourceChanged: true, status: { in: ["PENDING", "ACCEPTED"] } }] } : { companyId, status };
     const items = await this.prisma.finInboxItem.findMany({ where, orderBy: [{ eventDate: "asc" }, { createdAt: "asc" }], take: 500 });
     // Two entries of the same kind, amount and day may be one payment typed in twice.
     const key = (i: Item) => i.source === "SALES_INVOICE" ? `S|${i.id}` : `${i.kind === "SALE" ? "CUSTOMER_PAYMENT" : i.kind === "SUPPLIER_PAYMENT" ? "EXPENSE" : i.kind}|${dayString(i.eventDate)}|${decimalToPesewas(i.amount)}`;
@@ -98,13 +123,15 @@ export class FinInboxService {
     // Who typed each record into the rest of the system, and how long a pending one has waited for the accountant.
     const origins = items.length ? await readOrigins(this.prisma, items[0]!.ownerCompanyId, items) : new Map();
     const now = Date.now();
+    // Entered and accepted by the same person: legitimate in a small team, but the kind of thing an auditor asks about.
+    const originUser = (i: { source: string; sourceId: string }) => origins.get(`${i.source}:${i.sourceId}`)?.userId ?? null;
     const enteredBy = (i: { source: string; sourceId: string }) => {
       const o = origins.get(`${i.source}:${i.sourceId}`);
       return o ? { name: o.userId ? o.name ?? "A user who has since been removed" : "Not recorded", at: o.at.toISOString() } : null;
     };
     return {
       pending,
-      items: items.map((i) => ({ enteredBy: enteredBy(i), waitingDays: i.status === "PENDING" ? Math.floor((now - i.createdAt.getTime()) / 86_400_000) : 0, id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, resultType: i.resultType, resultId: i.resultId, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
+      items: items.map((i) => ({ enteredBy: enteredBy(i), sourceChanged: i.sourceChanged, sourceChangeNote: i.sourceChangeNote, selfApproved: i.status === "ACCEPTED" && !!originUser(i) && originUser(i) === i.decidedById, waitingDays: i.status === "PENDING" ? Math.floor((now - i.createdAt.getTime()) / 86_400_000) : 0, id: i.id, kind: i.kind, source: i.source, sourceRef: i.sourceRef, eventDate: dayString(i.eventDate), partyName: i.partyName, amount: pesewasToNumber(decimalToPesewas(i.amount)), method: i.method, detail: i.detail, status: i.status, sourceGone: i.sourceGone, note: i.note, resultType: i.resultType, resultId: i.resultId, possibleDuplicate: i.status === "PENDING" && (counts.get(key(i)) ?? 0) > 1 }))
     };
   }
 

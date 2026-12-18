@@ -153,6 +153,50 @@ maybe("finance v2 approval inbox (real database)", () => {
     await expect(inbox.trail(randomUUID(), item.id)).rejects.toThrow(/not in this company/);
   });
 
+  it("notices a record changed where it was entered: a waiting item is brought up to date, an accepted one is flagged", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const waiting = await find(c.companyId, "PMT-1");
+    expect(waiting.sourceChanged).toBe(false);
+    const row = other.payment.find((r) => r.id === c.paymentId)!;
+
+    row.amount = "5000.00"; // typed 500, later changed to 5000 in the sales module
+    expect((await inbox.sync(c.companyId)).changed).toBe(1);
+    expect((await inbox.sync(c.companyId)).changed).toBe(0); // the same change is not reported twice
+    const now = await find(c.companyId, "PMT-1");
+    expect(now).toMatchObject({ amount: 5000, sourceChanged: true });
+    expect(now.sourceChangeNote).toMatch(/500\.00 became 5000\.00/);
+    expect((await inbox.list(c.companyId, "ATTENTION")).items.map((i) => i.sourceRef)).toContain("PMT-1");
+
+    // accepted at 5000, then changed again: what was booked stays, and the difference is flagged
+    await inbox.accept(c.companyId, user, waiting.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") }, meta);
+    row.amount = "7000.00";
+    expect((await inbox.sync(c.companyId)).changed).toBe(1);
+    const after = await find(c.companyId, "PMT-1");
+    expect(after).toMatchObject({ status: "ACCEPTED", amount: 5000, sourceChanged: true });
+    expect(after.sourceChangeNote).toMatch(/5000\.00 became 7000\.00/);
+    expect(await balance(c.companyId, "4500")).toBe(-5000);
+
+    const trail = await inbox.trail(c.companyId, waiting.id);
+    const flagged = trail.entries.filter((e) => e.action === "SOURCE_CHANGED");
+    expect(flagged).toHaveLength(2);
+    expect(flagged[1]!.summary).toMatch(/already accepted into the books/);
+    expect(flagged[0]!.who).toBe("The system");
+    row.amount = "500.00"; // put back for other tests
+  });
+
+  it("flags an item that was entered and accepted by the same person", async () => {
+    const c = await build();
+    await inbox.sync(c.companyId);
+    const sale = await find(c.companyId, "PMT-1");
+    const fuel = await find(c.companyId, "EXP-7");
+    expect(sale.selfApproved).toBe(false); // not decided yet
+    await inbox.accept(c.companyId, "u-ama", sale.id, { action: "INCOME", paymentAccountId: c.bank.id, accountId: await c.acc("4500") }, meta);
+    await inbox.accept(c.companyId, user, fuel.id, { action: "EXPENSE", paymentAccountId: c.bank.id, accountId: await c.acc("6320") }, meta);
+    expect((await find(c.companyId, "PMT-1")).selfApproved).toBe(true);
+    expect((await find(c.companyId, "EXP-7")).selfApproved).toBe(false);
+  });
+
   it("accepts into the books once, and rejects or marks as recorded without posting", async () => {
     const c = await build();
     await inbox.sync(c.companyId);
