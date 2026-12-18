@@ -231,10 +231,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const crumbs = buildCrumbs(pathname, navGroups.flatMap((group) => group.items));
   useDocumentTitle(pageTitle(crumbs));
 
+  // Two-step sign-in is required of their role: while there is time, a reminder (below); once time has run out, only the profile page,
+  // where it is set up. The server enforces it for every route; this just takes the person to the right place.
+  const mustSetUpTwoFactor = !!profile?.twoFactor?.enforced && !profile.twoFactor.enabled;
   useEffect(() => {
-    if (!ready || !profile || pathname !== "/dashboard") return;
+    if (ready && mustSetUpTwoFactor && pathname !== "/profile") router.replace("/profile");
+  }, [ready, mustSetUpTwoFactor, pathname, router]);
+  useEffect(() => {
+    const go = () => router.replace("/profile");
+    window.addEventListener("auth:two-factor-required", go);
+    return () => window.removeEventListener("auth:two-factor-required", go);
+  }, [router]);
+
+  useEffect(() => {
+    if (!ready || !profile || pathname !== "/dashboard" || mustSetUpTwoFactor) return;
     if (!hasAccess(permissionForPath(pathname), profile.permissions ?? [], profile.hasGlobalAccess)) router.replace(homeFor(profile));
-  }, [ready, profile, pathname, router]);
+  }, [ready, profile, pathname, router, mustSetUpTwoFactor]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -580,6 +592,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {apiDownBannerEl}
       {dataErrorToastEl}
+      {profile?.twoFactor?.required && !profile.twoFactor.enabled && (
+        <div role="status" className={`px-4 py-2 text-center text-sm font-semibold ${profile.twoFactor.enforced ? "bg-red-600 text-white" : "bg-amber-100 text-amber-900"}`}>
+          {profile.twoFactor.enforced
+            ? "Your role must use two-step sign-in. Set it up below to carry on."
+            : `Your role must use two-step sign-in. Please set it up${profile.twoFactor.deadline ? ` by ${new Date(profile.twoFactor.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}. `}
+          {!profile.twoFactor.enforced && <Link href="/profile" className="underline">Set it up now</Link>}
+        </div>
+      )}
       <a
         href="#main-content"
         className="sr-only z-[200] rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3"

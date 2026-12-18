@@ -16,6 +16,8 @@ type Profile = {
   hasGlobalAccess: boolean;
   /** The currency this company keeps its money in. */
   currency?: string;
+  /** Where this person stands on two-step sign-in, when their role must use it. */
+  twoFactor?: { required: boolean; enabled: boolean; deadline: string | null; enforced: boolean };
 };
 
 type AuthContextValue = {

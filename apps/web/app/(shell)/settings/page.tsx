@@ -5,6 +5,7 @@ import { Bot, Building2, ChevronRight, Egg, HardDrive, Package, Pencil, Plus, Re
 import Link from "next/link";
 import { ApiEnvelope, apiFetch, getCachedFirst, hasCached } from "../../../lib/api";
 import { ConfirmModal } from "../../../components/ui";
+import { SecuritySettingsCard } from "../../../components/security-settings";
 import { useApiRecovery } from "../../../lib/use-api-recovery";
 import { currencyCode } from "../../../lib/money";
 
@@ -585,6 +586,8 @@ export default function SettingsPage() {
               <button className="app-button-primary w-max" onClick={() => save("sales-settings", () => apiFetch("/settings/system/sales", { method: "PUT", body: JSON.stringify(settings["sales.settings"]) }), "Sales settings saved.")}>Save sales settings</button>
             </div>
           </SettingCard>
+
+          <SecuritySettingsCard />
         </div>
       </div>
 

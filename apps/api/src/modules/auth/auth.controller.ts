@@ -85,21 +85,21 @@ export class AuthController {
   @Post("2fa/enable")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   twoFactorEnable(@CurrentUser() user: AuthenticatedUser, @Body() dto: EnableTwoFactorDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return this.twoFactor.enable(user, dto.code, { ipAddress, userAgent }).then((data) => ({ data }));
+    return this.twoFactor.enable(user, dto.code, { ipAddress, userAgent }).then((data) => { this.authService.clearProfileCache(user.id); return { data }; });
   }
 
   @UseGuards(JwtAuthGuard)
   @Post("2fa/disable")
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   twoFactorDisable(@CurrentUser() user: AuthenticatedUser, @Body() dto: DisableTwoFactorDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return this.twoFactor.disable(user, dto.password, dto.code, { ipAddress, userAgent }).then((data) => ({ data }));
+    return this.twoFactor.disable(user, dto.password, dto.code, { ipAddress, userAgent }).then((data) => { this.authService.clearProfileCache(user.id); return { data }; });
   }
 
   /** For a lost phone: a user manager switches it off for someone else. */
   @UseGuards(JwtAuthGuard)
   @Post("2fa/reset/:userId")
   twoFactorReset(@CurrentUser() user: AuthenticatedUser, @Param("userId", ParseUUIDPipe) userId: string, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
-    return this.twoFactor.adminReset(user, userId, { ipAddress, userAgent }).then((data) => ({ data }));
+    return this.twoFactor.adminReset(user, userId, { ipAddress, userAgent }).then((data) => { this.authService.clearProfileCache(userId); return { data }; });
   }
 
   @Public()

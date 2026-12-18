@@ -228,3 +228,10 @@ export class ProductListQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
 }
+
+export class SecuritySettingsDto {
+  /** Names of the roles whose people must use two-step sign-in. Empty means nobody is required to. */
+  @IsArray() @IsString({ each: true }) @MaxLength(80, { each: true }) twoFactorRoles!: string[];
+  /** How many days people have to set it up before they are held at the setup page. */
+  @IsInt() @Min(0) @Max(30) graceDays!: number;
+}

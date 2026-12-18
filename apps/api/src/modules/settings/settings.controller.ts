@@ -28,6 +28,7 @@ import {
   ProductListQueryDto,
   TaxSettingsDto,
   SalesSettingsDto,
+  SecuritySettingsDto,
   UpdateCompanyProfileDto,
   UpdateProductDto,
   UserAccessSettingsDto
@@ -252,6 +253,16 @@ export class SettingsController {
   @Put("system/user-access")
   updateUserAccess(@CurrentUser() user: AuthenticatedUser, @Body() dto: UserAccessSettingsDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
     return this.settings.updateUserAccess(user, dto, ctx(ipAddress, userAgent));
+  }
+
+  @Get("system/security")
+  security(@CurrentUser() user: AuthenticatedUser) {
+    return this.settings.security(user);
+  }
+
+  @Put("system/security")
+  updateSecurity(@CurrentUser() user: AuthenticatedUser, @Body() dto: SecuritySettingsDto, @Ip() ipAddress: string, @Headers("user-agent") userAgent?: string) {
+    return this.settings.updateSecurity(user, dto, ctx(ipAddress, userAgent));
   }
 
   @Put("system/sales")

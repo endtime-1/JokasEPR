@@ -10,6 +10,10 @@ import { ChangePasswordDto } from "./dto/change-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { withTimeout } from "../../common/with-timeout";
 import { TwoFactorService } from "./two-factor.service";
+import { DEFAULT_POLICY, TwoFactorPolicy, TwoFactorStatus, evaluateTwoFactor, readPolicy } from "./two-factor-policy";
+
+/** The signed-in person as the API sees them, with where they stand on two-step sign-in. */
+export type ProfileWithTwoFactor = AuthenticatedUser & { twoFactor?: TwoFactorStatus };
 
 type RequestContext = {
   ipAddress?: string;
@@ -34,7 +38,23 @@ const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 min — well inside the 15-min 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
-  private readonly profileCache = new Map<string, { profile: AuthenticatedUser; expiresAt: number }>();
+  private readonly profileCache = new Map<string, { profile: ProfileWithTwoFactor; expiresAt: number }>();
+  private readonly policyCache = new Map<string, { policy: TwoFactorPolicy; expiresAt: number }>();
+
+  /** The company's two-step rule. Cached for a minute. If it cannot be read, there is no rule: a database hiccup must never lock people out. */
+  async twoFactorPolicy(companyId: string): Promise<TwoFactorPolicy> {
+    const hit = this.policyCache.get(companyId);
+    if (hit && hit.expiresAt > Date.now()) return hit.policy;
+    let policy = DEFAULT_POLICY;
+    try {
+      const row = await this.prisma.systemSetting.findFirst({ where: { companyId, key: "security.settings", deletedAt: null }, select: { value: true } });
+      policy = readPolicy(row?.value);
+    } catch {
+      // keep the default (no rule)
+    }
+    this.policyCache.set(companyId, { policy, expiresAt: Date.now() + 60_000 });
+    return policy;
+  }
   private readonly currencyCache = new Map<string, { code: string; expiresAt: number }>();
 
   /**
@@ -287,7 +307,7 @@ export class AuthService {
     this.profileCache.delete(userId);
   }
 
-  async buildProfile(userId: string): Promise<AuthenticatedUser> {
+  async buildProfile(userId: string): Promise<ProfileWithTwoFactor> {
     const cached = this.profileCache.get(userId);
     if (cached && cached.expiresAt > Date.now()) return cached.profile;
 
@@ -327,7 +347,8 @@ export class AuthService {
     );
     const hasGlobalAccess = roles.includes("SUPER_ADMIN") || roles.includes("CEO");
 
-    const profile: AuthenticatedUser = {
+    const twoFactor = evaluateTwoFactor(await this.twoFactorPolicy(user.companyId), user.roles.map((item) => item.role.name), !!user.totpEnabledAt);
+    const profile: ProfileWithTwoFactor = {
       id: user.id,
       companyId: user.companyId,
       email: user.email,
@@ -338,7 +359,8 @@ export class AuthService {
       farmIds: user.farmAccesses.map((access) => access.farmId),
       warehouseIds: user.warehouseAccesses.map((access) => access.warehouseId),
       productionSiteIds: user.productionSiteAccess.map((access) => access.productionSiteId),
-      hasGlobalAccess
+      hasGlobalAccess,
+      twoFactor
     };
     if (this.profileCache.size >= this.PROFILE_CACHE_MAX) {
       // Map iterates in insertion order — evict the oldest entry

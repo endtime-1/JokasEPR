@@ -301,6 +301,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit & { quiet?: b
       signalSessionExpired();
     }
     const errText = await response.text();
+    // Their role must use two-step sign-in and the time to set it up has run out: take them to where they can do it.
+    if (response.status === 403 && errText.includes("TWO_FACTOR_SETUP_REQUIRED") && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("auth:two-factor-required"));
+    }
     // For failed GET requests that aren't auth/permission/not-found errors,
     // fire api:data-error so the shell can show a "failed to load" toast.
     // Transient errors (502/503/504) are already handled by api:unavailable.

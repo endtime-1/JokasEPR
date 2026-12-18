@@ -22,8 +22,10 @@ import {
   TaxSettingsDto,
   UpdateCompanyProfileDto,
   UpdateProductDto,
-  UserAccessSettingsDto
+  UserAccessSettingsDto,
+  SecuritySettingsDto
 } from "./dto/settings.dto";
+import { evaluateTwoFactor, nextStartedAt, readPolicy } from "../auth/two-factor-policy";
 import { ProductStatus, ProductType } from "@prisma/client";
 import { UpdateNotificationConfigDto } from "../notifications/dto/notifications.dto";
 
@@ -36,6 +38,7 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   "feed.types": { values: ["CHICK_MASH", "GROWER_MASH", "LAYER_MASH", "BROILER_STARTER", "BROILER_FINISHER", "BREEDER_FEED", "CONCENTRATE", "CUSTOM_FEED", "BROILER_STARTER_MASH", "BROILER_STARTER_CONCENTRATE", "BROILER_FINISHER_MASH", "BROILER_FINISHER_CONCENTRATE", "SUPER_CHICKS_CONCENTRATE", "SUPER_CHICKS_MASH", "CHICKS_STARTER_MASH", "CHICKS_STARTER_CONCENTRATE", "DEVELOPER_MASH", "DEVELOPER_CONCENTRATE", "PRE_LAY_MASH", "PRE_LAY_CONCENTRATE", "LAYER_1_MASH", "LAYER_1_CONCENTRATE", "LAYER_2_MASH", "LAYER_2_CONCENTRATE"] },
   "tax.settings": { enabled: false, taxName: "VAT", ratePercent: 0, taxIdLabel: "Tax ID" },
   "sales.settings": { requirePaymentBeforeRelease: false },
+  "security.settings": { twoFactorRoles: [], graceDays: 7, startedAt: null },
   "numbering.settings": {
     invoice: { prefix: "INV", includeYear: true, padding: 4, nextNumber: 1 },
     productionBatch: { prefix: "BATCH", includeYear: true, padding: 4, nextNumber: 1 },
@@ -471,6 +474,46 @@ export class SettingsService {
 
   async updateUserAccess(user: AuthenticatedUser, dto: UserAccessSettingsDto, ctx: RequestContext) {
     return this.setSetting(user, "user-access.settings", dto, ctx, "Updated user access settings");
+  }
+
+  /** The company's two-step sign-in rule, the roles it could cover, and where each covered person stands. */
+  async security(user: AuthenticatedUser) {
+    this.requireSettings(user);
+    const policy = readPolicy(await this.getSetting(user.companyId, "security.settings"));
+    const [roles, covered] = await Promise.all([
+      this.prisma.role.findMany({ where: { companyId: user.companyId, deletedAt: null }, select: { name: true }, orderBy: { name: "asc" } }),
+      policy.twoFactorRoles.length
+        ? this.prisma.user.findMany({
+            where: { companyId: user.companyId, deletedAt: null, status: "ACTIVE", roles: { some: { role: { name: { in: policy.twoFactorRoles } } } } },
+            select: { fullName: true, totpEnabledAt: true, roles: { select: { role: { select: { name: true } } } } },
+            orderBy: { fullName: "asc" }
+          })
+        : Promise.resolve([])
+    ]);
+    const people = covered.map((u) => {
+      const status = evaluateTwoFactor(policy, u.roles.map((r) => r.role.name), !!u.totpEnabledAt);
+      return { name: u.fullName, roles: u.roles.map((r) => r.role.name).filter((n) => policy.twoFactorRoles.includes(n)), enabled: status.enabled, deadline: status.deadline, enforced: status.enforced };
+    });
+    return { data: { policy, availableRoles: roles.map((r) => r.name), people } };
+  }
+
+  async updateSecurity(user: AuthenticatedUser, dto: SecuritySettingsDto, ctx: RequestContext) {
+    this.requireSettings(user);
+    const roles = [...new Set(dto.twoFactorRoles.map((r) => r.trim()).filter(Boolean))];
+    if (roles.length) {
+      const known = await this.prisma.role.findMany({ where: { companyId: user.companyId, deletedAt: null, name: { in: roles } }, select: { name: true } });
+      const missing = roles.filter((r) => !known.some((k) => k.name === r));
+      if (missing.length) throw new BadRequestException(`These roles do not exist: ${missing.join(", ")}.`);
+      // The person making the rule must already be safe under it, or they could lock themselves out of their own company.
+      const me = await this.prisma.user.findUnique({ where: { id: user.id }, select: { totpEnabledAt: true, roles: { select: { role: { select: { name: true } } } } } });
+      const covered = !!me?.roles.some((r) => roles.includes(r.role.name));
+      if (covered && !me?.totpEnabledAt) {
+        throw new BadRequestException("Set up two-step sign-in on your own account first (Profile page), then make the rule. Otherwise you could lock yourself out.");
+      }
+    }
+    const previous = readPolicy(await this.getSetting(user.companyId, "security.settings"));
+    const value = { twoFactorRoles: roles, graceDays: dto.graceDays, startedAt: nextStartedAt(previous, roles) };
+    return this.setSetting(user, "security.settings", value, ctx, roles.length ? `Two-step sign-in now required for: ${roles.join(", ")} (${dto.graceDays} days to set up)` : "Two-step sign-in is no longer required for any role");
   }
 
   async updateSales(user: AuthenticatedUser, dto: SalesSettingsDto, ctx: RequestContext) {

@@ -483,6 +483,41 @@ describe("AuthService", () => {
     });
   });
 
+  describe("buildProfile() and two-step sign-in", () => {
+    const accountant = (totpEnabledAt: Date | null) => ({
+      ...makeDbUser(), totpEnabledAt,
+      roles: [{ role: { name: "Accountant", level: "OFFICER", permissions: [] } }],
+      branchAccesses: [], farmAccesses: [], warehouseAccesses: [], productionSiteAccess: []
+    });
+    const setSetting = (findFirst: jest.Mock) => Object.assign(mockPrisma, { systemSetting: { findFirst } });
+    const policy = (value: unknown) => setSetting(jest.fn().mockResolvedValue(value === undefined ? null : { value }));
+
+    it("says a person must set it up, and by when, while their time lasts", async () => {
+      policy({ twoFactorRoles: ["Accountant"], graceDays: 7, startedAt: new Date().toISOString() });
+      mockPrisma.user.findFirst.mockResolvedValue(accountant(null));
+      const p = await service.buildProfile("u-a");
+      expect(p.twoFactor).toMatchObject({ required: true, enabled: false, enforced: false });
+      expect(p.twoFactor?.deadline).toBeTruthy();
+    });
+
+    it("holds them once the time has run out, and never holds someone who has set it up", async () => {
+      policy({ twoFactorRoles: ["Accountant"], graceDays: 7, startedAt: new Date(Date.now() - 10 * 86_400_000).toISOString() });
+      mockPrisma.user.findFirst.mockResolvedValue(accountant(null));
+      expect((await service.buildProfile("u-b")).twoFactor?.enforced).toBe(true);
+      mockPrisma.user.findFirst.mockResolvedValue(accountant(new Date()));
+      expect((await makeService().buildProfile("u-c")).twoFactor).toMatchObject({ required: true, enabled: true, enforced: false });
+    });
+
+    it("with no rule, or a rule that cannot be read, nobody is held up", async () => {
+      policy(undefined);
+      mockPrisma.user.findFirst.mockResolvedValue(accountant(null));
+      expect((await makeService().buildProfile("u-d")).twoFactor).toMatchObject({ required: false, enforced: false });
+      setSetting(jest.fn().mockRejectedValue(new Error("db down")));
+      mockPrisma.user.findFirst.mockResolvedValue(accountant(null));
+      expect((await makeService().buildProfile("u-e")).twoFactor).toMatchObject({ required: false, enforced: false });
+    });
+  });
+
   describe("currencyOf()", () => {
     const settings = { findFirst: jest.fn() };
     beforeEach(() => {
