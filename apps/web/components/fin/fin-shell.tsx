@@ -344,6 +344,14 @@ function Sidebar({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
 
 // ─── shell ───────────────────────────────────────────────────────────────
 
+/** Puts the page name in the browser tab. A component of its own, so its hook is never skipped by the shell's early return. */
+function FinTitle({ items, pathname }: { items: NavItem[]; pathname: string }) {
+  const section = sectionOf(items, pathname);
+  const tab = activeChild(section, pathname);
+  useDocumentTitle(tab && section && tab.label !== section.label ? `${tab.label} · ${section.label} · Finance` : section ? `${section.label} · Finance` : "Finance");
+  return null;
+}
+
 export function FinShell({ children }: { children: React.ReactNode }) {
   const { ready, profile } = useAuth();
   const router = useRouter();
@@ -377,12 +385,11 @@ export function FinShell({ children }: { children: React.ReactNode }) {
 
   const items = visibleNav(profile);
   const section = sectionOf(items, pathname);
-  const currentTab = activeChild(section, pathname);
-  useDocumentTitle(currentTab && section && currentTab.label !== section.label ? `${currentTab.label} · ${section.label} · Finance` : section ? `${section.label} · Finance` : "Finance");
   const newItems = NEW_ITEMS.filter((n) => hasFinPermission(profile, n.permission));
 
   return (
     <div data-surface="fin" className="flex h-screen h-[100dvh] overflow-hidden bg-canvas text-ink">
+      <FinTitle items={items} pathname={pathname} />
       <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar lg:flex xl:w-64 print:hidden">
         <div className="flex h-full min-h-0 flex-col px-3 py-5">
           <Sidebar items={items} />
