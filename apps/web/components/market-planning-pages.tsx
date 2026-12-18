@@ -154,7 +154,7 @@ function TargetTable({ rows, loading, onDelete }: { rows: TargetRow[]; loading?:
         { key: "title", label: "Title" },
         { key: "period", label: "Period" },
         { key: "status", label: "Status" },
-        { key: "targetKg", label: "Target kg", render: (row) => number(row.targetKg) },
+        { key: "targetKg", label: "Target kg", align: "right", render: (row) => number(row.targetKg) },
         { key: "itemCount", label: "Items", render: (row) => number(row.itemCount) },
         ...(onDelete ? [{
           key: "actions", label: "", render: (row: TargetRow) => (
@@ -182,8 +182,8 @@ function PlanTable({ rows, loading, onDelete }: { rows: PlanRow[]; loading?: boo
       columns={[
         { key: "planNumber", label: "Plan" },
         { key: "status", label: "Status" },
-        { key: "totalPlannedKg", label: "Planned kg", render: (row) => number(row.totalPlannedKg) },
-        { key: "producedQuantityKg", label: "Produced kg", render: (row) => number(row.producedQuantityKg) },
+        { key: "totalPlannedKg", label: "Planned kg", align: "right", render: (row) => number(row.totalPlannedKg) },
+        { key: "producedQuantityKg", label: "Produced kg", align: "right", render: (row) => number(row.producedQuantityKg) },
         { key: "createdAt", label: "Created", render: (row) => new Date(row.createdAt).toLocaleDateString() },
         ...(onDelete ? [{
           key: "actions", label: "", render: (row: PlanRow) => (
@@ -206,9 +206,9 @@ function MrpTable({ rows, loading, onDelete }: { rows: MrpRow[]; loading?: boole
       columns={[
         { key: "mrpNumber", label: "MRP" },
         { key: "status", label: "Status" },
-        { key: "totalRequiredKg", label: "Required kg", render: (row) => number(row.totalRequiredKg) },
-        { key: "totalAvailableKg", label: "Available kg", render: (row) => number(row.totalAvailableKg) },
-        { key: "totalShortageKg", label: "Shortage kg", render: (row) => number(row.totalShortageKg) },
+        { key: "totalRequiredKg", label: "Required kg", align: "right", render: (row) => number(row.totalRequiredKg) },
+        { key: "totalAvailableKg", label: "Available kg", align: "right", render: (row) => number(row.totalAvailableKg) },
+        { key: "totalShortageKg", label: "Shortage kg", align: "right", render: (row) => number(row.totalShortageKg) },
         ...(onDelete ? [{
           key: "actions", label: "", render: (row: MrpRow) => (
             <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50" onClick={(e) => { e.stopPropagation(); onDelete(row); }} title="Delete MRP run">
@@ -229,7 +229,7 @@ function RecommendationTable({ rows, loading, onCancel }: { rows: Recommendation
       empty="No procurement recommendations found."
       columns={[
         { key: "rawMaterialId", label: "Material", render: (row) => row.rawMaterial?.name ?? row.rawMaterialId },
-        { key: "recommendedQuantityKg", label: "Quantity kg", render: (row) => number(row.recommendedQuantityKg) },
+        { key: "recommendedQuantityKg", label: "Quantity kg", align: "right", render: (row) => number(row.recommendedQuantityKg) },
         { key: "estimatedTotalCost", label: "Estimate", render: (row) => money(row.estimatedTotalCost) },
         { key: "status", label: "Status" },
         { key: "purchaseRequestId", label: "Purchase request", render: (row) => row.purchaseRequestId ?? "-" },
@@ -864,7 +864,7 @@ export function MarketTargetDetailsPage() {
         </div>
       )}
       <section className="grid gap-6 xl:grid-cols-2">
-        <div><h3 className="mb-3 text-lg font-semibold">Target items</h3><DataTable<TargetItem> rows={target?.items ?? []} empty="No target items." columns={[{ key: "productId", label: "Product", render: (row) => row.product?.name ?? row.productId }, { key: "baseQuantity", label: "Base bags", render: (row) => number(row.baseQuantity) }, { key: "adjustmentPercent", label: "Adjustment %", render: (row) => number(row.adjustmentPercent) }, { key: "targetQuantityKg", label: "Target kg", render: (row) => number(row.targetQuantityKg) }, { key: "approvalStatus", label: "Status" }]} /></div>
+        <div><h3 className="mb-3 text-lg font-semibold">Target items</h3><DataTable<TargetItem> rows={target?.items ?? []} empty="No target items." columns={[{ key: "productId", label: "Product", render: (row) => row.product?.name ?? row.productId }, { key: "baseQuantity", label: "Base bags", render: (row) => number(row.baseQuantity) }, { key: "adjustmentPercent", label: "Adjustment %", align: "right", render: (row) => number(row.adjustmentPercent) }, { key: "targetQuantityKg", label: "Target kg", align: "right", render: (row) => number(row.targetQuantityKg) }, { key: "approvalStatus", label: "Status" }]} /></div>
         <div>
           <h3 className="mb-3 text-lg font-semibold">Production plans</h3>
           {deletePlanError && <p className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{deletePlanError}</p>}
@@ -1161,10 +1161,10 @@ export function InventoryAvailabilityCheckPage() {
       <DataTable
         columns={[
           { key: "name", label: "Raw Material", render: (row) => { const r = row as unknown as MrpItem; return <span className="font-medium">{r.rawMaterial?.name ?? r.rawMaterialId}<span className="ml-2 text-xs text-ink/40">{r.rawMaterial?.sku}</span></span>; } },
-          { key: "required", label: "Required (kg)", render: (row) => number((row as unknown as MrpItem).requiredQuantityKg) },
-          { key: "available", label: "Available (kg)", render: (row) => number((row as unknown as MrpItem).availableQuantityKg) },
-          { key: "shortage", label: "Shortage (kg)", render: (row) => { const r = row as unknown as MrpItem; return <span className={Number(r.shortageQuantityKg) > 0 ? "text-red-600 font-semibold" : "text-ink/40"}>{number(r.shortageQuantityKg)}</span>; } },
-          { key: "cost", label: "Est. Cost (GHS)", render: (row) => { const r = row as unknown as MrpItem; return Number(r.estimatedShortageCost) > 0 ? money(r.estimatedShortageCost) : "—"; } },
+          { key: "required", label: "Required (kg)", align: "right", render: (row) => number((row as unknown as MrpItem).requiredQuantityKg) },
+          { key: "available", label: "Available (kg)", align: "right", render: (row) => number((row as unknown as MrpItem).availableQuantityKg) },
+          { key: "shortage", label: "Shortage (kg)", align: "right", render: (row) => { const r = row as unknown as MrpItem; return <span className={Number(r.shortageQuantityKg) > 0 ? "text-red-600 font-semibold" : "text-ink/40"}>{number(r.shortageQuantityKg)}</span>; } },
+          { key: "cost", label: "Est. Cost (GHS)", align: "right", render: (row) => { const r = row as unknown as MrpItem; return Number(r.estimatedShortageCost) > 0 ? money(r.estimatedShortageCost) : "—"; } },
           { key: "status", label: "Status", render: (row) => { const r = row as unknown as MrpItem; return <span className={statusColor(r)}>{statusLabel(r)}</span>; } },
         ]}
         rows={items as unknown as Record<string, unknown>[]}
@@ -1393,7 +1393,7 @@ export function ProductionExecutionPage() {
           { key: "batchNumber", label: "Batch", render: (row) => row.batchNumber ?? "-" },
           { key: "planNumber", label: "Plan", render: (row) => row.planNumber ?? "-" },
           { key: "product", label: "Product", render: (row) => row.product?.name ?? row.productId },
-          { key: "producedQuantityKg", label: "Produced kg", render: (row) => number(row.producedQuantityKg) },
+          { key: "producedQuantityKg", label: "Produced kg", align: "right", render: (row) => number(row.producedQuantityKg) },
           { key: "createdAt", label: "Posted", render: (row) => new Date(row.createdAt).toLocaleDateString() },
           { key: "status", label: "Status" },
           {
@@ -1436,11 +1436,11 @@ export function TargetVsActualReportPage({ demandOnly = false }: { demandOnly?: 
         columns={[
           { key: "periodStart", label: "Start", render: (row) => new Date(row.periodStart).toLocaleDateString() },
           { key: "periodEnd", label: "End", render: (row) => new Date(row.periodEnd).toLocaleDateString() },
-          { key: "targetKg", label: "Target kg", render: (row) => number(row.targetKg) },
-          { key: "actualProducedKg", label: "Produced kg", render: (row) => number(row.actualProducedKg) },
-          { key: "actualSalesKg", label: "Sales kg", render: (row) => number(row.actualSalesKg) },
-          { key: "targetAchievementPct", label: "Production %", render: (row) => `${number(row.targetAchievementPct)}%` },
-          { key: "salesAchievementPct", label: "Sales %", render: (row) => `${number(row.salesAchievementPct)}%` }
+          { key: "targetKg", label: "Target kg", align: "right", render: (row) => number(row.targetKg) },
+          { key: "actualProducedKg", label: "Produced kg", align: "right", render: (row) => number(row.actualProducedKg) },
+          { key: "actualSalesKg", label: "Sales kg", align: "right", render: (row) => number(row.actualSalesKg) },
+          { key: "targetAchievementPct", label: "Production %", align: "right", render: (row) => `${number(row.targetAchievementPct)}%` },
+          { key: "salesAchievementPct", label: "Sales %", align: "right", render: (row) => `${number(row.salesAchievementPct)}%` }
         ]}
       />
     </>

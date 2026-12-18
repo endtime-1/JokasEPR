@@ -199,7 +199,7 @@ export function GeneralLedgerPage() {
               { key: "source", label: "From", render: (r) => (r.source ? String(r.source).replace(/_/g, " ").toLowerCase() : "manual") },
               { key: "debit", label: "Debit", render: (r) => (Number(r.debit) ? money(r.debit) : "") },
               { key: "credit", label: "Credit", render: (r) => (Number(r.credit) ? money(r.credit) : "") },
-              { key: "balance", label: "Balance", render: (r) => money(r.balance) },
+              { key: "balance", label: "Balance", align: "right", render: (r) => money(r.balance) },
             ]}
             rows={data.rows as unknown as Record<string, unknown>[]}
             empty="No entries on this account in that period."

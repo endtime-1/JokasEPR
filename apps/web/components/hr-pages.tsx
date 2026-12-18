@@ -1330,7 +1330,7 @@ export function EmployeeDetailPage({ id }: { id: string }) {
             columns={[
               { key: "task", label: "Task", render: (r) => r.task?.title ?? "—" },
               { key: "priority", label: "Priority", render: (r) => <StatusBadge status={r.task?.priority as string} /> },
-              { key: "dueDate", label: "Due", render: (r) => fmt(r.task?.dueDate as string) },
+              { key: "dueDate", label: "Due", align: "right", render: (r) => fmt(r.task?.dueDate as string) },
               { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
             ]}
             rows={data.taskAssignments as Record<string, any>[]}
@@ -3519,9 +3519,9 @@ export function ProductivityReportPage() {
                 { key: "present", label: "Present", render: (r) => r.attendance?.present ?? 0 },
                 { key: "absent", label: "Absent", render: (r) => r.attendance?.absent ?? 0 },
                 { key: "late", label: "Late", render: (r) => r.attendance?.late ?? 0 },
-                { key: "attendRate", label: "Attend. %", render: (r) => `${r.attendance?.rate ?? 0}%` },
+                { key: "attendRate", label: "Attend. %", align: "right", render: (r) => `${r.attendance?.rate ?? 0}%` },
                 { key: "tasksDone", label: "Tasks Done", render: (r) => `${r.tasks?.completed ?? 0}/${r.tasks?.total ?? 0}` },
-                { key: "taskRate", label: "Task %", render: (r) => `${r.tasks?.rate ?? 0}%` },
+                { key: "taskRate", label: "Task %", align: "right", render: (r) => `${r.tasks?.rate ?? 0}%` },
               ]}
               rows={data.employees as Record<string, any>[]}
               empty="No productivity data"
@@ -3763,9 +3763,9 @@ export function SalaryBandsPage() {
           columns={[
             { key: "grade", label: "Grade" },
             { key: "role", label: "Role", render: (r) => r.employeeRole?.name ?? "—" },
-            { key: "minSalary", label: "Min (GHS)", render: (r) => Number(r.minSalary).toLocaleString() },
-            { key: "midSalary", label: "Mid (GHS)", render: (r) => r.midSalary ? Number(r.midSalary).toLocaleString() : "—" },
-            { key: "maxSalary", label: "Max (GHS)", render: (r) => Number(r.maxSalary).toLocaleString() },
+            { key: "minSalary", label: "Min (GHS)", align: "right", render: (r) => Number(r.minSalary).toLocaleString() },
+            { key: "midSalary", label: "Mid (GHS)", align: "right", render: (r) => r.midSalary ? Number(r.midSalary).toLocaleString() : "—" },
+            { key: "maxSalary", label: "Max (GHS)", align: "right", render: (r) => Number(r.maxSalary).toLocaleString() },
             { key: "effectiveDate", label: "Effective", render: (r) => r.effectiveDate?.slice(0, 10) },
           ]}
           rows={rows}

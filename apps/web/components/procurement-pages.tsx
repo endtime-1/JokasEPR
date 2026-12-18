@@ -1145,7 +1145,7 @@ export function SupplierDetailsPage() {
             columns={[
               { key: "reference", label: "Reference", render: (r) => <Link href={`/procurement/purchase-orders/${r.id}`} className="font-semibold text-brand hover:underline">{r.reference as string}</Link> },
               { key: "orderDate", label: "Order Date", render: (r) => fmt(r.orderDate as string) },
-              { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
+              { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
               { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
             ]}
             rows={(supplier?.purchaseOrders ?? []) as Record<string, unknown>[]}
@@ -1160,7 +1160,7 @@ export function SupplierDetailsPage() {
             <DataTable
               columns={[
                 { key: "productName", label: "Product" },
-                { key: "unitPrice", label: "Unit Price", render: (r) => money(r.unitPrice) },
+                { key: "unitPrice", label: "Unit Price", align: "right", render: (r) => money(r.unitPrice) },
                 { key: "effectiveDate", label: "Effective", render: (r) => fmt(r.effectiveDate as string) },
               ]}
               rows={(supplier?.priceHistory ?? []) as Record<string, unknown>[]}
@@ -1816,7 +1816,7 @@ export function PurchaseOrdersPage() {
               { key: "supplier", label: "Supplier", render: (r) => (r.supplier as PurchaseOrder["supplier"])?.name ?? "—" },
               { key: "orderDate", label: "Order Date", render: (r) => fmt(r.orderDate as string) },
               { key: "expectedDeliveryDate", label: "Expected", render: (r) => fmt(r.expectedDeliveryDate as string) },
-              { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
+              { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
               { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
               {
                 key: "actions",
@@ -2441,7 +2441,7 @@ export function PurchaseOrderDetailsPage() {
               <DataTable
                 columns={[
                   { key: "productName", label: "Product" },
-                  { key: "quantity", label: "Qty" },
+                  { key: "quantity", label: "Qty", align: "right" },
                   { key: "uomCode", label: "Unit" },
                   { key: "unitCost", label: "Unit Cost", render: (r) => money(r.unitCost) },
                   { key: "lineTotal", label: "Line Total", render: (r) => money(r.lineTotal) },
@@ -2475,7 +2475,7 @@ export function PurchaseOrderDetailsPage() {
                 <DataTable
                   columns={[
                     { key: "invoiceNumber", label: "Invoice #" },
-                    { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
+                    { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
                     { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
                   ]}
                   rows={(po?.invoices ?? []) as Record<string, unknown>[]}
@@ -3016,8 +3016,8 @@ export function SupplierInvoicesPage() {
               { key: "invoiceNumber", label: "Invoice #" },
               { key: "supplier", label: "Supplier", render: (r) => (r.supplier as SupplierInvoice["supplier"])?.name ?? "—" },
               { key: "invoiceDate", label: "Date", render: (r) => fmt(r.invoiceDate as string) },
-              { key: "dueDate", label: "Due", render: (r) => fmt(r.dueDate as string) },
-              { key: "totalAmount", label: "Amount", render: (r) => money(r.totalAmount) },
+              { key: "dueDate", label: "Due", align: "right", render: (r) => fmt(r.dueDate as string) },
+              { key: "totalAmount", label: "Amount", align: "right", render: (r) => money(r.totalAmount) },
               { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
             ]}
             rows={rows as Record<string, unknown>[]}
@@ -3184,7 +3184,7 @@ export function ProcurementPaymentsPage() {
               { key: "supplier", label: "Supplier", render: (r) => (r.supplier as ProcurementPayment["supplier"])?.name ?? "—" },
               { key: "paymentDate", label: "Date", render: (r) => fmt(r.paymentDate as string) },
               { key: "paymentMethod", label: "Method", render: (r) => String(r.paymentMethod ?? "—").replace(/_/g, " ") },
-              { key: "amount", label: "Amount", render: (r) => money(r.amount) },
+              { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
             ]}
             rows={rows as Record<string, unknown>[]}
             loading={loading}
@@ -3498,7 +3498,7 @@ export function PriceHistoryPage() {
             columns={[
               { key: "supplier", label: "Supplier", render: (r) => (r.supplier as PriceHistoryRow["supplier"])?.name ?? "—" },
               { key: "productName", label: "Product" },
-              { key: "unitPrice", label: "Unit Price", render: (r) => money(r.unitPrice) },
+              { key: "unitPrice", label: "Unit Price", align: "right", render: (r) => money(r.unitPrice) },
               { key: "currency", label: "Currency" },
               { key: "effectiveDate", label: "Effective Date", render: (r) => fmt(r.effectiveDate as string) },
               { key: "notes", label: "Notes" },

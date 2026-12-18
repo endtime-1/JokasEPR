@@ -820,8 +820,8 @@ function FormulaTable({ rows, loading, onEdit, onDelete, onMakeDefault }: { rows
             );
           }
         },
-        { key: "cost100", label: "Cost / 100kg", render: (row) => money(row.costing?.costPer100Kg) },
-        { key: "costBag", label: "Cost / 50kg", render: (row) => money(row.costing?.costPer50KgBag) },
+        { key: "cost100", label: "Cost / 100kg", align: "right", render: (row) => money(row.costing?.costPer100Kg) },
+        { key: "costBag", label: "Cost / 50kg", align: "right", render: (row) => money(row.costing?.costPer50KgBag) },
         { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
         {
           key: "actions", label: "",
@@ -1272,8 +1272,8 @@ export function FeedFormulaDetailsPage({ mode = "details" }: { mode?: "details" 
           <DataTable rows={formula?.versions ?? []} loading={loading} empty="No versions found" columns={[
             { key: "version", label: "Version", render: (row) => `v${row.versionNo}` },
             { key: "status", label: "Status", render: (row) => row.status },
-            { key: "cost100", label: "Cost / 100kg", render: (row) => money(row.costPer100Kg) },
-            { key: "cost50", label: "Cost / 50kg", render: (row) => money(row.costPer50KgBag) },
+            { key: "cost100", label: "Cost / 100kg", align: "right", render: (row) => money(row.costPer100Kg) },
+            { key: "cost50", label: "Cost / 50kg", align: "right", render: (row) => money(row.costPer50KgBag) },
             { key: "created", label: "Created", render: (row) => new Date(row.createdAt).toLocaleDateString() }
           ]} />
         </>
@@ -1963,8 +1963,8 @@ function OrderTable({ rows, loading, onApprove, onEdit, onCancel, onDelete, onCo
       { key: "site", label: "Site", render: (row) => row.productionSite?.name ?? "-" },
       { key: "formula", label: "Formula", render: (row) => row.formula?.name ?? "-" },
       { key: "product", label: "Finished product", render: (row) => row.finishedProduct?.name ?? "-" },
-      { key: "planned", label: "Planned kg", render: (row) => number(row.plannedQuantityKg) },
-      { key: "produced", label: "Produced kg", render: (row) => row.batches?.length ? number(producedKg(row)) : "-" },
+      { key: "planned", label: "Planned kg", align: "right", render: (row) => number(row.plannedQuantityKg) },
+      { key: "produced", label: "Produced kg", align: "right", render: (row) => row.batches?.length ? number(producedKg(row)) : "-" },
       { key: "date", label: "Scheduled", render: (row) => new Date(row.scheduledDate).toLocaleDateString() },
       { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
       { key: "batch", label: "Batch", render: (row) => row.batches?.[0] ? <Link className="font-semibold text-brand" href={`/feed-production/batches/${row.batches[0].id}`}>{row.batches[0].batchNumber}</Link> : "-" },
@@ -2104,8 +2104,8 @@ export function FeedBatchListPage() {
           { key: "product", label: "Product", render: (r) => r.finishedProduct?.name ?? "-" },
           { key: "site", label: "Site", render: (r) => r.productionSite?.name ?? "-" },
           { key: "date", label: "Date", render: (r) => r.productionDate ? new Date(r.productionDate).toLocaleDateString() : "-" },
-          { key: "produced", label: "Produced (kg)", render: (r) => number(r.producedQuantityKg) },
-          { key: "wastage", label: "Wastage (kg)", render: (r) => number(r.wastageKg) },
+          { key: "produced", label: "Produced (kg)", align: "right", render: (r) => number(r.producedQuantityKg) },
+          { key: "wastage", label: "Wastage (kg)", align: "right", render: (r) => number(r.wastageKg) },
           { key: "margin", label: "Margin", render: (r) => `${r.metrics?.profitMargin ?? 0}%` },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
           {
@@ -2626,10 +2626,10 @@ export function FeedBatchDetailsPage() {
         <DataTable rows={b?.rawMaterialUsages ?? []} empty="No raw material usage recorded" columns={[
           { key: "name", label: "Ingredient", render: (r) => r.rawMaterial?.name ?? "-" },
           { key: "sku", label: "SKU", render: (r) => <span className="font-mono text-xs">{r.rawMaterial?.sku ?? "-"}</span> },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
           { key: "cost", label: "Unit cost", render: (r) => money(r.unitCost) },
           { key: "total", label: "Line cost", render: (r) => money(Number(r.quantityKg) * Number(r.unitCost)) },
-          { key: "wastage", label: "Wastage (kg)", render: (r) => number(r.wastageKg) }
+          { key: "wastage", label: "Wastage (kg)", align: "right", render: (r) => number(r.wastageKg) }
         ]} />
       </BatchSection>
 
@@ -2643,8 +2643,8 @@ export function FeedBatchDetailsPage() {
       <BatchSection title="Quality Checks">
         <DataTable rows={b?.qualityChecks ?? []} loading={loading} empty="No quality checks recorded" columns={[
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-          { key: "moisture", label: "Moisture %", render: (r) => r.moisturePercent != null ? `${r.moisturePercent}%` : "-" },
-          { key: "protein", label: "Protein %", render: (r) => r.proteinPercent != null ? `${r.proteinPercent}%` : "-" },
+          { key: "moisture", label: "Moisture %", align: "right", render: (r) => r.moisturePercent != null ? `${r.moisturePercent}%` : "-" },
+          { key: "protein", label: "Protein %", align: "right", render: (r) => r.proteinPercent != null ? `${r.proteinPercent}%` : "-" },
           { key: "notes", label: "Notes", render: (r) => r.textureNotes ?? "-" },
           { key: "date", label: "Checked", render: (r) => r.checkedAt ? new Date(r.checkedAt).toLocaleDateString() : "-" },
           {
@@ -2663,8 +2663,8 @@ export function FeedBatchDetailsPage() {
       <BatchSection title="Finished Feed Stock">
         <DataTable rows={b?.finishedFeedStocks ?? []} empty="No finished feed stock recorded" columns={[
           { key: "wh", label: "Warehouse", render: (r) => r.warehouse?.name ?? "-" },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
-          { key: "bags", label: "Bags (50 kg)", render: (r) => r.bag50KgCount },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
+          { key: "bags", label: "Bags (50 kg)", align: "right", render: (r) => r.bag50KgCount },
           { key: "cost", label: "Unit cost", render: (r) => money(r.unitCost) }
         ]} />
       </BatchSection>
@@ -2672,9 +2672,9 @@ export function FeedBatchDetailsPage() {
       {/* Packaging records */}
       <BatchSection title="Packaging Records">
         <DataTable rows={b?.packagingRecords ?? []} empty="No packaging records" columns={[
-          { key: "size", label: "Bag size (kg)", render: (r) => number(r.packageSizeKg) },
-          { key: "count", label: "Bags", render: (r) => r.packageCount },
-          { key: "total", label: "Total kg", render: (r) => number(Number(r.packageSizeKg) * r.packageCount) },
+          { key: "size", label: "Bag size (kg)", align: "right", render: (r) => number(r.packageSizeKg) },
+          { key: "count", label: "Bags", align: "right", render: (r) => r.packageCount },
+          { key: "total", label: "Total kg", align: "right", render: (r) => number(Number(r.packageSizeKg) * r.packageCount) },
           { key: "date", label: "Packaged", render: (r) => r.packagedAt ? new Date(r.packagedAt).toLocaleDateString() : "-" }
         ]} />
       </BatchSection>
@@ -2685,7 +2685,7 @@ export function FeedBatchDetailsPage() {
           { key: "from", label: "From warehouse", render: (r) => r.fromWarehouse?.name ?? "-" },
           { key: "farm", label: "To farm", render: (r) => r.toFarm?.name ?? "-" },
           { key: "house", label: "To house", render: (r) => r.toPoultryHouse?.name ?? "-" },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
           { key: "date", label: "Date", render: (r) => r.transferDate ? new Date(r.transferDate).toLocaleDateString() : "-" }
         ]} />
       </BatchSection>
@@ -2855,10 +2855,10 @@ export function FeedRawMaterialUsagePage() {
           { key: "sku", label: "SKU", render: (r) => <span className="font-mono text-xs">{r.rawMaterial?.sku ?? "-"}</span> },
           { key: "batch", label: "Batch", render: (r) => r.productionBatch?.batchNumber ?? "-" },
           { key: "site", label: "Site", render: (r) => r.productionSite?.name ?? "-" },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
           { key: "unitCost", label: "Unit cost", render: (r) => money(r.unitCost) },
           { key: "lineCost", label: "Line cost", render: (r) => money(Number(r.quantityKg) * Number(r.unitCost)) },
-          { key: "wastage", label: "Wastage (kg)", render: (r) => number(r.wastageKg) },
+          { key: "wastage", label: "Wastage (kg)", align: "right", render: (r) => number(r.wastageKg) },
           { key: "date", label: "Date", render: (r) => new Date(r.createdAt).toLocaleDateString() },
         ]}
       />
@@ -2966,8 +2966,8 @@ export function FeedQualityControlPage() {
         columns={[
           { key: "batch", label: "Batch", render: (r) => r.productionBatch?.batchNumber ?? "-" },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-          { key: "moisture", label: "Moisture %", render: (r) => r.moisturePercent != null ? `${r.moisturePercent}%` : "-" },
-          { key: "protein", label: "Protein %", render: (r) => r.proteinPercent != null ? `${r.proteinPercent}%` : "-" },
+          { key: "moisture", label: "Moisture %", align: "right", render: (r) => r.moisturePercent != null ? `${r.moisturePercent}%` : "-" },
+          { key: "protein", label: "Protein %", align: "right", render: (r) => r.proteinPercent != null ? `${r.proteinPercent}%` : "-" },
           { key: "texture", label: "Texture notes", render: (r) => r.textureNotes ?? "-" },
           { key: "date", label: "Checked", render: (r) => r.checkedAt ? new Date(r.checkedAt).toLocaleDateString() : "-" },
         ]}
@@ -3034,8 +3034,8 @@ export function FinishedFeedInventoryPage() {
           { key: "batch", label: "Batch", render: (r) => r.productionBatch?.batchNumber ?? "-" },
           { key: "product", label: "Product", render: (r) => r.finishedProduct?.name ?? "-" },
           { key: "warehouse", label: "Warehouse", render: (r) => r.warehouse?.name ?? "-" },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
-          { key: "bags", label: "Bags (50kg)", render: (r) => String(r.bag50KgCount) },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
+          { key: "bags", label: "Bags (50kg)", align: "right", render: (r) => String(r.bag50KgCount) },
           { key: "unitCost", label: "Unit cost", render: (r) => money(r.unitCost) },
           { key: "lineValue", label: "Line value", render: (r) => money(Number(r.quantityKg) * Number(r.unitCost)) },
         ]}
@@ -3149,7 +3149,7 @@ export function InternalFeedTransferPage() {
           { key: "from", label: "From warehouse", render: (r) => r.fromWarehouse?.name ?? "-" },
           { key: "farm", label: "To farm", render: (r) => r.toFarm?.name ?? "-" },
           { key: "house", label: "To house", render: (r) => r.toPoultryHouse?.name ?? "-" },
-          { key: "qty", label: "Qty (kg)", render: (r) => number(r.quantityKg) },
+          { key: "qty", label: "Qty (kg)", align: "right", render: (r) => number(r.quantityKg) },
           { key: "date", label: "Date", render: (r) => r.transferDate ? new Date(r.transferDate).toLocaleDateString() : "-" },
           { key: "notes", label: "Notes", render: (r) => r.notes ?? "-" },
         ]}
@@ -3288,9 +3288,9 @@ export function FeedPackagingRecordPage() {
         columns={[
           { key: "batch", label: "Batch", render: (row) => row.productionBatch?.batchNumber ?? "-" },
           { key: "site", label: "Site", render: (row) => row.productionSite?.name ?? "-" },
-          { key: "size", label: "Pkg size (kg)", render: (row) => number(row.packageSizeKg) },
-          { key: "count", label: "Count", render: (row) => String(row.packageCount) },
-          { key: "totalKg", label: "Total kg", render: (row) => number(Number(row.packageSizeKg) * row.packageCount) },
+          { key: "size", label: "Pkg size (kg)", align: "right", render: (row) => number(row.packageSizeKg) },
+          { key: "count", label: "Count", align: "right", render: (row) => String(row.packageCount) },
+          { key: "totalKg", label: "Total kg", align: "right", render: (row) => number(Number(row.packageSizeKg) * row.packageCount) },
           { key: "date", label: "Packaged at", render: (row) => row.packagedAt ? new Date(row.packagedAt).toLocaleDateString() : "-" },
         ]}
       />
@@ -3314,7 +3314,7 @@ function BatchTable({ rows }: { rows: BatchRow[] }) {
       { key: "batch", label: "Batch", render: (row) => <Link className="font-semibold text-brand" href={`/feed-production/batches/${row.id}`}>{row.batchNumber}</Link> },
       { key: "site", label: "Site", render: (row) => row.productionSite?.name ?? "-" },
       { key: "product", label: "Product", render: (row) => row.finishedProduct?.name ?? "-" },
-      { key: "produced", label: "Produced kg", render: (row) => number(row.producedQuantityKg) },
+      { key: "produced", label: "Produced kg", align: "right", render: (row) => number(row.producedQuantityKg) },
       { key: "margin", label: "Margin", render: (row) => `${row.metrics?.profitMargin ?? 0}%` },
       { key: "status", label: "Status", render: (row) => row.status }
     ]} />

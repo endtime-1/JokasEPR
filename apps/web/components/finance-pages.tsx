@@ -783,7 +783,7 @@ export function ExpenseListPage() {
           { key: "description", label: "Description" },
           { key: "category", label: "Category", render: (r) => (r.category as Record<string, unknown>)?.name as string },
           { key: "vendorName", label: "Vendor" },
-          { key: "amount", label: "Amount", render: (r) => money(r.amount) },
+          { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
           { key: "paymentMethod", label: "Method" },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
           {
@@ -997,7 +997,7 @@ export function RevenuePage() {
           { key: "source", label: "Source", render: (r) => String(r.source).replace(/_/g, " ") },
           { key: "description", label: "Description" },
           { key: "customerName", label: "Customer" },
-          { key: "amount", label: "Amount", render: (r) => money(r.amount) },
+          { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
           { key: "paymentMethod", label: "Method", render: (r) => String(r.paymentMethod ?? "").replace(/_/g, " ") }
         ]}
         rows={revenues}
@@ -1080,7 +1080,7 @@ export function CustomerPaymentsPage() {
           { key: "customerName", label: "Customer" },
           { key: "description", label: "Description" },
           { key: "invoiceRef", label: "Invoice Ref" },
-          { key: "amount", label: "Amount", render: (r) => money(r.amount) },
+          { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
           { key: "paymentMethod", label: "Method", render: (r) => String(r.paymentMethod ?? "").replace(/_/g, " ") }
         ]}
         rows={payments}
@@ -1228,7 +1228,7 @@ export function SupplierPaymentsPage() {
           { key: "supplierName", label: "Supplier" },
           { key: "description", label: "Description" },
           { key: "purchaseOrderRef", label: "PO Ref" },
-          { key: "amount", label: "Amount", render: (r) => money(r.amount) },
+          { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
           { key: "paymentMethod", label: "Method", render: (r) => String(r.paymentMethod ?? "").replace(/_/g, " ") }
         ]}
         rows={payments}
@@ -1323,8 +1323,8 @@ export function PettyCashPage() {
           { key: "type", label: "Type", render: (r) => <Badge variant={cashTxTypeVariant[r.type as string] ?? "neutral"}>{String(r.type ?? "").replace(/_/g, " ")}</Badge> },
           { key: "description", label: "Description" },
           { key: "category", label: "Category", render: (r) => (r.category as Record<string, unknown>)?.name as string },
-          { key: "amount", label: "Amount", render: (r) => money(r.amount) },
-          { key: "balance", label: "Balance", render: (r) => money(r.balance) }
+          { key: "amount", label: "Amount", align: "right", render: (r) => money(r.amount) },
+          { key: "balance", label: "Balance", align: "right", render: (r) => money(r.balance) }
         ]}
         rows={transactions}
         empty="No petty cash transactions." csvFilename="petty-cash"
@@ -1849,7 +1849,7 @@ export function ProfitLossReportPage() {
           { key: "title", label: "Title" },
           { key: "periodStart", label: "From", render: (r) => fmt(r.periodStart) },
           { key: "periodEnd", label: "To", render: (r) => fmt(r.periodEnd) },
-          { key: "totalRevenue", label: "Revenue", render: (r) => money(r.totalRevenue) },
+          { key: "totalRevenue", label: "Revenue", align: "right", render: (r) => money(r.totalRevenue) },
           { key: "totalExpenses", label: "Expenses", render: (r) => money(r.totalExpenses) },
           { key: "netProfit", label: "Net Profit", render: (r) => <span className={Number(r.netProfit) >= 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>{money(r.netProfit)}</span> },
           { key: "createdAt", label: "Generated", render: (r) => fmt(r.createdAt) }
@@ -1940,7 +1940,7 @@ export function CashFlowReportPage() {
           { key: "periodEnd", label: "To", render: (r) => fmt(r.periodEnd) },
           { key: "operatingCashFlow", label: "Operating CF", render: (r) => money(r.operatingCashFlow) },
           { key: "netCashFlow", label: "Net CF", render: (r) => <span className={Number(r.netCashFlow) >= 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>{money(r.netCashFlow)}</span> },
-          { key: "closingBalance", label: "Closing Balance", render: (r) => money(r.closingBalance) }
+          { key: "closingBalance", label: "Closing Balance", align: "right", render: (r) => money(r.closingBalance) }
         ]}
         rows={reports}
         empty="No cash flow reports yet."
@@ -1994,8 +1994,8 @@ export function ProductProfitabilityPage() {
           { key: "periodStart", label: "From", render: (r) => fmt(r.periodStart) },
           { key: "periodEnd", label: "To", render: (r) => fmt(r.periodEnd) },
           { key: "unitsSold", label: "Units" },
-          { key: "totalRevenue", label: "Revenue", render: (r) => money(r.totalRevenue) },
-          { key: "totalCost", label: "Cost", render: (r) => money(r.totalCost) },
+          { key: "totalRevenue", label: "Revenue", align: "right", render: (r) => money(r.totalRevenue) },
+          { key: "totalCost", label: "Cost", align: "right", render: (r) => money(r.totalCost) },
           { key: "grossProfit", label: "Gross Profit", render: (r) => <span className={Number(r.grossProfit) >= 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>{money(r.grossProfit)}</span> },
           { key: "margin", label: "Margin", render: (r) => pct(r.margin) }
         ]}
@@ -2095,8 +2095,8 @@ export function BatchProfitabilityPage() {
           { key: "batchType", label: "Type", render: (r) => String(r.batchType).replace(/_/g, " ") },
           { key: "periodStart", label: "From", render: (r) => fmt(r.periodStart) },
           { key: "periodEnd", label: "To", render: (r) => fmt(r.periodEnd) },
-          { key: "totalRevenue", label: "Revenue", render: (r) => money(r.totalRevenue) },
-          { key: "totalCost", label: "Cost", render: (r) => money(r.totalCost) },
+          { key: "totalRevenue", label: "Revenue", align: "right", render: (r) => money(r.totalRevenue) },
+          { key: "totalCost", label: "Cost", align: "right", render: (r) => money(r.totalCost) },
           { key: "grossProfit", label: "Gross Profit", render: (r) => <span className={Number(r.grossProfit) >= 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>{money(r.grossProfit)}</span> },
           { key: "margin", label: "Margin", render: (r) => pct(r.margin) }
         ]}
@@ -2148,8 +2148,8 @@ export function DebtorsPage() {
         columns={[
           { key: "invoiceNumber", label: "Invoice #" },
           { key: "customer", label: "Customer", render: (r) => ((r.customer as Record<string, unknown>)?.name as string) ?? "—" },
-          { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
-          { key: "balanceDue", label: "Balance Due", render: (r) => <span className="font-semibold text-red-600">{money(r.balanceDue)}</span> },
+          { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
+          { key: "balanceDue", label: "Balance Due", align: "right", render: (r) => <span className="font-semibold text-red-600">{money(r.balanceDue)}</span> },
           { key: "dueDate", label: "Due Date", render: (r) => fmt(r.dueDate) },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
           { key: "createdAt", label: "Issued", render: (r) => fmt(r.createdAt) },
@@ -2195,7 +2195,7 @@ export function CreditorsPage() {
           { key: "supplierName", label: "Supplier" },
           { key: "description", label: "Description" },
           { key: "purchaseOrderRef", label: "PO Ref" },
-          { key: "amount", label: "Amount Paid", render: (r) => <span className="font-semibold">{money(r.amount)}</span> },
+          { key: "amount", label: "Amount Paid", align: "right", render: (r) => <span className="font-semibold">{money(r.amount)}</span> },
           { key: "paymentMethod", label: "Method", render: (r) => String(r.paymentMethod ?? "").replace(/_/g, " ") },
         ]}
         rows={rows}

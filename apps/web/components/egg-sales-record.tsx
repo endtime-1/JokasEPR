@@ -195,9 +195,9 @@ export function EggSalesRecordPage() {
           { key: "saleDate", label: "Date", render: (r) => new Date(r.saleDate).toLocaleDateString() },
           { key: "warehouseName", label: "Store" },
           { key: "buyerName", label: "Buyer", render: (r) => r.buyerName || "—" },
-          { key: "quantityCrates", label: "Crates", render: (r) => Number(r.quantityCrates).toLocaleString() },
+          { key: "quantityCrates", label: "Crates", align: "right", render: (r) => Number(r.quantityCrates).toLocaleString() },
           { key: "quantityPieces", label: "Pieces", render: (r) => r.quantityPieces.toLocaleString() },
-          { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
+          { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
           {
             key: "actions", label: "", render: (r) => (
               <button type="button" onClick={() => { setVoidError(""); setVoidRow(r); }} className="rounded-lg p-1.5 text-ink/50 transition hover:bg-red-50 hover:text-red-600" title="Void sale">

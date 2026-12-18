@@ -1230,7 +1230,7 @@ export function QualityCheckDetailPage({ id }: { id: string }) {
                 { key: "reference", label: "CAR Ref." },
                 { key: "title", label: "Title" },
                 { key: "assignedTo", label: "Assigned To", render: (r) => (r.assignedTo as { fullName: string } | undefined)?.fullName ?? "—" },
-                { key: "dueDate", label: "Due", render: (r) => fmt(r.dueDate as string) },
+                { key: "dueDate", label: "Due", align: "right", render: (r) => fmt(r.dueDate as string) },
                 { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
               ]}
               rows={check.correctiveActions as Record<string, unknown>[]}
@@ -1277,7 +1277,7 @@ export function RejectedBatchesPage() {
             { key: "rejectionReason", label: "Reason", render: (r) => <span className="block max-w-xs truncate">{r.rejectionReason as string}</span> },
             { key: "disposalMethod", label: "Disposal", render: (r) => String(r.disposalMethod ?? "—").replace(/_/g, " ") },
             { key: "supplier", label: "Supplier", render: (r) => (r.supplier as { name: string } | undefined)?.name ?? "—" },
-            { key: "quantity", label: "Qty" },
+            { key: "quantity", label: "Qty", align: "right" },
             { key: "createdAt", label: "Date", render: (r) => fmt(r.createdAt as string) },
             { key: "cars", label: "CARs", render: (r) => (r.correctiveActions as Array<unknown>)?.length ?? 0 },
           ]}
@@ -1322,7 +1322,7 @@ export function ApprovedBatchesPage() {
             { key: "check", label: "Check", render: (r) => { const c = r.check as { reference: string; checkType: string } | undefined; return c ? `${c.reference} (${CHECK_TYPE_LABELS[c.checkType as CheckType] ?? c.checkType})` : "—"; } },
             { key: "batchNumber", label: "Batch No." },
             { key: "stockBatch", label: "Stock Batch", render: (r) => (r.stockBatch as { batchNumber: string } | undefined)?.batchNumber ?? "—" },
-            { key: "quantity", label: "Qty" },
+            { key: "quantity", label: "Qty", align: "right" },
             { key: "approvedBy", label: "Approved By", render: (r) => (r.approvedBy as { fullName: string } | undefined)?.fullName ?? "—" },
             { key: "approvalNotes", label: "Notes", render: (r) => <span className="block max-w-xs truncate">{String(r.approvalNotes ?? "—")}</span> },
             { key: "createdAt", label: "Date", render: (r) => fmt(r.createdAt as string) },
@@ -1750,7 +1750,7 @@ export function CorrectiveActionsPage() {
             { key: "check", label: "Linked Check", render: (r) => { const c = r.check as { reference: string } | undefined; const rb = r.rejectedBatch as { reference: string } | undefined; return c?.reference ?? rb?.reference ?? "—"; } },
             { key: "priority", label: "Priority", render: (r) => <StatusBadge status={r.priority as string} /> },
             { key: "assignedTo", label: "Assigned To", render: (r) => (r.assignedTo as { fullName: string } | undefined)?.fullName ?? "—" },
-            { key: "dueDate", label: "Due", render: (r) => fmt(r.dueDate as string) },
+            { key: "dueDate", label: "Due", align: "right", render: (r) => fmt(r.dueDate as string) },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
             { key: "actions", label: "", render: (r) => (
               <div className="flex flex-wrap gap-3">

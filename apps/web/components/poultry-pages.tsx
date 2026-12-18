@@ -932,8 +932,8 @@ function BatchTable({ rows, loading, onEdit, onDelete }: { rows: BatchRow[]; loa
         { key: "farm", label: "Farm", render: (row) => row.farm?.name ?? "-" },
         { key: "house", label: "House", render: (row) => row.poultryHouse?.name ?? "Multi-house" },
         { key: "birds", label: "Live birds", render: (row) => row.currentLiveBirds.toLocaleString() },
-        { key: "mortality", label: "Mortality %", render: (row) => `${row.mortalityRate}%` },
-        { key: "egg", label: "Egg %", render: (row) => `${row.eggProductionPercent}%` },
+        { key: "mortality", label: "Mortality %", align: "right", render: (row) => `${row.mortalityRate}%` },
+        { key: "egg", label: "Egg %", align: "right", render: (row) => `${row.eggProductionPercent}%` },
         { key: "fcr", label: "FCR", render: (row) => row.feedConversionRatio || "-" },
         { key: "profit", label: "Profitability", render: (row) => `GHS ${row.profitability.toLocaleString()}` },
         { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
@@ -1267,22 +1267,22 @@ function BatchLedgerTab({ batchId, options }: { batchId: string; options: Poultr
           monthly ? { key: "month", label: "Month" } : { key: "week", label: "Week" },
           ...(monthly ? [{ key: "fromWeek", label: "From week" }, { key: "toWeek", label: "To week" }] : []),
           { key: "fromDate", label: "From" }, { key: "toDate", label: "To" },
-          { key: "opening", label: "Opening" }, { key: "mortality", label: "Mortality" }, { key: "culls", label: "Culls" },
+          { key: "opening", label: "Opening" }, { key: "mortality", label: "Mortality", align: "right" }, { key: "culls", label: "Culls", align: "right" },
           { key: "transferIn", label: "Transfer In" }, { key: "transferOut", label: "Transfer Out" }, { key: "adjustment", label: "Recount Adj" },
-          { key: "closing", label: "Closing" }, { key: "cumulativeDeaths", label: "Cum Deaths" }, { key: "cumulativeMortalityPct", label: "Cum Mortality %" },
-          { key: "eggs", label: "Eggs" }, { key: "avgLayPct", label: "Avg Lay %" }, { key: "feedKg", label: "Feed kg" }, { key: "feedBags", label: "Feed bags" },
+          { key: "closing", label: "Closing", align: "right" }, { key: "cumulativeDeaths", label: "Cum Deaths", align: "right" }, { key: "cumulativeMortalityPct", label: "Cum Mortality %", align: "right" },
+          { key: "eggs", label: "Eggs", align: "right" }, { key: "avgLayPct", label: "Avg Lay %", align: "right" }, { key: "feedKg", label: "Feed kg", align: "right" }, { key: "feedBags", label: "Feed bags" },
           { key: "feedPerBirdG", label: "Feed g/bird/day" }, { key: "medications", label: "Medication" },
-          { key: "actualWeightKg", label: "Actual WT (kg)" }, { key: "targetWeightKg", label: "Target WT (kg)" },
-          { key: "varianceKg", label: "Variance (kg)" }, { key: "variancePct", label: "Variance %" },
+          { key: "actualWeightKg", label: "Actual WT (kg)", align: "right" }, { key: "targetWeightKg", label: "Target WT (kg)", align: "right" },
+          { key: "varianceKg", label: "Variance (kg)", align: "right" }, { key: "variancePct", label: "Variance %", align: "right" },
         ]
       : [
           { key: "date", label: "Date" }, { key: "ageWeeks", label: "Age (wk)" },
-          { key: "opening", label: "Opening" }, { key: "mortality", label: "Mortality" }, { key: "culls", label: "Culls" },
+          { key: "opening", label: "Opening" }, { key: "mortality", label: "Mortality", align: "right" }, { key: "culls", label: "Culls", align: "right" },
           { key: "transferIn", label: "Transfer In" }, { key: "transferOut", label: "Transfer Out" }, { key: "adjustment", label: "Recount Adj" },
-          { key: "closing", label: "Closing" }, { key: "cumulativeDeaths", label: "Cum Deaths" }, { key: "cumulativeMortalityPct", label: "Cum Mortality %" },
-          { key: "eggs", label: "Eggs" }, { key: "layPct", label: "Lay %" }, { key: "feedKg", label: "Feed kg" }, { key: "feedBags", label: "Feed bags" },
+          { key: "closing", label: "Closing", align: "right" }, { key: "cumulativeDeaths", label: "Cum Deaths", align: "right" }, { key: "cumulativeMortalityPct", label: "Cum Mortality %", align: "right" },
+          { key: "eggs", label: "Eggs", align: "right" }, { key: "layPct", label: "Lay %", align: "right" }, { key: "feedKg", label: "Feed kg", align: "right" }, { key: "feedBags", label: "Feed bags" },
           { key: "feedPerBirdG", label: "Feed g/bird/day" }, { key: "medications", label: "Medication" },
-          { key: "weightKg", label: "Weight (kg)" },
+          { key: "weightKg", label: "Weight (kg)", align: "right" },
         ];
     // Medication is a list in the data; flatten it to one cell for the CSV.
     const csvRows = (rows as Array<Record<string, unknown>>).map((r) => {
@@ -3240,17 +3240,17 @@ export function PoultryFeedStorePage() {
 
   const stockColumns = [
     { key: "product", label: "Feed product", render: (r: FeedStockLine) => r.product ?? "—" },
-    { key: "onHandKg", label: "On hand", render: (r: FeedStockLine) => `${r.onHandKg.toLocaleString()} kg (${bagsFromKg(r.onHandKg)} bags)` },
+    { key: "onHandKg", label: "On hand", align: "right", render: (r: FeedStockLine) => `${r.onHandKg.toLocaleString()} kg (${bagsFromKg(r.onHandKg)} bags)` },
     { key: "receivedKg", label: "Received (period)", render: (r: FeedStockLine) => `${r.receivedKg.toLocaleString()} kg` },
     { key: "consumedKg", label: "Fed to birds (period)", render: (r: FeedStockLine) => `${r.consumedKg.toLocaleString()} kg` },
-    { key: "varianceKg", label: "Variance", render: (r: FeedStockLine) => (
+    { key: "varianceKg", label: "Variance", align: "right", render: (r: FeedStockLine) => (
       <span className={Math.abs(r.varianceKg) > 0.01 ? "font-semibold text-amber-600" : "text-ink/50"}>{r.varianceKg.toLocaleString()}</span>
     ) },
   ];
   const receiptColumns = [
     { key: "receiptDate", label: "Date", render: (r: FeedReceiptRow) => formatCell("receiptDate", r.receiptDate) },
     { key: "feedProduct", label: "Feed", render: (r: FeedReceiptRow) => r.feedProduct?.name ?? "—" },
-    { key: "quantityKg", label: "Qty", render: (r: FeedReceiptRow) => `${Number(r.quantityKg).toLocaleString()} kg (${bagsFromKg(Number(r.quantityKg))} bags)` },
+    { key: "quantityKg", label: "Qty", align: "right", render: (r: FeedReceiptRow) => `${Number(r.quantityKg).toLocaleString()} kg (${bagsFromKg(Number(r.quantityKg))} bags)` },
     { key: "sourceType", label: "Source", render: (r: FeedReceiptRow) => SOURCE_LABELS[r.sourceType] ?? r.sourceType },
     { key: "supplierName", label: "Supplier", render: (r: FeedReceiptRow) => r.supplierName ?? "—" },
     { key: "billReference", label: "Waybill / bill #", render: (r: FeedReceiptRow) => r.billReference ?? "—" },

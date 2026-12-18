@@ -3,12 +3,15 @@
 import { isValidElement, useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Search } from "lucide-react";
 import { downloadRowsAsCsv } from "../lib/api";
+import { sortRows } from "../lib/sort";
 
 type Column<T> = {
   key: string;
   label: string;
   sortable?: boolean;
   searchable?: boolean;
+  // Numbers and money line up on the right, so a column of figures can be compared down the page.
+  align?: "left" | "right";
   render?: (row: T) => React.ReactNode;
   // Explicit value for a CSV export. Defaults to the plain text of render()
   // (or row[key] when there's no render). Set this when render() produces
@@ -114,11 +117,7 @@ export function DataTable<T extends Record<string, unknown>>({
 
   const sorted = useMemo(() => {
     if (isServerPaged || !sortKey) return filtered;
-    return [...filtered].sort((a, b) => {
-      const av = String(a[sortKey] ?? "");
-      const bv = String(b[sortKey] ?? "");
-      return sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
-    });
+    return sortRows(filtered, sortKey, sortDir);
   }, [filtered, sortKey, sortDir, isServerPaged]);
 
   const clientTotalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
@@ -230,12 +229,10 @@ export function DataTable<T extends Record<string, unknown>>({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-4 py-3 font-semibold ${
-                    col.sortable !== false
-                      ? "cursor-pointer select-none hover:bg-field/80"
-                      : ""
+                  scope="col"
+                  className={`px-4 py-3 font-semibold ${col.align === "right" ? "text-right" : ""} ${
+                    col.sortable !== false && !isServerPaged ? "select-none hover:bg-field/80" : ""
                   } ${col.key === "actions" ? "sticky right-0 z-10 border-l border-line bg-field" : ""}`}
-                  onClick={col.sortable !== false ? () => toggleSort(col.key) : undefined}
                   aria-sort={
                     sortKey === col.key
                       ? sortDir === "asc"
@@ -244,10 +241,16 @@ export function DataTable<T extends Record<string, unknown>>({
                       : undefined
                   }
                 >
-                  <div className="flex items-center gap-1.5">
+                  {col.sortable !== false && !isServerPaged ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleSort(col.key)}
+                    className={`flex w-full items-center gap-1.5 uppercase tracking-[0.06em] ${col.align === "right" ? "justify-end" : ""}`}
+                    title={`Sort by ${col.label}`}
+                  >
                     {col.label}
-                    {col.sortable !== false && (
-                      <span>
+                    {(
+                      <span aria-hidden>
                         {sortKey === col.key ? (
                           sortDir === "asc" ? (
                             <ChevronUp className="h-3 w-3 text-brand" />
@@ -259,7 +262,10 @@ export function DataTable<T extends Record<string, unknown>>({
                         )}
                       </span>
                     )}
-                  </div>
+                  </button>
+                  ) : (
+                    <div className={col.align === "right" ? "text-right" : ""}>{col.label}</div>
+                  )}
                 </th>
               ))}
             </tr>
@@ -300,8 +306,8 @@ export function DataTable<T extends Record<string, unknown>>({
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3.5 align-top text-ink/80 ${
-                        col.key === "actions" ? "sticky right-0 z-10 border-l border-line bg-white" : ""
+                      className={`px-4 py-3.5 align-top text-ink/80 ${col.align === "right" ? "text-right tabular-nums" : ""} ${
+                        col.key === "actions" ? "sticky right-0 z-10 border-l border-line bg-surface" : ""
                       }`}
                     >
                       {col.render ? col.render(row) : String(row[col.key] ?? "")}

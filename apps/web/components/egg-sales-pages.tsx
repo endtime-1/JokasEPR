@@ -346,10 +346,10 @@ function EggSalesDashboard() {
               { key: "saleDate", label: "Date", render: (r) => shortDate(r.saleDate, true) },
               { key: "buyerName", label: "Buyer", render: (r) => r.buyerName || "—" },
               { key: "warehouseName", label: "Store" },
-              { key: "crates", label: "Crates", render: (r) => nf(r.crates, 2) },
-              { key: "pieces", label: "Eggs", render: (r) => nf(r.pieces) },
-              { key: "unitPrice", label: "Price / crate", render: (r) => ghs(r.unitPrice) },
-              { key: "amount", label: "Total", render: (r) => ghs(r.amount) },
+              { key: "crates", label: "Crates", align: "right", render: (r) => nf(r.crates, 2) },
+              { key: "pieces", label: "Eggs", align: "right", render: (r) => nf(r.pieces) },
+              { key: "unitPrice", label: "Price / crate", align: "right", render: (r) => ghs(r.unitPrice) },
+              { key: "amount", label: "Total", align: "right", render: (r) => ghs(r.amount) },
               {
                 key: "actions", label: "", sortable: false, render: (r) => (
                   <button type="button" onClick={() => { setVoidError(""); setVoidRow(r); }} className="rounded-lg p-1.5 text-ink/50 transition hover:bg-red-50 hover:text-red-600" title="Void sale">

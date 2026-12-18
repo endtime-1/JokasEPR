@@ -866,7 +866,7 @@ export function CustomerDetailsPage({ id }: { id: string }) {
             columns={[
               { key: "orderNumber", label: "Order No." },
               { key: "status",      label: "Status",  render: (r) => <StatusBadge status={r.status as string} /> },
-              { key: "totalAmount", label: "Total",   render: (r) => money(r.totalAmount) },
+              { key: "totalAmount", label: "Total", align: "right",   render: (r) => money(r.totalAmount) },
               { key: "balanceDue",  label: "Balance", render: (r) => money(r.balanceDue) },
               { key: "orderDate",   label: "Date",    render: (r) => fmt(r.orderDate as string) },
             ]}
@@ -918,7 +918,7 @@ export function CustomerDetailsPage({ id }: { id: string }) {
               { key: "type",           label: "Type",        render: (r) => String(r.type ?? "—").replace(/_/g, " ") },
               { key: "description",    label: "Description" },
               { key: "amount",         label: "Amount",      render: (r) => money(r.amount) },
-              { key: "runningBalance", label: "Balance",     render: (r) => money(r.runningBalance) },
+              { key: "runningBalance", label: "Balance", align: "right",     render: (r) => money(r.runningBalance) },
               { key: "entryDate",      label: "Date",        render: (r) => fmt(r.entryDate as string) },
             ]}
             rows={cust.statements as Record<string, unknown>[]}
@@ -1321,7 +1321,7 @@ export function OrdersPage({ create = false }: { create?: boolean }) {
             { key: "customer",    label: "Customer",  render: (r) => (r.customer as { name: string } | undefined)?.name ?? "—" },
             { key: "warehouse",   label: "Warehouse", render: (r) => (r.warehouse as { name: string } | undefined)?.name ?? "—" },
             { key: "status",      label: "Status",    render: (r) => <StatusBadge status={r.status as string} label={orderStatusLabel(r.status as string)} />, csv: (r) => orderStatusLabel(r.status as string) },
-            { key: "totalAmount", label: "Total",     render: (r) => money(r.totalAmount) },
+            { key: "totalAmount", label: "Total", align: "right",     render: (r) => money(r.totalAmount) },
             { key: "balanceDue",  label: "Balance",   render: (r) => money(r.balanceDue) },
             { key: "orderDate",   label: "Date",      render: (r) => fmt(r.orderDate as string) },
             { key: "actions",     label: "",          render: (r) => {
@@ -1504,7 +1504,7 @@ export function QuotesPage({ create = false }: { create?: boolean }) {
             { key: "customer", label: "Customer", render: (r) => (r.customer as QuoteRow["customer"])?.name ?? "—" },
             { key: "quoteDate", label: "Date", render: (r) => fmt(r.quoteDate as string) },
             { key: "validUntil", label: "Valid Until", render: (r) => r.validUntil ? fmt(r.validUntil as string) : "—" },
-            { key: "totalAmount", label: "Total", render: (r) => money(r.totalAmount) },
+            { key: "totalAmount", label: "Total", align: "right", render: (r) => money(r.totalAmount) },
             { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status as string} /> },
             {
               key: "actions", label: "", render: (r) => {
@@ -2231,7 +2231,7 @@ export function PriceListsPage() {
         columns={[
           { key: "name", label: "Name" },
           { key: "product", label: "Product", render: (r) => { const p = r.product as Record<string, unknown>; return p ? `${p.sku ?? p.code ?? ""} — ${p.name ?? ""}` : "—"; } },
-          { key: "unitPrice", label: "Unit Price (GHS)", render: (r) => Number(r.unitPrice ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+          { key: "unitPrice", label: "Unit Price (GHS)", align: "right", render: (r) => Number(r.unitPrice ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
           { key: "customerGroup", label: "Customer Group", render: (r) => { const g = r.customerGroup as Record<string, unknown>; return g ? `${g.code} — ${g.name}` : "All"; } },
           { key: "branch", label: "Branch", render: (r) => { const b = r.branch as Record<string, unknown>; return (b?.name as string) ?? "All"; } },
           { key: "validFrom", label: "Valid From", render: (r) => fmt(r.validFrom as string) },

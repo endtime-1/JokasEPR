@@ -1215,7 +1215,7 @@ export function AssignmentsPage() {
         columns={[
           { key: "technician", label: "Technician", render: (row) => String((row.technician as Record<string, unknown>)?.fullName ?? "—") },
           { key: "asset", label: "Asset", render: assetName },
-          { key: "dueDate", label: "Due", render: (row) => machineDate(row.dueDate) },
+          { key: "dueDate", label: "Due", align: "right", render: (row) => machineDate(row.dueDate) },
           { key: "status", label: "Status", render: (row) => <StatusBadge status={String(row.status ?? "")} /> },
           { key: "notes", label: "Notes", render: (row) => String(row.notes ?? "—") },
           ...(canManage ? [{
@@ -2320,7 +2320,7 @@ export function MaintenanceCostReportPage() {
         columns={[
           { key: "asset", label: "Asset", render: assetName },
           { key: "costType", label: "Type" },
-          { key: "amount", label: "Amount (GHS)", render: (row) => row.amount != null ? String(row.amount) : "—" },
+          { key: "amount", label: "Amount (GHS)", align: "right", render: (row) => row.amount != null ? String(row.amount) : "—" },
           { key: "costDate", label: "Date", render: (row) => machineDate(row.costDate) },
           { key: "description", label: "Description", render: (row) => String(row.description ?? "—") },
           { key: "status", label: "Status", render: (row) => <StatusBadge status={String(row.status ?? "")} /> },

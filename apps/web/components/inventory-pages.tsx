@@ -548,7 +548,7 @@ function StagedTransfersPanel() {
             { key: "transferDate", label: "Date", render: (row: Record<string, any>) => (row.transferDate || row.createdAt) ? new Date(row.transferDate || row.createdAt).toLocaleDateString() : "-" },
             { key: "transferNumber", label: "Ref", render: (row: Record<string, any>) => row.transferNumber ?? "-" },
             { key: "product", label: "Product", render: (row: Record<string, any>) => row.product ? <span><span className="font-semibold">{row.product.sku}</span><span className="text-ink/60"> — {row.product.name}</span></span> : "-" },
-            { key: "quantity", label: "Qty", render: (row: Record<string, any>) => formatQtyForProduct(row.quantity, row.product) },
+            { key: "quantity", label: "Qty", align: "right", render: (row: Record<string, any>) => formatQtyForProduct(row.quantity, row.product) },
             { key: "route", label: "Route", render: (row: Record<string, any>) => `${warehouseLabel(row.fromWarehouse)} → ${warehouseLabel(row.toWarehouse)}` },
             { key: "status", label: "Status", render: (row: Record<string, any>) => {
               const s = String(row.status ?? "");
@@ -1006,7 +1006,7 @@ export function WarehouseDetailPage() {
               { key: "inQty", label: "Came in", render: (r) => (r.inQty ? formatQtyForProduct(r.inQty, dailyProduct) : "—"), csv: (r) => r.inQty },
               { key: "outQty", label: "Went out", render: (r) => (r.outQty ? formatQtyForProduct(r.outQty, dailyProduct) : "—"), csv: (r) => r.outQty },
               { key: "net", label: "Net", render: (r) => <span className={r.net > 0 ? "text-emerald-600" : r.net < 0 ? "text-amber-600" : ""}>{r.net > 0 ? "+" : ""}{formatQtyForProduct(Math.abs(r.net), dailyProduct)}</span>, csv: (r) => r.net },
-              ...(showBalance ? [{ key: "balance", label: "Balance after", render: (r: Record<string, any>) => (r.balance !== null ? formatQtyForProduct(r.balance, dailyProduct) : "—"), csv: (r: Record<string, any>) => r.balance }] : []),
+              ...(showBalance ? [{ key: "balance", label: "Balance after", align: "right" as const, render: (r: Record<string, any>) => (r.balance !== null ? formatQtyForProduct(r.balance, dailyProduct) : "—"), csv: (r: Record<string, any>) => r.balance }] : []),
               { key: "count", label: "Entries", render: (r) => String(r.count) },
               { key: "productList", label: "Products", render: (r) => r.productList || "—" },
             ]}
@@ -1035,7 +1035,7 @@ export function WarehouseDetailPage() {
               { key: "direction", label: "", render: (r) => <StatusBadge status={r.direction === "IN" ? "IN_STOCK" : "OUT_OF_STOCK"} label={r.direction === "IN" ? "In" : "Out"} />, csv: (r) => r.direction },
               { key: "movementType", label: "Type", render: (r) => String(r.movementType).replace(/_/g, " ") },
               { key: "product", label: "Product", render: (r) => r.product ? <span><span className="font-semibold">{r.product.sku}</span><span className="text-ink/60"> — {r.product.name}</span></span> : "—", csv: (r) => r.product ? `${r.product.sku} — ${r.product.name}` : "" },
-              { key: "quantity", label: "Qty", render: (r) => formatQtyForProduct(r.quantity, r.product) },
+              { key: "quantity", label: "Qty", align: "right", render: (r) => formatQtyForProduct(r.quantity, r.product) },
               { key: "counterparty", label: "From / To", render: (r) => r.counterparty ?? "—" },
               { key: "notes", label: "Note", render: (r) => r.notes ?? "—" },
             ]}
@@ -1118,7 +1118,7 @@ export function WarehouseCleanupPage() {
                   { key: "name", label: "Name", render: (w: Record<string, any>) => w.name },
                   { key: "type", label: "Type", render: (w: Record<string, any>) => String(w.type).replace(/_/g, " ").toLowerCase() },
                   { key: "itemCount", label: "Items", render: (w: Record<string, any>) => w.itemCount },
-                  { key: "quantityOnHand", label: "On hand", render: (w: Record<string, any>) => Number(w.quantityOnHand).toLocaleString() },
+                  { key: "quantityOnHand", label: "On hand", align: "right", render: (w: Record<string, any>) => Number(w.quantityOnHand).toLocaleString() },
                 ]}
               />
               {g.warehouses.length > 1 && (
@@ -1336,7 +1336,7 @@ function InventoryItemsTable({ rows, loading, onEdit, onDelete }: { rows: Record
           }
         },
         { key: "farm", label: "Farm", render: (row) => row.farm?.name ?? "—" },
-        { key: "quantityOnHand", label: "On hand", render: (row) => formatQtyForProduct(row.quantityOnHand, row.product) },
+        { key: "quantityOnHand", label: "On hand", align: "right", render: (row) => formatQtyForProduct(row.quantityOnHand, row.product) },
         { key: "reorderLevel", label: "Reorder at", render: (row) => formatQtyForProduct(row.reorderLevel, row.product) },
         { key: "status", label: "Status", render: (row) => row.status ?? "-" },
         {
@@ -1462,7 +1462,7 @@ function MovementsTable({ rows, loading }: { rows: Record<string, any>[]; loadin
             return p ? <span><span className="font-semibold">{p.sku}</span><span className="text-ink/60"> — {p.name}</span></span> : "-";
           }
         },
-        { key: "quantity", label: "Quantity", render: (row) => formatQtyForProduct(row.quantity, row.product) },
+        { key: "quantity", label: "Quantity", align: "right", render: (row) => formatQtyForProduct(row.quantity, row.product) },
         {
           key: "warehouse", label: "Warehouse",
           render: (row) => {
@@ -1502,7 +1502,7 @@ function ExpiryAlertsTable({ rows, loading }: { rows: Record<string, any>[]; loa
             return <span className={cls}>{d}</span>;
           }
         },
-        { key: "quantityRemaining", label: "Qty remaining", render: (row) => formatQtyForProduct(row.stockBatch?.quantityRemaining, row.product) },
+        { key: "quantityRemaining", label: "Qty remaining", align: "right", render: (row) => formatQtyForProduct(row.stockBatch?.quantityRemaining, row.product) },
       ]}
     />
   );
