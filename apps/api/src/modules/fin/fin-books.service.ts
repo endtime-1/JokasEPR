@@ -65,7 +65,7 @@ export class FinBooksService {
     // Nothing chosen on screen, and the default books are closed to this person: open the first company they do have.
     const first = requested ? undefined : books.find(allowed);
     if (first) return first.id;
-    throw new ForbiddenException("You do not have access to that company's books.");
+    throw new ForbiddenException("You have not been given access to these books. Ask the owner to tick your name under Finance > Settings > Companies.");
   }
 
   /** Branches and staff to choose from when setting books up. */

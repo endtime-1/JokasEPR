@@ -10,6 +10,7 @@ export type FinBook = { id: string; name: string; isDefault: boolean; branchIds:
 export function FinBookSwitcher({ compact }: { compact?: boolean } = {}) {
   const [books, setBooks] = useState<FinBook[]>([]);
   const [current, setCurrent] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     finGet<FinBook[]>("/books")
@@ -23,12 +24,16 @@ export function FinBookSwitcher({ compact }: { compact?: boolean } = {}) {
           return;
         }
         setBooks(r.data);
+        setLoaded(true);
         setCurrent(found?.id ?? r.data.find((b) => b.isDefault)?.id ?? r.data[0]?.id ?? "");
       })
       .catch(() => undefined);
   }, []);
 
-  if (books.length === 0) return null;
+  // Nothing open to this person: say so, and say who can fix it, instead of leaving every page to fail on its own.
+  if (books.length === 0) {
+    return loaded ? <p role="alert" className="max-w-[260px] text-xs font-semibold leading-snug text-amber-700">No books are open to you yet. Ask the owner to tick your name under Settings &gt; Companies.</p> : null;
+  }
   if (books.length === 1) {
     return compact
       ? <span className="flex h-10 max-w-[220px] items-center truncate rounded-[10px] border border-[rgb(var(--c-control-line))] bg-surface px-3 text-sm font-semibold text-ink">{books[0].name}</span>
