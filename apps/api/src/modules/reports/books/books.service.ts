@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { maskEncryptedFields } from "../../../common/field-crypto";
 import { AuthenticatedUser, PERMISSIONS } from "@jokas/shared";
 import { AuditService } from "../../audit/audit.service";
 import { FinBooksService } from "../../fin/fin-books.service";
@@ -140,7 +141,7 @@ export class BooksService {
 
       const orderBy = spec.date ? { [spec.date]: "desc" } : has(spec.model, "createdAt") ? { createdAt: "desc" } : undefined;
       const found = await this.reader(spec.model).findMany({ where: { AND: and }, orderBy, take: LIMIT + 1 });
-      const rows = found.slice(0, LIMIT).reverse(); // newest kept if there are too many; shown oldest first
+      const rows = found.slice(0, LIMIT).reverse().map((r) => maskEncryptedFields(r)); // newest kept if there are too many; shown oldest first; protected personal numbers masked
       data.set(spec.model, rows);
       shown.push({ spec, rows, cut: found.length > LIMIT });
     }

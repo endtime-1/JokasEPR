@@ -40,6 +40,9 @@ type AppEnvironment = {
   QB_ENVIRONMENT?: string;
   QB_TOKEN_ENCRYPTION_KEY?: string;
   QB_WEBHOOK_VERIFIER_TOKEN?: string;
+  // Encrypts staff national ID, bank account, SSNIT and TIN numbers before they are stored. Its own secret: keep it safe and backed up
+  // separately, because without it those values cannot be recovered from any backup. See docs/staff-data-protection.md.
+  FIELD_ENCRYPTION_KEY?: string;
 };
 
 const defaults: Partial<AppEnvironment> = {
@@ -77,6 +80,14 @@ export function validateEnvironment(config: Record<string, unknown>): AppEnviron
 
   if (env.JWT_ACCESS_SECRET.length < 32 || env.JWT_REFRESH_SECRET.length < 32) {
     throw new Error("JWT secrets must be at least 32 characters.");
+  }
+
+  // A short key would make every save of a staff record fail: say so when the server starts, not when someone saves.
+  if (env.FIELD_ENCRYPTION_KEY && env.FIELD_ENCRYPTION_KEY.length < 32) {
+    throw new Error("FIELD_ENCRYPTION_KEY must be at least 32 characters (generate one with: openssl rand -base64 48).");
+  }
+  if (env.NODE_ENV === "production" && !env.FIELD_ENCRYPTION_KEY) {
+    console.warn("FIELD_ENCRYPTION_KEY is not set: staff national ID, bank account, SSNIT and TIN numbers are being stored as plain text. See docs/staff-data-protection.md.");
   }
 
   if (Number.isNaN(Number(env.API_PORT)) || Number(env.API_PORT) <= 0) {

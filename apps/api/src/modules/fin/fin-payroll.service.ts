@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { decryptField } from "../../common/field-crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { FinAuditService, RequestMeta } from "./fin-audit.service";
@@ -302,7 +303,7 @@ export class FinPayrollService {
       payeSent: !!run.payeEntryId,
       ssnitSent: !!run.ssnitEntryId,
       lines: withLines
-        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: l.bankAccount, basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), employerOther: num(l.employerOther), paye: num(l.paye), net: num(l.net), costCentreId: l.costCentreId }))
+        ? run.lines.map((l) => ({ id: l.id, employeeCode: l.employeeCode, employeeName: l.employeeName, bankName: l.bankName, bankAccount: decryptField(l.bankAccount, "bankAccount"), basic: num(l.basic), allowances: num(l.allowances), overtime: num(l.overtime), deductions: num(l.deductions), bonus: num(l.bonus), nonTaxable: num(l.nonTaxable), pension: num(l.pension), gross: num(l.gross), ssnitEmployee: num(l.ssnitEmployee), ssnitEmployer: num(l.ssnitEmployer), employerOther: num(l.employerOther), paye: num(l.paye), net: num(l.net), costCentreId: l.costCentreId }))
         : undefined
     };
   }

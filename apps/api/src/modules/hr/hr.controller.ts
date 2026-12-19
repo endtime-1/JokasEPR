@@ -129,6 +129,13 @@ export class HRController {
     return this.svc.updateMyEmployee(user, dto, ctx(req));
   }
 
+  @Get("employees/:id/sensitive")
+  @RequirePermissions(PERMISSIONS.HR_MANAGE)
+  @LogView({ area: "HR", entityType: "Employee", what: "a staff member's ID and bank details, shown in full", idParam: "id", nameFrom: (body) => (body as { data?: { fullName?: string } })?.data?.fullName })
+  revealEmployeeSensitive(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+    return this.svc.revealEmployeeSensitive(user, id);
+  }
+
   @Get("employees/:id")
   @LogView({ area: "HR", entityType: "Employee", what: "a staff record", idParam: "id", nameFrom: (body) => (body as { data?: { fullName?: string } })?.data?.fullName })
   @RequirePermissions(PERMISSIONS.HR_READ)

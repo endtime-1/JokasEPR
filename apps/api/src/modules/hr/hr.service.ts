@@ -64,6 +64,7 @@ import {
   ComplianceReportQueryDto,
 } from "./dto/hr.dto";
 import { mayApproveOwnWork, refuseOwnWork } from "../../common/utils/own-work";
+import { decryptField, decryptFields, encryptFields, maskField, maskFields, refuseHiddenValues, STAFF_SENSITIVE_FIELDS } from "../../common/field-crypto";
 
 type RequestContext = { ipAddress?: string; userAgent?: string };
 
@@ -414,7 +415,29 @@ export class HRService {
       },
     });
     if (!row) throw new NotFoundException("Employee not found");
-    return { data: row };
+    // ID, bank, SSNIT and TIN numbers are shown as their last four characters only; showing them in full is a separate, logged step.
+    return { data: maskFields(row as unknown as Record<string, unknown>) as typeof row };
+  }
+
+  /** The staff member's ID, bank, SSNIT and TIN numbers in full. For people who manage HR; the route is logged in the access log. */
+  async revealEmployeeSensitive(user: AuthenticatedUser, id: string) {
+    const row = await this.prisma.employee.findFirst({
+      where: { id, companyId: user.companyId, deletedAt: null, ...this.employeeScope(user) },
+      select: { id: true, fullName: true, nationalId: true, bankName: true, bankAccount: true, ssnitNumber: true, tinNumber: true }
+    });
+    if (!row) throw new NotFoundException("Employee not found");
+    return { data: decryptFields(row as unknown as Record<string, unknown>, STAFF_SENSITIVE_FIELDS) };
+  }
+
+  /** Protects the personal numbers in a create or update request before they are stored. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- spread into a create/update as the request was before (it was cast the same way)
+  private protectStaffFields(dto: Record<string, unknown>): any {
+    try {
+      refuseHiddenValues(dto);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+    return encryptFields(dto);
   }
 
   // L5: dateOfBirth/startDate were only checked for well-formed date-string
@@ -452,7 +475,7 @@ export class HRService {
       data: {
         companyId: user.companyId,
         createdById: user.id,
-        ...(dto as any),
+        ...this.protectStaffFields(dto as unknown as Record<string, unknown>),
         fullName,
         startDate: new Date(dto.startDate),
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
@@ -476,7 +499,7 @@ export class HRService {
 
     const updated = await this.prisma.employee.update({
       where: { id },
-      data: { updatedById: user.id, ...(dto as any), ...(fullName ? { fullName } : {}), dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined },
+      data: { updatedById: user.id, ...this.protectStaffFields(dto as unknown as Record<string, unknown>), ...(fullName ? { fullName } : {}), dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined },
       select: { id: true, code: true, fullName: true, firstName: true, lastName: true, phone: true, email: true, status: true, startDate: true, photoUrl: true, employeeRoleId: true, branchId: true, farmId: true, updatedAt: true },
     });
     await this.audit.write({ companyId: user.companyId, actorUserId: user.id, entityType: "Employee", entityId: id, action: "UPDATE", ...ctx });
@@ -1985,7 +2008,8 @@ export class HRService {
   // payslip in a bulk run) and passed in rather than re-fetched here.
   private async renderPayslipPdf(row: PayslipPdfRow, _branding: CompanyBranding): Promise<{ pdf: Buffer; filename: string }> {
     const money = (n: unknown) => `GHS ${Number(n ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const emp = (row as any).employee ?? {};
+    const stored = (row as any).employee ?? {};
+    const emp = { ...stored, ssnitNumber: decryptField(stored.ssnitNumber, "ssnitNumber"), tinNumber: decryptField(stored.tinNumber, "tinNumber"), bankAccount: maskField(stored.bankAccount, "bankAccount") };
     const overtime = num((row as any).overtimePay);
     const empSsnit = num((row as any).employerSsnit);
     const tier2 = num((row as any).pensionTier2);
@@ -2334,7 +2358,8 @@ export class HRService {
     // before writing to CSV so a value starting with =/+/-/@ can't execute as
     // a formula when this file is opened in Excel. Mirrors reports.service.ts.
     const lines = rows.map((r) => {
-      const e = (r as any).employee ?? {};
+      // The bank payment file needs the real account number: read in full (an error if the key is missing, never scrambled text).
+      const e = decryptFields(((r as any).employee ?? {}) as Record<string, unknown>) as Record<string, unknown>;
       const cell = (v: unknown) => sanitizeFormulaCell(String(v ?? ""));
       return `"${cell(e.code)}","${cell(e.fullName ?? r.employeeName)}","${cell(e.bankName)}","${cell(e.bankAccount)}","${Number(r.netPay).toFixed(2)}","${cell(r.period)}"`;
     });

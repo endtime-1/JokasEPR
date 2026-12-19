@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, CalendarDays, Camera, CircleAlert, ClipboardList, DollarSign, FileText, Pencil, Trash2, Upload, UserCheck, UserPlus, Users } from "lucide-react";
 import { ApiEnvelope, apiFetch, apiFetchResponse, getCached, getCachedFirst, hasCached } from "../lib/api";
+import { useAuth } from "./auth-context";
 import { DataTable } from "./data-table";
 import { StatusBadge, EmptyState, ConfirmModal } from "./ui";
 import { EmployeeIdCardTab } from "./employee-id-card";
@@ -989,6 +990,29 @@ function LetterEditor({ kind, id, onClose }: { kind: LetterKind; id: string; onC
 export function EmployeeDetailPage({ id }: { id: string }) {
   const [data, setData] = useState<EmployeeDetail | null>(() => getCachedFirst<ApiEnvelope<EmployeeDetail>>(`/hr/employees/${id}`)?.data ?? null);
   const [loadError, setLoadError] = useState("");
+  // ID, bank, SSNIT and TIN numbers arrive hidden (last four characters). People who manage HR can show them in full; that is logged.
+  const { profile } = useAuth();
+  const canReveal = !!profile && (profile.hasGlobalAccess || profile.permissions.includes("hr.manage"));
+  const [revealed, setRevealed] = useState<Record<string, string | null> | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState("");
+  useEffect(() => {
+    if (!revealed) return;
+    const t = setTimeout(() => setRevealed(null), 60_000); // hidden again after a minute
+    return () => clearTimeout(t);
+  }, [revealed]);
+  useEffect(() => { setRevealed(null); }, [id]);
+  async function reveal() {
+    setRevealing(true);
+    setRevealError("");
+    try {
+      setRevealed((await apiFetch<ApiEnvelope<Record<string, string | null>>>(`/hr/employees/${id}/sensitive`)).data);
+    } catch (e) {
+      setRevealError(e instanceof Error ? e.message : "Could not show the numbers.");
+    } finally {
+      setRevealing(false);
+    }
+  }
   const [letterKind, setLetterKind] = useState<LetterKind | null>(null);
   const { opts, optionsError } = useHROptions();
   // Read ?tab= from URL so external links (e.g. edit button in employee list) can deep-link
@@ -1029,9 +1053,10 @@ export function EmployeeDetailPage({ id }: { id: string }) {
         productionSiteId: (d as any).productionSiteId ?? "",
         basicSalary: d.basicSalary?.toString() ?? "",
         bankName: d.bankName ?? "",
-        bankAccount: d.bankAccount ?? "",
-        ssnitNumber: d.ssnitNumber ?? "",
-        tinNumber: d.tinNumber ?? "",
+        // Shown hidden (last four characters), so the boxes start empty: empty keeps the current number.
+        bankAccount: "",
+        ssnitNumber: "",
+        tinNumber: "",
         emergencyContactName: d.emergencyContactName ?? "",
         emergencyContactPhone: d.emergencyContactPhone ?? "",
         status: d.status ?? "",
@@ -1182,7 +1207,7 @@ export function EmployeeDetailPage({ id }: { id: string }) {
                 ["Code", data.code],
                 ["Gender", data.gender],
                 ["Date of Birth", fmt(data.dateOfBirth)],
-                ["National ID", data.nationalId],
+                ["National ID", revealed ? revealed.nationalId : data.nationalId],
                 ["Phone", data.phone],
                 ["Email", data.email],
                 ["Address", data.address],
@@ -1196,7 +1221,13 @@ export function EmployeeDetailPage({ id }: { id: string }) {
               ))}
             </div>
             <div className="app-card p-5 shadow-sm space-y-1">
-              <h2 className="mb-3 font-semibold text-ink">Employment & Payroll</h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold text-ink">Employment & Payroll</h2>
+                {canReveal && (revealed
+                  ? <button type="button" onClick={() => setRevealed(null)} className="text-xs font-semibold text-brand underline">Hide the numbers</button>
+                  : <button type="button" disabled={revealing} onClick={() => void reveal()} className="text-xs font-semibold text-brand underline" title="Shown in full for one minute. This is recorded in the access log.">{revealing ? "Showing…" : "Show ID and bank numbers in full"}</button>)}
+              </div>
+              {revealError && <p className="text-xs font-semibold text-red-600" role="alert">{revealError}</p>}
               {([
                 ["Role", data.employeeRole?.name],
                 ["Start Date", fmt(data.startDate)],
@@ -1205,9 +1236,9 @@ export function EmployeeDetailPage({ id }: { id: string }) {
                 ["Warehouse", data.warehouse?.name],
                 ["Basic Salary", data.basicSalary ? money(data.basicSalary) : null],
                 ["Bank Name", data.bankName],
-                ["Bank Account", data.bankAccount],
-                ["SSNIT", data.ssnitNumber],
-                ["TIN", data.tinNumber],
+                ["Bank Account", revealed ? revealed.bankAccount : data.bankAccount],
+                ["SSNIT", revealed ? revealed.ssnitNumber : data.ssnitNumber],
+                ["TIN", revealed ? revealed.tinNumber : data.tinNumber],
               ] as [string, string | undefined | null][]).map(([label, value]) => (
                 <div key={label} className="flex items-start justify-between gap-3 border-b border-line/50 py-2 last:border-0 text-sm">
                   <span className="shrink-0 text-ink/50 w-36">{label}</span>
@@ -1292,11 +1323,11 @@ export function EmployeeDetailPage({ id }: { id: string }) {
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div><label className="mb-1 block text-xs font-medium">Bank Name</label><input value={editForm.bankName} onChange={ef("bankName")} className="w-full app-control py-2" /></div>
-                  <div><label className="mb-1 block text-xs font-medium">Bank Account</label><input value={editForm.bankAccount} onChange={ef("bankAccount")} className="w-full app-control py-2" /></div>
+                  <div><label className="mb-1 block text-xs font-medium">Bank Account</label><input value={editForm.bankAccount} onChange={ef("bankAccount")} placeholder={data?.bankAccount ? `${data.bankAccount} (leave empty to keep)` : ""} autoComplete="off" className="w-full app-control py-2" /></div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div><label className="mb-1 block text-xs font-medium">SSNIT Number</label><input value={editForm.ssnitNumber} onChange={ef("ssnitNumber")} className="w-full app-control py-2" /></div>
-                  <div><label className="mb-1 block text-xs font-medium">TIN Number</label><input value={editForm.tinNumber} onChange={ef("tinNumber")} className="w-full app-control py-2" /></div>
+                  <div><label className="mb-1 block text-xs font-medium">SSNIT Number</label><input value={editForm.ssnitNumber} onChange={ef("ssnitNumber")} placeholder={data?.ssnitNumber ? `${data.ssnitNumber} (leave empty to keep)` : ""} autoComplete="off" className="w-full app-control py-2" /></div>
+                  <div><label className="mb-1 block text-xs font-medium">TIN Number</label><input value={editForm.tinNumber} onChange={ef("tinNumber")} placeholder={data?.tinNumber ? `${data.tinNumber} (leave empty to keep)` : ""} autoComplete="off" className="w-full app-control py-2" /></div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div><label className="mb-1 block text-xs font-medium">Emergency Contact</label><input value={editForm.emergencyContactName} onChange={ef("emergencyContactName")} className="w-full app-control py-2" /></div>
