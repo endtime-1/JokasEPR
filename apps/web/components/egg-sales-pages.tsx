@@ -1,5 +1,6 @@
 "use client";
 
+import { DocumentButtons } from "./document-actions";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, Banknote, CalendarDays, ChartBar, Egg, ListOrdered, Package, Plus, Receipt, RefreshCw, Store, Tag, Timer, Trash2, TrendingUp, Users, Warehouse as WarehouseIcon } from "lucide-react";
 import { DataTable } from "./data-table";
@@ -353,9 +354,12 @@ function EggSalesDashboard() {
               { key: "amount", label: "Total", align: "right", render: (r) => ghs(r.amount) },
               {
                 key: "actions", label: "", sortable: false, render: (r) => (
-                  <button type="button" onClick={() => { setVoidError(""); setVoidRow(r); }} className="rounded-lg p-1.5 text-ink/50 transition hover:bg-red-50 hover:text-red-600" title="Void sale">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <span className="inline-flex items-center gap-1">
+                    <DocumentButtons type="egg-sale" id={r.id} filename={`egg-sale-${r.saleNumber}.pdf`} />
+                    <button type="button" onClick={() => { setVoidError(""); setVoidRow(r); }} className="rounded-lg p-1.5 text-ink/50 transition hover:bg-red-50 hover:text-red-600" title="Void sale">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </span>
                 )
               }
             ]}

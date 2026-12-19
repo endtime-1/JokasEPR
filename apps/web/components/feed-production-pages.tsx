@@ -1,5 +1,6 @@
 "use client";
 
+import { DocumentButtons } from "./document-actions";
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -2112,6 +2113,7 @@ export function FeedBatchListPage() {
           {
             key: "actions", label: "", render: (r) => (
               <div className="flex items-center gap-1">
+                <DocumentButtons type="batch-sheet" id={r.id} filename={`batch-sheet-${r.batchNumber}.pdf`} />
                 <button onClick={() => { setMoveTarget(r); setMoveProductId(""); setMoveErr(""); }} title="Stocked as the wrong product? Move it to the right one" className="rounded-lg px-2 py-1 text-xs font-semibold text-brand transition hover:bg-brand/10">
                   Change product
                 </button>

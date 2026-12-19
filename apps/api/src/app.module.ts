@@ -31,6 +31,7 @@ import { PoultryModule } from "./modules/poultry/poultry.module";
 import { PrismaModule } from "./modules/prisma/prisma.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { CommsModule } from "./modules/comms/comms.module";
+import { DocumentsModule } from "./modules/documents/documents.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { SalesModule } from "./modules/sales/sales.module";
 import { SettingsModule } from "./modules/settings/settings.module";
@@ -76,6 +77,7 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     IdentityModule,
     NotificationsModule,
     CommsModule,
+    DocumentsModule,
     ReportsModule,
     SettingsModule,
     SyncModule,

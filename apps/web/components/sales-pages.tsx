@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { EmailDocumentButton } from "./document-actions";
 import { ChangeEvent, ComponentType, FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -1514,6 +1515,7 @@ export function QuotesPage({ create = false }: { create?: boolean }) {
                 return (
                   <div className="flex flex-wrap items-center gap-1">
                     <button onClick={() => downloadReport(`/sales/quotes/${q.id}/proforma.pdf`, `proforma-${q.quoteNumber}.pdf`).catch((e: unknown) => setError(e instanceof Error ? e.message : "Download failed"))} className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field">PDF</button>
+                    <EmailDocumentButton type="quote" id={q.id} />
                     {q.status === "DRAFT" && <button disabled={b} onClick={() => act(q.id, `/sales/quotes/${q.id}/send`)} className="rounded-lg bg-indigo-600 px-2 py-1 text-xs font-bold text-white disabled:opacity-50">Mark Sent</button>}
                     {(q.status === "SENT" || q.status === "DRAFT") && <button disabled={b} onClick={() => act(q.id, `/sales/quotes/${q.id}/decision`, { decision: "ACCEPTED" })} className="rounded-lg bg-emerald-600 px-2 py-1 text-xs font-bold text-white disabled:opacity-50">Accepted</button>}
                     {q.status === "SENT" && <button disabled={b} onClick={() => act(q.id, `/sales/quotes/${q.id}/decision`, { decision: "DECLINED" })} className="rounded-lg border border-red-200 px-2 py-1 text-xs font-bold text-red-600 disabled:opacity-50">Declined</button>}
@@ -1827,6 +1829,7 @@ function colsForEndpoint(endpoint: string): ColDef[] {
             onClick={() => downloadReport(`/sales/invoices/${r.id}/invoice.pdf`, `invoice-${r.invoiceNumber}.pdf`).catch((e: unknown) => alert(e instanceof Error ? e.message : "Download failed"))}
             className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field"
           >PDF</button>
+          <EmailDocumentButton type="invoice" id={r.id as string} />
           {Number(r.balanceDue) > 0 && (
             <Link href={`/sales/payments?invoiceId=${r.id}&customerId=${(r.customer as { id?: string } | undefined)?.id ?? r.customerId ?? ""}`} className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition">Record payment</Link>
           )}
@@ -1841,10 +1844,13 @@ function colsForEndpoint(endpoint: string): ColDef[] {
     { key: "receiptDate",   label: "Date",      render: (r) => fmt(r.receiptDate as string) },
     {
       key: "actions", label: "", render: (r) => (
-        <button
-          onClick={() => downloadReport(`/sales/receipts/${r.id}/receipt.pdf`, `receipt-${r.receiptNumber}.pdf`).catch((e: unknown) => alert(e instanceof Error ? e.message : "Download failed"))}
-          className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field"
-        >PDF</button>
+        <span className="inline-flex items-center gap-1">
+          <button
+            onClick={() => downloadReport(`/sales/receipts/${r.id}/receipt.pdf`, `receipt-${r.receiptNumber}.pdf`).catch((e: unknown) => alert(e instanceof Error ? e.message : "Download failed"))}
+            className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field"
+          >PDF</button>
+          <EmailDocumentButton type="receipt" id={r.id as string} />
+        </span>
       )
     },
   ];
@@ -1873,10 +1879,13 @@ function colsForEndpoint(endpoint: string): ColDef[] {
     { key: "createdAt",      label: "Date",        render: (r) => fmt(r.createdAt as string) },
     {
       key: "actions", label: "", render: (r) => (
-        <button
-          onClick={() => downloadReport(`/sales/delivery-notes/${r.id}/delivery-note.pdf`, `delivery-note-${r.deliveryNumber}.pdf`).catch((e: unknown) => alert(e instanceof Error ? e.message : "Download failed"))}
-          className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field"
-        >PDF</button>
+        <span className="inline-flex items-center gap-1">
+          <button
+            onClick={() => downloadReport(`/sales/delivery-notes/${r.id}/delivery-note.pdf`, `delivery-note-${r.deliveryNumber}.pdf`).catch((e: unknown) => alert(e instanceof Error ? e.message : "Download failed"))}
+            className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink/70 hover:bg-field"
+          >PDF</button>
+          <EmailDocumentButton type="delivery-note" id={r.id as string} />
+        </span>
       )
     },
   ];

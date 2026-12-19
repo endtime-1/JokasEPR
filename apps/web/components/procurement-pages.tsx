@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { DocumentButtons } from "./document-actions";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useParams } from "next/navigation";
@@ -1824,6 +1825,7 @@ export function PurchaseOrdersPage() {
                 label: "Actions",
                 render: (r) => (
                   <div className="flex gap-1">
+                    <DocumentButtons type="purchase-order" id={r.id as string} filename={`purchase-order-${r.reference as string}.pdf`} />
                     {r.status === "PENDING_APPROVAL" && (
                       <>
                         <button
