@@ -55,7 +55,7 @@ maybe("owner's controls review (real database)", () => {
   it("says so plainly when nothing needs a second look", async () => {
     const c = await build();
     const r = await controls.review(c, undefined, undefined);
-    expect(r.sections.map((s) => s.key)).toEqual(["same-person", "changed", "waiting", "manual-journals", "reversals", "voids", "handled", "after-hours"]);
+    expect(r.sections.map((s) => s.key)).toEqual(["same-person", "changed", "waiting", "manual-journals", "reversals", "voids", "handled", "after-hours", "sensitive-views"]);
     // Setting the books up wrote audit lines stamped with the time this test runs, so "after hours" depends on the clock: leave it out.
     const rest = r.sections.filter((s) => s.key !== "after-hours");
     expect(rest.every((s) => s.count === 0)).toBe(true);
@@ -108,6 +108,23 @@ maybe("owner's controls review (real database)", () => {
     expect(night).toContain("Voided invoice INV-9");
     expect(night).not.toContain("Edited a note at lunchtime");
     expect(r.anyFound).toBe(true);
+  });
+
+  it("lists who opened staff and payroll records, newest first, and does not count it as a problem found", async () => {
+    const c = await build();
+    const today = dayString(new Date());
+    await prisma.sensitiveAccessLog.createMany({ data: [
+      { companyId: c, userId: "u-kwesi", area: "PAYROLL", action: "VIEW", entityType: "FinPayRun", summary: "Viewed a pay run: 2026-12", createdAt: new Date(`${today}T08:00:00Z`) },
+      { companyId: c, userId: "u-ama", area: "HR", action: "VIEW", entityType: "Employee", summary: "Viewed a staff record: Kofi Mensah", createdAt: new Date(`${today}T09:30:00Z`) },
+      { companyId: "another-company", userId: "u-ama", area: "HR", action: "LIST", entityType: "Employee", summary: "Viewed the staff list", createdAt: new Date(`${today}T09:45:00Z`) }
+    ] });
+    const r = await controls.review(c, undefined, undefined);
+    const s = get(r, "sensitive-views");
+    expect(s.count).toBe(2); // the other company's line is not shown
+    expect(s.items.map((i) => [i.who, i.what])).toEqual([["Ama Clerk", "Viewed a staff record: Kofi Mensah"], ["Kwesi Accountant", "Viewed a pay run: 2026-12"]]);
+    expect(s.info).toBe(true);
+    // looking is not wrong in itself: it is not one of the checks that finds a problem (after-hours depends on the clock, so it is left out)
+    expect(r.sections.filter((x) => !x.info && x.key !== "after-hours").every((x) => x.count === 0)).toBe(true);
   });
 
   it("refuses a backwards range and one longer than about three months", async () => {

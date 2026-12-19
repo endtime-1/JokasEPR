@@ -9937,3 +9937,23 @@ model FinCollectionNote {
   @@index([companyId, contactId, createdAt])
   @@map("fin_collection_notes")
 }
+
+// Who looked at staff and payroll records, and when. Separate from AuditLog (which records changes): views are frequent.
+// Append-only (database triggers); no foreign keys, so nothing can block or cascade into it.
+model SensitiveAccessLog {
+  id         String   @id @default(uuid())
+  companyId  String
+  userId     String?
+  area       String   @db.VarChar(20)
+  action     String   @db.VarChar(10)
+  entityType String   @db.VarChar(40)
+  entityId   String?  @db.VarChar(60)
+  summary    String   @db.VarChar(300)
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(300)
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([companyId, userId, createdAt])
+  @@index([companyId, area, createdAt])
+}

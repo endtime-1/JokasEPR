@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
+import { SensitiveAccessInterceptor } from "./common/interceptors/sensitive-access.interceptor";
 import { ConfigModule } from "@nestjs/config";
 import { ScheduleModule } from "@nestjs/schedule";
 import { ThrottlerModule, ThrottlerGuard } from "@nestjs/throttler";
@@ -86,6 +87,8 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     // session must say so explicitly with @Public() — a controller that
     // merely forgets @UseGuards is no longer silently public.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Writes a line to the access log when staff or payroll details are viewed (routes marked with @LogView).
+    { provide: APP_INTERCEPTOR, useClass: SensitiveAccessInterceptor },
   ],
 })
 export class AppModule {}

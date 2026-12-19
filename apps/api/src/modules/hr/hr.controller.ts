@@ -9,6 +9,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { RequirePermissions } from "../../common/decorators/permissions.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { LogView } from "../../common/decorators/log-view.decorator";
 import { PERMISSIONS, AuthenticatedUser } from "@jokas/shared";
 import { HRService, LETTER_KINDS, LetterKind } from "./hr.service";
 import { HrDashboardQueryDto } from "./dto/hr-dashboard-query.dto";
@@ -110,6 +111,7 @@ export class HRController {
   // ─── Employees ─────────────────────────────────────────────────────────────
 
   @Get("employees")
+  @LogView({ area: "HR", entityType: "Employee", what: "the staff list", action: "LIST" })
   @RequirePermissions(PERMISSIONS.HR_READ)
   listEmployees(@CurrentUser() user: AuthenticatedUser, @Query() query: HRQueryDto) {
     return this.svc.listEmployees(user, query);
@@ -128,6 +130,7 @@ export class HRController {
   }
 
   @Get("employees/:id")
+  @LogView({ area: "HR", entityType: "Employee", what: "a staff record", idParam: "id", nameFrom: (body) => (body as { data?: { fullName?: string } })?.data?.fullName })
   @RequirePermissions(PERMISSIONS.HR_READ)
   getEmployee(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
     return this.svc.getEmployee(user, id);
@@ -329,12 +332,14 @@ export class HRController {
   }
 
   @Get("payroll/bank-export")
+  @LogView({ area: "PAYROLL", entityType: "PayrollRecord", what: "the bank payment file", action: "EXPORT" })
   @RequirePermissions(PERMISSIONS.HR_MANAGE)
   bankExportCsv(@CurrentUser() user: AuthenticatedUser, @Query("period") period: string, @Res() res: Response) {
     return this.svc.bankExportCsv(user, period, res);
   }
 
   @Get("payroll")
+  @LogView({ area: "PAYROLL", entityType: "PayrollRecord", what: "the payroll list", action: "LIST" })
   @RequirePermissions(PERMISSIONS.HR_READ)
   listPayroll(@CurrentUser() user: AuthenticatedUser, @Query() query: HRQueryDto) {
     return this.svc.listPayroll(user, query);
@@ -365,6 +370,7 @@ export class HRController {
   }
 
   @Get("payroll/:id/payslip")
+  @LogView({ area: "PAYROLL", entityType: "PayrollRecord", what: "a payslip", idParam: "id" })
   @RequirePermissions(PERMISSIONS.HR_READ)
   streamPayslip(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Res() res: Response) {
     return this.svc.streamPayslipPdf(user, id, res);
@@ -454,12 +460,14 @@ export class HRController {
   }
 
   @Get("employees/:id/appointment-letter")
+  @LogView({ area: "HR", entityType: "Employee", what: "an appointment letter", action: "EXPORT", idParam: "id" })
   @RequirePermissions(PERMISSIONS.HR_READ)
   appointmentLetter(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Res() res: Response) {
     return this.svc.streamAppointmentLetter(user, id, res);
   }
 
   @Get("employees/:id/employment-certificate")
+  @LogView({ area: "HR", entityType: "Employee", what: "an employment certificate", action: "EXPORT", idParam: "id" })
   @RequirePermissions(PERMISSIONS.HR_READ)
   employmentCertificate(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Res() res: Response) {
     return this.svc.streamEmploymentCertificate(user, id, res);

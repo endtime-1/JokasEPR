@@ -42,4 +42,17 @@ maybe("main audit log is append-only (real database)", () => {
     await expect(prisma.$executeRawUnsafe("DELETE FROM `AuditLog` WHERE `id` = ?", row.id)).rejects.toThrow(/append-only/);
     expect(await prisma.auditLog.count({ where: { id: row.id } })).toBe(1);
   });
+
+  describe("the access log (who looked at staff and payroll records)", () => {
+    const entry = () => prisma.sensitiveAccessLog.create({ data: { companyId: randomUUID(), userId: "u1", area: "HR", action: "VIEW", entityType: "Employee", summary: "Viewed a staff record" } });
+
+    it("accepts new lines, and refuses to edit or delete them", async () => {
+      const row = await entry();
+      await expect(prisma.sensitiveAccessLog.update({ where: { id: row.id }, data: { userId: null } })).rejects.toThrow(/append-only/);
+      await expect(prisma.$executeRawUnsafe("UPDATE `SensitiveAccessLog` SET `summary` = 'edited' WHERE `id` = ?", row.id)).rejects.toThrow(/append-only/);
+      await expect(prisma.sensitiveAccessLog.delete({ where: { id: row.id } })).rejects.toThrow(/append-only/);
+      await expect(prisma.sensitiveAccessLog.deleteMany({ where: { id: row.id } })).rejects.toThrow(/append-only/);
+      expect(await prisma.sensitiveAccessLog.count({ where: { id: row.id, userId: "u1", summary: "Viewed a staff record" } })).toBe(1);
+    });
+  });
 });

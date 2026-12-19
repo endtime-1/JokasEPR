@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Patch, Post, UseGuards } from "@nestjs/common";
 import { AuthenticatedUser, PERMISSIONS as P } from "@jokas/shared";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { LogView } from "../../common/decorators/log-view.decorator";
 import { RequirePermissions } from "../../common/decorators/permissions.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
@@ -25,11 +26,13 @@ export class FinPayrollController {
   }
 
   @Get("runs") @RequirePermissions(P.FIN_PAYROLL_VIEW)
+  @LogView({ area: "PAYROLL", entityType: "FinPayRun", what: "the pay runs", action: "LIST" })
   async list(@CurrentUser() u: AuthenticatedUser) {
     return { data: await this.payroll.list(u.companyId) };
   }
 
   @Get("runs/:id") @RequirePermissions(P.FIN_PAYROLL_VIEW)
+  @LogView({ area: "PAYROLL", entityType: "FinPayRun", what: "a pay run", idParam: "id", nameFrom: (body) => (body as { data?: { period?: string } })?.data?.period })
   async get(@CurrentUser() u: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string) {
     return { data: await this.payroll.get(u.companyId, id) };
   }

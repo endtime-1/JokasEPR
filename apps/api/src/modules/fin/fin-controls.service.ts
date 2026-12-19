@@ -15,7 +15,7 @@ const WORK_FROM_HOUR = 6;
 const WORK_TO_HOUR = 20;
 
 export type ControlItem = { at: string; who: string; what: string; amount: string | null; href: string | null };
-export type ControlSection = { key: string; title: string; why: string; count: number; items: ControlItem[] };
+export type ControlSection = { key: string; title: string; why: string; count: number; items: ControlItem[]; /** Shown for information: it is not a problem found, so it does not count towards "found something". */ info?: boolean };
 
 /**
  * The owner's review of how the books are being handled: the things an auditor would ask about first. It reads what is already
@@ -37,14 +37,16 @@ export class FinControlsService {
     const book = await this.prisma.finBook.findUnique({ where: { id: companyId }, select: { companyId: true } });
     const owner = book?.companyId ?? companyId;
 
-    const [accepted, changed, waiting, journals, reversals, handled, audit] = await Promise.all([
+    const [accepted, changed, waiting, journals, reversals, handled, audit, looked] = await Promise.all([
       this.prisma.finInboxItem.findMany({ where: { companyId, status: "ACCEPTED", decidedAt: inRange }, orderBy: { decidedAt: "asc" }, take: 500 }),
       this.prisma.finInboxItem.findMany({ where: { companyId, sourceChanged: true, status: { in: ["PENDING", "ACCEPTED"] } }, orderBy: { createdAt: "asc" }, take: 200 }),
       this.prisma.finInboxItem.findMany({ where: { companyId, status: "PENDING", createdAt: { lt: new Date(Date.now() - STALE_DAYS * DAY_MS) } }, orderBy: { createdAt: "asc" }, take: 200 }),
       this.prisma.finJournalEntry.findMany({ where: { companyId, status: { in: ["POSTED", "REVERSED"] }, type: { in: ["STANDARD", "ADJUSTMENT"] }, sourceModule: null, postedAt: inRange }, orderBy: { postedAt: "asc" }, take: 200, select: { id: true, reference: true, description: true, totalDebit: true, postedById: true, postedAt: true } }),
       this.prisma.finJournalEntry.findMany({ where: { companyId, type: "REVERSAL", postedAt: inRange }, orderBy: { postedAt: "asc" }, take: 200, select: { id: true, reference: true, description: true, totalDebit: true, postedById: true, postedAt: true } }),
       this.prisma.finInboxItem.findMany({ where: { companyId, status: { in: ["REJECTED", "LINKED"] }, decidedAt: inRange }, orderBy: { decidedAt: "asc" }, take: 200 }),
-      this.prisma.finAuditLog.findMany({ where: { companyId, createdAt: inRange, userId: { not: null } }, orderBy: { createdAt: "asc" }, take: 5000, select: { createdAt: true, userId: true, action: true, summary: true } })
+      this.prisma.finAuditLog.findMany({ where: { companyId, createdAt: inRange, userId: { not: null } }, orderBy: { createdAt: "asc" }, take: 5000, select: { createdAt: true, userId: true, action: true, summary: true } }),
+      // Who opened staff and payroll records (kept in the company's own log, not the book's).
+      this.prisma.sensitiveAccessLog.findMany({ where: { companyId: owner, createdAt: inRange }, orderBy: { createdAt: "desc" }, take: 500, select: { createdAt: true, userId: true, area: true, action: true, summary: true } })
     ]);
 
     // Entered and accepted by one person: the origin of each accepted item, compared with who accepted it.
@@ -59,7 +61,7 @@ export class FinControlsService {
 
     const names = await userNames(this.prisma, owner, [
       ...accepted.map((i) => i.decidedById), ...journals.map((j) => j.postedById), ...reversals.map((j) => j.postedById), ...handled.map((i) => i.decidedById),
-      ...outOfHours.map((a) => a.userId), ...voids.map((a) => a.userId)
+      ...outOfHours.map((a) => a.userId), ...voids.map((a) => a.userId), ...looked.map((l) => l.userId)
     ]);
     const who = (id: string | null | undefined) => (id ? names.get(id) ?? "A user who has since been removed" : "The system");
     const money = (d: { toString(): string }) => pesewasToDecimal(decimalToPesewas(d as never));
@@ -83,9 +85,11 @@ export class FinControlsService {
       section("handled", "Rejected or marked as already recorded", "Items Finance chose not to book. A pattern of rejecting one person's entries, or one kind of entry, is worth a conversation.",
         handled.map((i) => ({ at: iso(i.decidedAt), who: who(i.decidedById), what: `${i.status === "LINKED" ? "Already recorded" : "Rejected"}: ${i.partyName} ${i.sourceRef}${i.note ? `: ${i.note}` : ""}`, amount: money(i.amount), href: "/fin/inbox" }))),
       section("after-hours", "Work done outside working hours", `Finance changes made before ${WORK_FROM_HOUR}:00 or from ${WORK_TO_HOUR}:00. Often innocent, but fraud tends to happen when nobody is watching.`,
-        outOfHours.map((a) => ({ at: iso(a.createdAt), who: who(a.userId), what: a.summary, amount: null, href: null })))
+        outOfHours.map((a) => ({ at: iso(a.createdAt), who: who(a.userId), what: a.summary, amount: null, href: null }))),
+      { ...section("sensitive-views", "Who looked at staff and payroll records", "Pay and personal details are the most sensitive information in the system. This shows who opened them, so someone looking at what they have no reason to can be seen. Most lines here are ordinary work.",
+        looked.map((l) => ({ at: iso(l.createdAt), who: who(l.userId), what: l.summary, amount: null, href: null }))), info: true }
     ];
 
-    return { from: dayString(from), to: dayString(to), workingHours: `${WORK_FROM_HOUR}:00 to ${WORK_TO_HOUR}:00`, sections, anyFound: sections.some((s) => s.count > 0) };
+    return { from: dayString(from), to: dayString(to), workingHours: `${WORK_FROM_HOUR}:00 to ${WORK_TO_HOUR}:00`, sections, anyFound: sections.some((s) => s.count > 0 && !s.info) };
   }
 }

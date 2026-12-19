@@ -12,7 +12,7 @@ import { when } from "./fin-inbox-trail";
 import { currencyCode } from "../../lib/money";
 
 type Item = { at: string; who: string; what: string; amount: string | null; href: string | null };
-type Section = { key: string; title: string; why: string; count: number; items: Item[] };
+type Section = { key: string; title: string; why: string; count: number; items: Item[]; info?: boolean };
 type Review = { from: string; to: string; workingHours: string; sections: Section[]; anyFound: boolean };
 
 const PRESETS = [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"]] as const;
@@ -39,7 +39,8 @@ export function FinControlsPage() {
     return () => { live = false; };
   }, [days]);
 
-  const flagged = data?.sections.filter((s) => s.count > 0).length ?? 0;
+  const checks = data?.sections.filter((s) => !s.info) ?? [];
+  const flagged = checks.filter((s) => s.count > 0).length;
 
   return (
     <FinGuard permission="audit.read">
@@ -64,9 +65,9 @@ export function FinControlsPage() {
 
             <section aria-label="Summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {data.sections.map((s) => (
-                <a key={s.key} href={`#${s.key}`} className={`app-card block p-4 transition hover:border-brandDark/40 ${s.count > 0 ? "ring-1 ring-amber-300" : ""}`}>
+                <a key={s.key} href={`#${s.key}`} className={`app-card block p-4 transition hover:border-brandDark/40 ${s.count > 0 && !s.info ? "ring-1 ring-amber-300" : ""}`}>
                   <p className="text-sm text-muted">{s.title}</p>
-                  <p className={`mt-1 text-2xl font-bold tabular-nums ${s.count > 0 ? "text-amber-700" : "text-emerald-700"}`}>{s.count}</p>
+                  <p className={`mt-1 text-2xl font-bold tabular-nums ${s.info ? "text-ink" : s.count > 0 ? "text-amber-700" : "text-emerald-700"}`}>{s.count}</p>
                 </a>
               ))}
             </section>
@@ -74,13 +75,13 @@ export function FinControlsPage() {
             {!data.anyFound && (
               <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"><CircleCheck className="h-4 w-4" aria-hidden /> Nothing to look at in this period.</p>
             )}
-            {data.anyFound && <p className="text-sm font-semibold text-ink">{flagged} of {data.sections.length} checks found something to look at.</p>}
+            {data.anyFound && <p className="text-sm font-semibold text-ink">{flagged} of {checks.length} checks found something to look at.</p>}
 
             {data.sections.map((s) => (
               <section key={s.key} id={s.key} className="app-card scroll-mt-4 p-5" aria-label={s.title}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-bold text-ink">{s.title}</h2>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.count > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{s.count === 0 ? "None" : s.count}</span>
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.info ? "bg-field text-ink/70" : s.count > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{s.count === 0 ? "None" : s.count}</span>
                 </div>
                 <p className="mt-1 text-[13px] text-muted">{s.why}</p>
                 {s.count > 0 && (
