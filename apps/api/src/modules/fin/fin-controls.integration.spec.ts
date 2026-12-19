@@ -46,7 +46,9 @@ maybe("owner's controls review (real database)", () => {
     const companyId = randomUUID();
     await prisma.finBook.create({ data: { id: companyId, companyId, name: "Akoko", isDefault: true } });
     await chart.applyTemplate(companyId, "user-1", meta);
-    other.user.push({ id: "u-ama", companyId, fullName: "Ama Clerk" }, { id: "u-kwesi", companyId, fullName: "Kwesi Accountant" });
+    // ordinary people who signed in today: not accounts to look at
+    const person = { lastLoginAt: new Date(), totpEnabledAt: new Date(), roles: [] };
+    other.user.push({ id: "u-ama", companyId, fullName: "Ama Clerk", ...person }, { id: "u-kwesi", companyId, fullName: "Kwesi Accountant", ...person });
     return companyId;
   }
   const item = (companyId: string, over: Record<string, unknown>) => ({ ownerCompanyId: companyId, companyId, kind: "CUSTOMER_PAYMENT", source: "SALES_PAYMENT", sourceId: randomUUID(), sourceRef: "X", eventDate: parseDay(new Date()), partyName: "Ama Traders", amount: "500.00", ...over });
@@ -55,7 +57,7 @@ maybe("owner's controls review (real database)", () => {
   it("says so plainly when nothing needs a second look", async () => {
     const c = await build();
     const r = await controls.review(c, undefined, undefined);
-    expect(r.sections.map((s) => s.key)).toEqual(["same-person", "changed", "waiting", "manual-journals", "reversals", "voids", "handled", "after-hours", "sensitive-views"]);
+    expect(r.sections.map((s) => s.key)).toEqual(["same-person", "changed", "waiting", "manual-journals", "reversals", "voids", "handled", "after-hours", "accounts", "sensitive-views"]);
     // Setting the books up wrote audit lines stamped with the time this test runs, so "after hours" depends on the clock: leave it out.
     const rest = r.sections.filter((s) => s.key !== "after-hours");
     expect(rest.every((s) => s.count === 0)).toBe(true);
@@ -125,6 +127,42 @@ maybe("owner's controls review (real database)", () => {
     expect(s.info).toBe(true);
     // looking is not wrong in itself: it is not one of the checks that finds a problem (after-hours depends on the clock, so it is left out)
     expect(r.sections.filter((x) => !x.info && x.key !== "after-hours").every((x) => x.count === 0)).toBe(true);
+  });
+
+  it("lists sign-in accounts that are shared, duplicated, unused or unprotected, and not ordinary people", async () => {
+    const c = await build();
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+    other.user.push(
+      { id: "u-shared", companyId: c, fullName: "Farm manager", lastLoginAt: daysAgo(2), totpEnabledAt: new Date(), roles: [] },
+      { id: "u-old", companyId: c, fullName: "Efua Boateng", lastLoginAt: daysAgo(80), totpEnabledAt: new Date(), roles: [] },
+      { id: "u-cash", companyId: c, fullName: "Yaw Owusu", lastLoginAt: daysAgo(1), totpEnabledAt: null, roles: [{ role: { name: "Accountant", level: "OFFICER", permissions: [{ key: "fin.dashboard.view" }] } }] }
+    );
+    const s = get(await controls.review(c, undefined, undefined), "accounts");
+    const byName = Object.fromEntries(s.items.map((i) => [i.who, i.what]));
+    expect(byName["Farm manager"]).toMatch(/job or a shared login/);
+    expect(byName["Efua Boateng"]).toMatch(/Has not signed in for 80 days/);
+    expect(byName["Yaw Owusu"]).toMatch(/no two-step sign-in/);
+    expect(byName["Ama Clerk"]).toBeUndefined(); // an ordinary person who signed in today is not listed
+    expect(s.count).toBe(3);
+  });
+
+  it("reads real accounts, roles and permissions from the database (not a stand-in)", async () => {
+    const real = new FinControlsService(prisma as never);
+    const companyId = randomUUID();
+    await prisma.company.create({ data: { id: companyId, name: "Real Accounts Co" } });
+    const perm = await prisma.permission.create({ data: { companyId, key: "fin.dashboard.view", module: "Finance (new)" } });
+    const role = await prisma.role.create({ data: { companyId, name: "Accountant", level: "OFFICER", permissions: { connect: [{ id: perm.id }] } } });
+    const mk = async (email: string, fullName: string, extra: Record<string, unknown> = {}) => {
+      const u = await prisma.user.create({ data: { companyId, email, passwordHash: "x", fullName, status: "ACTIVE", lastLoginAt: new Date(), ...extra } });
+      await prisma.userRole.create({ data: { userId: u.id, roleId: role.id, companyId } });
+      return u;
+    };
+    await mk("a@x.test", "Accountant"); // named after the job, handles money, no two-step
+    await mk("b@x.test", "Kwesi Owusu", { totpEnabledAt: new Date() }); // a real person with two-step: fine
+    const r = await real.review(companyId, undefined, undefined);
+    const s = r.sections.find((x) => x.key === "accounts")!;
+    expect(s.items.map((i) => i.who)).toEqual(["Accountant"]);
+    expect(s.items[0]!.what).toMatch(/job or a shared login.*no two-step/);
   });
 
   it("refuses a backwards range and one longer than about three months", async () => {

@@ -3,6 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { dayString, parseDay } from "./fin-ledger.service";
 import { readOrigins, userNames } from "./fin-inbox-origin";
 import { decimalToPesewas, pesewasToDecimal } from "./fin-money";
+import { isPrivileged, reviewAccounts } from "./fin-account-hygiene";
 
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 92;
@@ -37,7 +38,7 @@ export class FinControlsService {
     const book = await this.prisma.finBook.findUnique({ where: { id: companyId }, select: { companyId: true } });
     const owner = book?.companyId ?? companyId;
 
-    const [accepted, changed, waiting, journals, reversals, handled, audit, looked] = await Promise.all([
+    const [accepted, changed, waiting, journals, reversals, handled, audit, looked, accountRows, roleRows] = await Promise.all([
       this.prisma.finInboxItem.findMany({ where: { companyId, status: "ACCEPTED", decidedAt: inRange }, orderBy: { decidedAt: "asc" }, take: 500 }),
       this.prisma.finInboxItem.findMany({ where: { companyId, sourceChanged: true, status: { in: ["PENDING", "ACCEPTED"] } }, orderBy: { createdAt: "asc" }, take: 200 }),
       this.prisma.finInboxItem.findMany({ where: { companyId, status: "PENDING", createdAt: { lt: new Date(Date.now() - STALE_DAYS * DAY_MS) } }, orderBy: { createdAt: "asc" }, take: 200 }),
@@ -46,8 +47,30 @@ export class FinControlsService {
       this.prisma.finInboxItem.findMany({ where: { companyId, status: { in: ["REJECTED", "LINKED"] }, decidedAt: inRange }, orderBy: { decidedAt: "asc" }, take: 200 }),
       this.prisma.finAuditLog.findMany({ where: { companyId, createdAt: inRange, userId: { not: null } }, orderBy: { createdAt: "asc" }, take: 5000, select: { createdAt: true, userId: true, action: true, summary: true } }),
       // Who opened staff and payroll records (kept in the company's own log, not the book's).
-      this.prisma.sensitiveAccessLog.findMany({ where: { companyId: owner, createdAt: inRange }, orderBy: { createdAt: "desc" }, take: 500, select: { createdAt: true, userId: true, area: true, action: true, summary: true } })
+      this.prisma.sensitiveAccessLog.findMany({ where: { companyId: owner, createdAt: inRange }, orderBy: { createdAt: "desc" }, take: 500, select: { createdAt: true, userId: true, area: true, action: true, summary: true } }),
+      // The sign-in accounts, for the "one login per person" check.
+      this.prisma.user.findMany({
+        where: { companyId: owner, deletedAt: null, status: "ACTIVE" },
+        select: { id: true, fullName: true, lastLoginAt: true, createdAt: true, totpEnabledAt: true, roles: { select: { role: { select: { name: true, level: true, permissions: { select: { key: true } } } } } } },
+        take: 500
+      }),
+      this.prisma.role.findMany({ where: { companyId: owner, deletedAt: null }, select: { name: true } })
     ]);
+    const accounts = reviewAccounts(
+      accountRows.map((u) => {
+        const roles = u.roles ?? [];
+        return {
+          id: u.id,
+          fullName: u.fullName,
+          lastLoginAt: u.lastLoginAt ?? null,
+          createdAt: u.createdAt,
+          hasTwoFactor: !!u.totpEnabledAt,
+          roleNames: roles.map((r) => r.role.name),
+          privileged: isPrivileged({ hasGlobalAccess: roles.some((r) => r.role.level === "SUPER_ADMIN" || r.role.level === "CEO"), permissionKeys: roles.flatMap((r) => r.role.permissions.map((p) => p.key)) })
+        };
+      }),
+      (roleRows ?? []).map((r) => r.name)
+    );
 
     // Entered and accepted by one person: the origin of each accepted item, compared with who accepted it.
     const origins = accepted.length ? await readOrigins(this.prisma, owner, accepted) : new Map();
@@ -86,6 +109,8 @@ export class FinControlsService {
         handled.map((i) => ({ at: iso(i.decidedAt), who: who(i.decidedById), what: `${i.status === "LINKED" ? "Already recorded" : "Rejected"}: ${i.partyName} ${i.sourceRef}${i.note ? `: ${i.note}` : ""}`, amount: money(i.amount), href: "/fin/inbox" }))),
       section("after-hours", "Work done outside working hours", `Finance changes made before ${WORK_FROM_HOUR}:00 or from ${WORK_TO_HOUR}:00. Often innocent, but fraud tends to happen when nobody is watching.`,
         outOfHours.map((a) => ({ at: iso(a.createdAt), who: who(a.userId), what: a.summary, amount: null, href: null }))),
+      section("accounts", "Sign-in accounts to look at", "One login per person is what makes the audit trail mean something: an account named after a job is shared, so nobody can say who did what. Unused accounts are doors left open.",
+        accounts.map((a) => ({ at: iso(a.at), who: a.name, what: a.reasons.join(". "), amount: null, href: "/identity/users" }))),
       { ...section("sensitive-views", "Who looked at staff and payroll records", "Pay and personal details are the most sensitive information in the system. This shows who opened them, so someone looking at what they have no reason to can be seen. Most lines here are ordinary work.",
         looked.map((l) => ({ at: iso(l.createdAt), who: who(l.userId), what: l.summary, amount: null, href: null }))), info: true }
     ];
