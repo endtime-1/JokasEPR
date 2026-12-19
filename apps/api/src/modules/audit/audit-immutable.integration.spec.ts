@@ -1,0 +1,45 @@
+/**
+ * The main audit log is append-only at the database level (real MySQL/MariaDB with the safety triggers applied):
+ *   FIN_TEST_DATABASE_URL=mysql://root:pw@127.0.0.1:3398/fintest npx jest --runInBand src/modules/audit/audit-immutable
+ */
+import { randomUUID } from "crypto";
+import { PrismaClient } from "@prisma/client";
+
+const URL = process.env.FIN_TEST_DATABASE_URL;
+const maybe = URL ? describe : describe.skip;
+
+maybe("main audit log is append-only (real database)", () => {
+  let prisma: PrismaClient;
+  beforeAll(async () => {
+    prisma = new PrismaClient({ datasources: { db: { url: URL } } });
+    await prisma.$connect();
+  });
+  afterAll(async () => { await prisma.$disconnect(); });
+
+  async function line() {
+    const companyId = randomUUID();
+    await prisma.company.create({ data: { id: companyId, name: "Audit Test Co" } });
+    return prisma.auditLog.create({ data: { companyId, action: "CREATE", entityType: "Payment", entityId: "p1", summary: "Recorded payment PMT-1" } });
+  }
+
+  it("still accepts new lines", async () => {
+    const row = await line();
+    expect(row.summary).toBe("Recorded payment PMT-1");
+  });
+
+  it("refuses to edit a line, whoever asks, however they ask", async () => {
+    const row = await line();
+    await expect(prisma.auditLog.update({ where: { id: row.id }, data: { summary: "Nothing to see" } })).rejects.toThrow(/append-only/);
+    await expect(prisma.auditLog.updateMany({ where: { id: row.id }, data: { actorUserId: null } })).rejects.toThrow(/append-only/);
+    await expect(prisma.$executeRawUnsafe("UPDATE `AuditLog` SET `summary` = 'edited' WHERE `id` = ?", row.id)).rejects.toThrow(/append-only/);
+    expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: row.id } })).summary).toBe("Recorded payment PMT-1");
+  });
+
+  it("refuses to delete a line", async () => {
+    const row = await line();
+    await expect(prisma.auditLog.delete({ where: { id: row.id } })).rejects.toThrow(/append-only/);
+    await expect(prisma.auditLog.deleteMany({ where: { id: row.id } })).rejects.toThrow(/append-only/);
+    await expect(prisma.$executeRawUnsafe("DELETE FROM `AuditLog` WHERE `id` = ?", row.id)).rejects.toThrow(/append-only/);
+    expect(await prisma.auditLog.count({ where: { id: row.id } })).toBe(1);
+  });
+});
