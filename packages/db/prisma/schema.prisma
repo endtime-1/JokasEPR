@@ -1386,7 +1386,7 @@ model Role {
   id          String       @id @default(uuid())
   companyId   String
   name        String
-  description String?
+  description String? @db.Text
   level       RoleLevel    @default(OFFICER)
   status      RecordStatus @default(ACTIVE)
   isSystem    Boolean      @default(false)
@@ -1412,7 +1412,7 @@ model Permission {
   id          String       @id @default(uuid())
   companyId   String
   key         String
-  description String?
+  description String? @db.Text
   module      String
   status      RecordStatus @default(ACTIVE)
   createdById String?
@@ -1531,7 +1531,7 @@ model Product {
   uomId         String
   name          String
   sku           String
-  description   String?
+  description   String? @db.Text
   type          ProductType      @default(FINISHED_GOOD)
   status        ProductStatus    @default(ACTIVE)
   // For finished feed products only: Mash or Concentrate. Left null for
@@ -1617,7 +1617,7 @@ model ProductCategory {
   parentId    String?
   name        String
   code        String
-  description String?
+  description String? @db.Text
   status      RecordStatus @default(ACTIVE)
   createdById String?
   updatedById String?
@@ -2191,7 +2191,7 @@ model CustomerGroup {
   branchId    String?
   code        String
   name        String
-  description String?
+  description String? @db.Text
   status      RecordStatus @default(ACTIVE)
   createdById String?
   updatedById String?
@@ -2643,7 +2643,7 @@ model CustomerStatement {
   debit         Decimal  @default(0) @db.Decimal(18, 4)
   credit        Decimal  @default(0) @db.Decimal(18, 4)
   balance       Decimal  @default(0) @db.Decimal(18, 4)
-  description   String
+  description   String @db.Text
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -2959,8 +2959,8 @@ model MaintenanceRecord {
   maintenanceType  MaintenanceType
   status           MaintenanceWorkflowStatus @default(COMPLETED)
   completedById    String?
-  description      String
-  findings         String?
+  description      String @db.Text
+  findings         String? @db.Text
   nextDueDate      DateTime?
   idempotencyKey   String?                   @db.VarChar(100)
   createdById      String?
@@ -3013,8 +3013,8 @@ model BreakdownRecord {
   reportedAt       DateTime          @default(now())
   severity         BreakdownSeverity @default(MEDIUM)
   status           BreakdownStatus   @default(REPORTED)
-  description      String
-  rootCause        String?
+  description      String @db.Text
+  rootCause        String? @db.Text
   resolution       String?
   resolvedAt       DateTime?
   reportedById     String?
@@ -3207,7 +3207,7 @@ model MaintenanceCost {
   costDate            DateTime                  @default(now())
   costType            MaintenanceCostType
   amount              Decimal                   @db.Decimal(18, 4)
-  description         String?
+  description         String? @db.Text
   status              MaintenanceWorkflowStatus @default(COMPLETED)
   approvedById        String?
   approvedAt          DateTime?
@@ -3681,7 +3681,7 @@ model PoultryHealthObservation {
   flockBatchId     String
   observationDate  DateTime
   severity         PoultryHealthSeverity @default(LOW)
-  observation      String
+  observation      String @db.Text
   vetVisitDate     DateTime?
   veterinarianName String?
   recommendation   String?
@@ -3724,7 +3724,7 @@ model PoultryCostRecord {
   costDate       DateTime
   costType       PoultryCostType
   amount         Decimal             @db.Decimal(18, 4)
-  description    String?
+  description    String? @db.Text
   status         PoultryRecordStatus @default(SUBMITTED)
   approvedById   String?
   approvedAt     DateTime?
@@ -5237,6 +5237,7 @@ model DashboardMetricSnapshot {
 }
 
 model DashboardAlert {
+  // message holds a sentence per short item (stock-shortage alerts): Text, not the 191-character default
   id               String                 @id @default(uuid())
   companyId        String
   branchId         String?
@@ -5245,7 +5246,7 @@ model DashboardAlert {
   productionSiteId String?
   businessUnit     BusinessUnit
   title            String
-  message          String
+  message          String   @db.Text
   severity         DashboardAlertSeverity @default(INFO)
   status           DashboardAlertStatus   @default(OPEN)
   occurredAt       DateTime               @default(now())
@@ -5303,7 +5304,7 @@ model AuditLog {
   action           AuditAction
   entityType       String
   entityId         String?
-  summary          String
+  summary          String @db.Text
   metadata         Json?
   ipAddress        String?
   userAgent        String?
@@ -5335,7 +5336,7 @@ model SystemSetting {
   productionSiteId String?
   key              String
   value            Json
-  description      String?
+  description      String? @db.Text
   status           RecordStatus @default(ACTIVE)
   isEncrypted      Boolean      @default(false)
   createdById      String?
@@ -7114,7 +7115,7 @@ model AiAlert {
   severity           AiAlertSeverity @default(MEDIUM)
   status             AiAlertStatus   @default(UNREAD)
   title              String
-  message            String
+  message            String @db.Text
   requiredPermission String
   metadata           Json?
   entityType         String?

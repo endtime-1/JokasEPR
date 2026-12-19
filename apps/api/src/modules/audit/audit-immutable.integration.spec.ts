@@ -43,6 +43,26 @@ maybe("main audit log is append-only (real database)", () => {
     expect(await prisma.auditLog.count({ where: { id: row.id } })).toBe(1);
   });
 
+  describe("long text is kept in full (it used to be cut off at 191 characters and the line lost)", () => {
+    it("an audit line with a long summary is saved, and read back exactly", async () => {
+      const companyId = randomUUID();
+      await prisma.company.create({ data: { id: companyId, name: "Long Text Co" } });
+      const summary = `Imported 4,812 rows: ${"customer name, phone, balance; ".repeat(60)}`;
+      expect(summary.length).toBeGreaterThan(1500);
+      const row = await prisma.auditLog.create({ data: { companyId, action: "IMPORT", entityType: "Customer", summary } });
+      expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: row.id } })).summary).toBe(summary);
+    });
+
+    it("a setting's description holding the names of many roles is saved", async () => {
+      const companyId = randomUUID();
+      await prisma.company.create({ data: { id: companyId, name: "Long Setting Co" } });
+      const description = `Two-step sign-in now required for: ${Array.from({ length: 25 }, (_, i) => `Role number ${i + 1}`).join(", ")} (7 days to set up)`;
+      expect(description.length).toBeGreaterThan(191);
+      const row = await prisma.systemSetting.create({ data: { companyId, key: "security.settings", value: {}, description } });
+      expect((await prisma.systemSetting.findUniqueOrThrow({ where: { id: row.id } })).description).toBe(description);
+    });
+  });
+
   describe("the access log (who looked at staff and payroll records)", () => {
     const entry = () => prisma.sensitiveAccessLog.create({ data: { companyId: randomUUID(), userId: "u1", area: "HR", action: "VIEW", entityType: "Employee", summary: "Viewed a staff record" } });
 
