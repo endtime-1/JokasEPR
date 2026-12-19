@@ -9959,3 +9959,73 @@ model SensitiveAccessLog {
   @@index([companyId, userId, createdAt])
   @@index([companyId, area, createdAt])
 }
+
+// ── Communication hub ──
+// One place to send email, SMS and WhatsApp to customers, suppliers and staff, with reusable templates,
+// bulk campaigns and a permanent history. Plain ids (no relations) so no existing model changes.
+
+model MessageTemplate {
+  id          String   @id @default(uuid())
+  companyId   String
+  key         String   @db.VarChar(60)
+  name        String   @db.VarChar(120)
+  channel     String   @db.VarChar(10)
+  subject     String?  @db.VarChar(200)
+  body        String   @db.Text
+  active      Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, key, channel])
+  @@index([companyId])
+  @@map("message_templates")
+}
+
+model MessageCampaign {
+  id          String    @id @default(uuid())
+  companyId   String
+  name        String    @db.VarChar(120)
+  channel     String    @db.VarChar(10)
+  subject     String?   @db.VarChar(200)
+  body        String    @db.Text
+  audience    String    @db.VarChar(30)
+  groupId     String?   @db.VarChar(191)
+  status      String    @default("DRAFT") @db.VarChar(10)
+  totalCount  Int       @default(0)
+  sentCount   Int       @default(0)
+  failedCount Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  sentAt      DateTime?
+
+  @@index([companyId, createdAt])
+  @@map("message_campaigns")
+}
+
+model MessageLog {
+  id             String    @id @default(uuid())
+  companyId      String
+  channel        String    @db.VarChar(10)
+  toName         String?   @db.VarChar(160)
+  toAddress      String    @db.VarChar(190)
+  subject        String?   @db.VarChar(200)
+  body           String    @db.Text
+  status         String    @db.VarChar(10)
+  error          String?   @db.VarChar(300)
+  templateKey    String?   @db.VarChar(60)
+  entityType     String?   @db.VarChar(40)
+  entityId       String?   @db.VarChar(191)
+  customerId     String?   @db.VarChar(191)
+  campaignId     String?   @db.VarChar(191)
+  attachmentName String?   @db.VarChar(190)
+  sentById       String?   @db.VarChar(191)
+  createdAt      DateTime  @default(now())
+  sentAt         DateTime?
+
+  @@index([companyId, createdAt])
+  @@index([companyId, customerId])
+  @@index([companyId, entityType, entityId])
+  @@index([campaignId])
+  @@map("message_log")
+}

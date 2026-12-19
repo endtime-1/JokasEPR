@@ -17,6 +17,7 @@ import {
   Bot,
   Briefcase,
   Building2,
+  Megaphone,
   Calculator,
   ChevronRight,
   ClipboardList,
@@ -89,6 +90,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/sales", label: "Sales", icon: ReceiptText, permission: "sales.read" },
       { href: "/egg-sales", label: "Egg Sales", icon: Egg, permission: "egg-sales.read" },
+      { href: "/communications", label: "Communications", icon: Megaphone, permission: "sales.read" },
       { href: "/storefront", label: "Storefront", icon: Globe, permission: "sales.read" },
       { href: "/fin", label: "Finance", icon: Calculator, permission: "fin.dashboard.view" },
       { href: "/procurement", label: "Procurement", icon: ShoppingCart, permission: "procurement.read" }
