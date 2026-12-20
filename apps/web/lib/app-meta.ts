@@ -39,8 +39,14 @@ export const APP_LOOK: Record<string, AppLook> = {
 
 const FALLBACK = L("#F97316", "#B45309", "");
 
+// Every icon wears the site’s own orange so the launcher matches the rest of the system; the per-app colours above are kept
+// in case a future theme wants them back.
+const BRAND_FROM = "#F58A3A";
+const BRAND_TO = "#B84A05";
+
 export function lookFor(href: string): AppLook {
-  return APP_LOOK[href] ?? FALLBACK;
+  const own = APP_LOOK[href] ?? FALLBACK;
+  return { ...own, from: BRAND_FROM, to: BRAND_TO };
 }
 
 /** "Good morning, Ama" from the hour of the day (0-23). */

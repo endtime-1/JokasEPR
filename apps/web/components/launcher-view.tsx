@@ -74,7 +74,7 @@ function RecentChip({ app, onOpen }: { app: LauncherApp; onOpen: (href: string) 
 
 /** The app launcher: greeting, search, recently opened, and every app as a 3D icon, grouped. */
 // one soft colour per group, blended into the panel behind it (r g b)
-const TINTS = ["99 102 241", "234 120 30", "20 184 166", "217 70 140"];
+const TINTS = ["232 104 15", "217 119 6", "194 65 12", "234 140 60"];
 
 export function LauncherView({ greetingText, dateText, businessName, legalName, groups, recent, canSwitch, onOpen, onGo }: Props) {
   const [query, setQuery] = useState("");

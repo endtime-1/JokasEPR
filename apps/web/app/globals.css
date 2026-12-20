@@ -388,8 +388,8 @@ textarea::placeholder {
 .launcher-hero {
   background:
     radial-gradient(120% 150% at 0% 0%, rgb(var(--c-brand) / 0.2) 0%, transparent 55%),
-    radial-gradient(90% 130% at 100% 0%, rgb(99 102 241 / 0.16) 0%, transparent 52%),
-    radial-gradient(80% 120% at 60% 120%, rgb(20 184 166 / 0.12) 0%, transparent 55%),
+    radial-gradient(90% 130% at 100% 0%, rgb(217 119 6 / 0.16) 0%, transparent 52%),
+    radial-gradient(80% 120% at 60% 120%, rgb(232 104 15 / 0.12) 0%, transparent 55%),
     rgb(var(--c-surface));
 }
 
@@ -403,8 +403,8 @@ textarea::placeholder {
 .login-brand {
   background:
     radial-gradient(70% 55% at 85% 8%, rgb(var(--c-brand) / 0.5) 0%, transparent 60%),
-    radial-gradient(60% 50% at 0% 100%, rgb(99 102 241 / 0.32) 0%, transparent 60%),
-    radial-gradient(50% 40% at 55% 62%, rgb(20 184 166 / 0.16) 0%, transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgb(217 119 6 / 0.32) 0%, transparent 60%),
+    radial-gradient(50% 40% at 55% 62%, rgb(232 104 15 / 0.16) 0%, transparent 60%),
     linear-gradient(155deg, #1a130c 0%, #20150b 50%, #2b1808 100%);
 }
 .login-grid {
@@ -425,11 +425,11 @@ textarea::placeholder {
   content: ""; position: absolute; z-index: -1; inset: -3rem -4rem; pointer-events: none;
   background:
     radial-gradient(38% 22% at 8% 6%, rgb(var(--c-brand) / 0.22), transparent 70%),
-    radial-gradient(34% 20% at 95% 14%, rgb(99 102 241 / 0.2), transparent 70%),
-    radial-gradient(40% 22% at 90% 42%, rgb(234 120 30 / 0.14), transparent 70%),
-    radial-gradient(38% 22% at 6% 55%, rgb(20 184 166 / 0.16), transparent 70%),
-    radial-gradient(40% 22% at 92% 78%, rgb(217 70 140 / 0.15), transparent 70%),
-    radial-gradient(40% 22% at 10% 96%, rgb(99 102 241 / 0.16), transparent 70%);
+    radial-gradient(34% 20% at 95% 14%, rgb(217 119 6 / 0.2), transparent 70%),
+    radial-gradient(40% 22% at 90% 42%, rgb(245 158 11 / 0.14), transparent 70%),
+    radial-gradient(38% 22% at 6% 55%, rgb(232 104 15 / 0.16), transparent 70%),
+    radial-gradient(40% 22% at 92% 78%, rgb(194 65 12 / 0.15), transparent 70%),
+    radial-gradient(40% 22% at 10% 96%, rgb(217 119 6 / 0.16), transparent 70%);
   filter: blur(24px);
 }
 .launcher-panel {
