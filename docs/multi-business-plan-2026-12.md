@@ -11,6 +11,8 @@
 
 So the system is **one company that can be split by branch**, with finance already splittable. That matters for the choice below.
 
+**Confirmed by the owner (20 December):** the same management team runs both companies; each company has its own workers and its own titles; HR already separates the workers of the two companies (headquarters staff = Akoko, farm staff = Jokas); Finance already has a separate set of books for each. The system therefore already has the pieces. What is missing is one clear "business" that ties them together, plus the picker and the app launcher.
+
 ## 2. The three ways to do it
 
 | | A. Businesses inside one company | B. Fully separate companies | C. Group login over separate companies |
@@ -52,7 +54,12 @@ Inside any app: the business name sits at the top, with a switcher
 2. **Who may enter which business:** a list of people per business, built from the branch access that already exists. The owner sees all.
 3. **Active business** is chosen after sign-in and is carried in the session. **The server applies it to every query**, so a screen cannot forget to filter. This reuses the branch limits already in place and adds one central check.
 4. **Everything that is printed or numbered follows the business:** invoices, receipts, purchase orders, PDFs, emails sent from Communications (sender name and signature), payslips, reports.
-5. **Staff belong to one employing business.** Payroll, social security and tax are per employer, so each employee sits under exactly one business. People who work for both are a decision for the owner (see questions).
+5. **People: two kinds, matching how the owner runs things.**
+   - **Company staff** (farm managers, supervisors, labourers; headquarters staff, mill and soya staff). Each has one employing business, taken from the branch they are already filed under in HR (headquarters = Akoko, the farm side = Jokas). Payroll, social security, tax and the payslip letterhead follow that business. They only see their own business.
+   - **Shared management** (CEO, managers, accountants). Their login is given access to both businesses. This is the branch access the system already has: a person can be allowed into the branches of both. They choose a business after sign-in and can switch at any time, and the Both-businesses view is available to them.
+   - Every action is recorded with the business it was done in, so the audit trail shows which hat a manager was wearing.
+   - Each shared manager is **paid by one business** (their employer on paper). If their cost should be shared, the shared-cost split in section 5 charges part of it to the other business. This is an owner decision, listed below.
+   - Roles are per person, not per business: a person can be Accountant in both, or Manager in one and read-only in the other.
 6. **Shared by default:** customers, suppliers and the product catalogue, because the same buyers purchase eggs and feed. The documents and books are separate. This can be switched to separate lists per business if the owner prefers.
 
 ## 5. Trading between the two businesses
@@ -88,7 +95,7 @@ Phase 1 alone delivers what the owner described. The launcher and switcher can b
 
 1. Is the exact name "Akoko Solutions"? What are the exact legal names, tax numbers and addresses for the letterheads?
 2. Are the two businesses separate registrations with separate bank accounts and tax filings? (If yes, A with separate books is right. If they must be audited as completely separate entities, tell us and we will reconsider B.)
-3. Which people work in both? (Owner, accountant, drivers, storekeepers?)
+3. Which people manage both (the owner said: CEO, managers, accountants)? Which business pays each of them? Does anyone below management, such as a driver or storekeeper, also work for both?
 4. Eggs: when a crate is collected, does Jokas sell it to Akoko, at what price? Feed: does Jokas buy its feed from Akoko, at what price?
 5. Staff: is each employee paid by one business only? Who pays people who work for both?
 6. Shared customers and suppliers, or a separate list for each business?
