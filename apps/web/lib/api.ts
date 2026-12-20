@@ -142,6 +142,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
       headers: {
         ...(isFormData ? {} : { "content-type": "application/json" }),
         ...finBookHeader(path),
+        ...businessHeader(path),
         ...init?.headers
       }
     });
@@ -203,6 +204,7 @@ function signalSessionExpired() {
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 const MAX_TRANSIENT_RETRIES = 12;
 
+import { businessHeader } from "./business";
 import { currentFinBook } from "./fin-book";
 import { authReady } from "./auth-gate";
 
@@ -359,7 +361,7 @@ export async function apiFetchResponse(path: string, init?: RequestInit & { quie
 }
 
 export async function downloadReport(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: "include" });
+  const response = await fetch(`${API_URL}${path}`, { credentials: "include", headers: businessHeader(path) });
   if (!response.ok) {
     throw new Error(extractErrorMessage(await response.text()));
   }

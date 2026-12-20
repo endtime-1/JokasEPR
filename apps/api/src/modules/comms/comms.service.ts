@@ -32,6 +32,11 @@ export class CommsService {
     return { EMAIL: this.email.isConfigured, SMS: this.sms.isConfigured, WHATSAPP: this.whatsapp.isConfigured };
   }
 
+  /** The name mail goes out under: the business the person is working in, else the company. */
+  private async senderName(user: AuthenticatedUser): Promise<string> {
+    return (user as { businessName?: string }).businessName || (await this.companyName(user.companyId));
+  }
+
   private async companyName(companyId: string): Promise<string> {
     const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { name: true } });
     return c?.name ?? "";
@@ -103,7 +108,7 @@ export class CommsService {
 
   async send(user: AuthenticatedUser, dto: SendMessageDto) {
     if (dto.channel === "EMAIL" && !dto.subject?.trim()) throw new BadRequestException("Add a subject for the email.");
-    const company = await this.companyName(user.companyId);
+    const company = await this.senderName(user);
     let vars: Record<string, string> = { company, name: dto.toName ?? "" };
     if (dto.customerId) {
       const c = await this.prisma.customer.findFirst({ where: { id: dto.customerId, companyId: user.companyId }, select: { name: true } });
@@ -219,12 +224,11 @@ export class CommsService {
     // claim the campaign so a double click cannot send twice
     const claimed = await this.prisma.messageCampaign.updateMany({ where: { id, status: "DRAFT" }, data: { status: "SENDING", totalCount: targets.length } });
     if (claimed.count !== 1) throw new BadRequestException("This campaign was already sent.");
-    void this.runCampaign(user.companyId, user.id, camp, targets);
+    void this.runCampaign(user.companyId, user.id, camp, targets, await this.senderName(user));
     return { started: true, total: targets.length };
   }
 
-  private async runCampaign(companyId: string, userId: string, camp: { id: string; channel: string; subject: string | null; body: string }, targets: Array<{ r: Recipient; to: string }>) {
-    const company = await this.companyName(companyId);
+  private async runCampaign(companyId: string, userId: string, camp: { id: string; channel: string; subject: string | null; body: string }, targets: Array<{ r: Recipient; to: string }>, company: string) {
     let sent = 0;
     let failed = 0;
     try {

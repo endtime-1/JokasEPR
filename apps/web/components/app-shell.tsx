@@ -9,6 +9,7 @@ import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
 import { InstallAppButton } from "./install-app-button";
 import { GlobalSearch } from "./global-search";
+import { AppsLink, BusinessSwitcher, useBusiness } from "./business-context";
 import {
   AlertTriangle,
   BellRing,
@@ -61,7 +62,7 @@ type NavItem = {
   permission?: string;
 };
 
-const navGroups: { title: string; items: NavItem[] }[] = [
+export const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Command",
     items: [
@@ -124,7 +125,7 @@ function initials(name?: string) {
     .toUpperCase();
 }
 
-function hasAccess(
+export function hasAccess(
   permission: string | undefined,
   userPermissions: string[],
   globalAccess?: boolean
@@ -221,6 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { profile, ready, signOut } = useAuth();
+  const biz = useBusiness();
   const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -489,7 +491,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const visibleGroups = navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => hasAccess(item.permission, userPermissions, globalAccess))
+      items: group.items.filter((item) => hasAccess(item.permission, userPermissions, globalAccess) && biz.appAllowed(item.href))
     }))
     .filter((group) => group.items.length > 0);
 
@@ -667,7 +669,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <nav aria-label="You are here" className="min-w-0 text-sm">
                   <ol className="flex min-w-0 items-center">
                     <li className="shrink-0">
-                      <Link href="/" className="font-semibold text-ink hover:text-brand">Akoko</Link>
+                      <Link href="/" className="font-semibold text-ink hover:text-brand">{biz.active?.name ?? "Akoko"}</Link>
                     </li>
                     {crumbs.map((crumb, index) => (
                       <li key={crumb.href} className="flex min-w-0 items-center">
@@ -703,6 +705,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Search aria-hidden className="h-4 w-4" />
               </button>
 
+              <BusinessSwitcher />
+              <AppsLink />
               <InstallAppButton />
               <ThemeToggle />
               <NotificationBell />

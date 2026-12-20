@@ -1,6 +1,6 @@
 # Two businesses in one system: plan and architecture (20 December 2026)
 
-**Status: plan only. Nothing here is built.** It answers the owner's question: the poultry farm runs under Jokas, and the feed mill, soya, feed sales and egg sales run under Akoko Solutions (assumed from the voice note; please confirm the exact name). Each should keep its own finances, and after sign-in you should see the apps of the business you work in.
+**Status: Phase 1 is built (branch ui-kit-28) and stays OFF until the owner switches it on. Phases 2 and 3 are not built.** See section 9. It answers the owner's question: the poultry farm runs under Jokas, and the feed mill, soya, feed sales and egg sales run under Akoko Solutions (assumed from the voice note; please confirm the exact name). Each should keep its own finances, and after sign-in you should see the apps of the business you work in.
 
 ## 1. How the system works today
 
@@ -101,3 +101,28 @@ Phase 1 alone delivers what the owner described. The launcher and switcher can b
 6. Shared customers and suppliers, or a separate list for each business?
 7. Shared costs (vehicles, rent, electricity, managers): are they split, and how?
 8. Should the owner see one combined dashboard as well as each business on its own?
+
+## 9. Phase 1 as built
+
+**What the owner does (Settings > Separate businesses, owner only)**
+1. Make sure the two businesses exist under Finance > Settings > Companies, each with its branches and its people. That is the single place that says which branches and which people belong to which business. A person named on both works in both. The company with no names is the "main" one and takes every branch nobody else claimed.
+2. Switch "Separate businesses" on. Until then nothing changes for anybody.
+3. For each business, tick which apps it shows (default: all). This only hides apps from the launcher and menu; each person still only sees what their role allows.
+
+**What people see once it is on**
+- People who can work in more than one business: after sign-in, a "Which business?" page, then the app launcher for that business. A switcher at the top changes business at any time, and a grid button returns to the launcher. The owner also has "All businesses".
+- People who belong to one business: no extra page. They are limited to that business automatically.
+
+**What "limited to a business" means on the server**
+- One central rule in the data layer: lists, counts and reports of branch-bound records (poultry, feed, soya, egg sales, inventory, sales documents, maintenance, quality, HR staff, alerts, the audit trail and so on) are narrowed to the branches of the business. It applies to every screen at once, including ones that never had branch limits.
+- Shared by default, as agreed: customers, customer groups, products, people and their access, departments, markets and settings.
+- Finance keeps its own books switch. A business and a set of books are the same records, so they always agree.
+- The choice only ever narrows. A missing, old or wrong choice falls back to what the person may enter, so nobody is locked out and nobody sees more than before.
+- Email sent from Communications, and documents emailed from lists, go out under the name of the business the person is working in.
+
+**Known limits of Phase 1 (planned, not hidden)**
+- Letterhead artwork on printed documents is still the one company design. Per-business letterhead, logo and number prefixes come next.
+- Reads inside multi-step database transactions are not narrowed (they are almost all writes).
+- Writes are not blocked: forms only offer the branches of the chosen business, but the server does not yet refuse a write to the other business.
+- The business is not yet stamped on each audit entry; the entry's branch tells it.
+- Trading between the businesses (Phase 2) and the Both-businesses totals (Phase 3) are not built.

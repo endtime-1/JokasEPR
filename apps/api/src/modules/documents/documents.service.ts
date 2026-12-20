@@ -176,7 +176,7 @@ export class DocumentsService {
     this.need(user, type, "manage");
     const doc = await this.build(user, type, id);
     if (!body.to?.trim()) throw new BadRequestException("Enter the email address to send it to.");
-    const company = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
+    const company = { name: (user as { businessName?: string }).businessName || (await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } }))?.name || "" };
     const name = doc.toName || "";
     const text = body.message?.trim() || `Dear ${name || "Sir/Madam"},\n\nPlease find attached ${doc.label.toLowerCase()} ${doc.number}.\n\nThank you,\n${company?.name ?? ""}`;
     return this.comms.deliver(user.companyId, {

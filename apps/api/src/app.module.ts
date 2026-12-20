@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { SensitiveAccessInterceptor } from "./common/interceptors/sensitive-access.interceptor";
 import { ConfigModule } from "@nestjs/config";
@@ -32,6 +32,9 @@ import { PrismaModule } from "./modules/prisma/prisma.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { CommsModule } from "./modules/comms/comms.module";
 import { DocumentsModule } from "./modules/documents/documents.module";
+import { BusinessesModule } from "./modules/businesses/businesses.module";
+import { BusinessScopeInterceptor } from "./modules/businesses/business-scope.interceptor";
+import { businessContext } from "./common/business-scope";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { SalesModule } from "./modules/sales/sales.module";
 import { SettingsModule } from "./modules/settings/settings.module";
@@ -78,6 +81,7 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     NotificationsModule,
     CommsModule,
     DocumentsModule,
+    BusinessesModule,
     ReportsModule,
     SettingsModule,
     SyncModule,
@@ -93,6 +97,12 @@ import { UploadsModule } from "./modules/uploads/uploads.module";
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Writes a line to the access log when staff or payroll details are viewed (routes marked with @LogView).
     { provide: APP_INTERCEPTOR, useClass: SensitiveAccessInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: BusinessScopeInterceptor },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  // Every request gets an empty business store; the business interceptor fills it in once it knows who is asking.
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply((_req: unknown, _res: unknown, next: () => void) => businessContext.run({}, next)).forRoutes("*");
+  }
+}

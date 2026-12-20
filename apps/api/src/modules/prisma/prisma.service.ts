@@ -1,5 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { SHARED_MODELS, currentBranchScope, scopeWhere } from "../../common/business-scope";
+
+// Reads that are narrowed to the chosen business (see common/business-scope.ts).
+const BUSINESS_READ_OPS = new Set(["findMany", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy"]);
 
 // Models that carry companyId and whose queries must always be tenant-scoped.
 // Prisma 6 removed $use() middleware — we install a Proxy on each model delegate
@@ -73,6 +77,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async onModuleInit() {
     // Install the tenant guard first — it's pure JS Proxy setup with no DB call.
     this.installTenantGuard();
+    // Then the business filter, wrapped around it. It does nothing unless a request has chosen a business.
+    this.installBusinessScope();
 
     // Pre-warm the connection pool without blocking NestJS startup.
     // If MySQL is available this caches the connection; if not, we swallow the
@@ -88,6 +94,32 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleDestroy() {
     await this.$disconnect();
+  }
+
+  // Narrows reads of branch-bound records to the branches of the business a request is working in. Shared records (people,
+  // products, customers, settings) and the finance books, which have their own switch, are left alone. Writes are not touched,
+  // and neither are reads inside an interactive transaction (those use their own client).
+  private installBusinessScope() {
+    for (const model of Prisma.dmmf.datamodel.models) {
+      if (SHARED_MODELS.has(model.name) || model.name.startsWith("Fin")) continue;
+      const field = model.name === "Branch" ? { column: "id", nullable: false } : (() => { const f = model.fields.find((x) => x.name === "branchId" && x.kind === "scalar"); return f ? { column: "branchId", nullable: !f.isRequired } : null; })();
+      if (!field) continue;
+      const key = model.name.charAt(0).toLowerCase() + model.name.slice(1);
+      const delegate = (this as Record<string, unknown>)[key];
+      if (!delegate || typeof delegate !== "object") continue;
+      (this as Record<string, unknown>)[key] = new Proxy(delegate as object, {
+        get: (target: Record<string, unknown>, prop: string) => {
+          const val = target[prop];
+          if (typeof val !== "function") return val;
+          if (!BUSINESS_READ_OPS.has(prop)) return (val as (...a: unknown[]) => unknown).bind(target);
+          return (args: { where?: Record<string, unknown> } = {}) => {
+            const ids = currentBranchScope();
+            const next = ids ? { ...args, where: scopeWhere(args?.where, ids, field.column, field.nullable) } : args;
+            return (val as (...a: unknown[]) => unknown).call(target, next);
+          };
+        }
+      });
+    }
   }
 
   // Installs a lightweight Proxy on each tenant-scoped model delegate so that
