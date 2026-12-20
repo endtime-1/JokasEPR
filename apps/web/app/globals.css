@@ -323,3 +323,78 @@ textarea::placeholder {
     margin: 2cm;
   }
 }
+
+/* ── App launcher: 3D app icons, hero, entrance ─────────────────────────────────────────────── */
+.app-icon3d {
+  --ic-size: 84px;
+  position: relative;
+  width: var(--ic-size);
+  height: var(--ic-size);
+  border-radius: 28%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(150deg, var(--ic-from), var(--ic-to));
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 0.6) inset,
+    0 -7px 14px rgba(0, 0, 0, 0.2) inset,
+    0 12px 18px -8px var(--ic-to),
+    0 26px 30px -16px rgba(20, 12, 4, 0.4);
+  transform: perspective(520px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.28s ease;
+  will-change: transform;
+}
+.app-icon3d::before {            /* the glossy sheen across the top */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(255, 255, 255, 0) 52%);
+  pointer-events: none;
+}
+.app-icon3d::after {             /* a soft rim of light round the edge */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18) inset;
+  pointer-events: none;
+}
+.app-icon3d > svg {
+  width: 42%;
+  height: 42%;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.app-tile:hover .app-icon3d,
+.app-tile:focus-visible .app-icon3d {
+  transform: perspective(520px) translateY(-7px) scale(1.07) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 0.65) inset,
+    0 -7px 14px rgba(0, 0, 0, 0.2) inset,
+    0 20px 26px -8px var(--ic-to),
+    0 38px 36px -16px rgba(20, 12, 4, 0.5);
+}
+.app-tile:hover .app-icon3d > svg,
+.app-tile:focus-visible .app-icon3d > svg { transform: translateY(-2px) scale(1.08); }
+.app-tile:active .app-icon3d { transform: perspective(520px) translateY(-2px) scale(0.98); }
+
+@keyframes launcher-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.launcher-rise { animation: launcher-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+.launcher-hero {
+  background:
+    radial-gradient(120% 150% at 0% 0%, rgb(var(--c-brand) / 0.2) 0%, transparent 55%),
+    radial-gradient(90% 130% at 100% 0%, rgb(99 102 241 / 0.16) 0%, transparent 52%),
+    radial-gradient(80% 120% at 60% 120%, rgb(20 184 166 / 0.12) 0%, transparent 55%),
+    rgb(var(--c-surface));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-rise { animation: none; }
+  .app-icon3d, .app-icon3d > svg { transition: none; }
+  .app-tile:hover .app-icon3d, .app-tile:focus-visible .app-icon3d { transform: none; }
+}

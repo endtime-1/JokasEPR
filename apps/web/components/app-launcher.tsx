@@ -1,37 +1,54 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "./auth-context";
 import { useBusiness } from "./business-context";
 import { hasAccess, navGroups } from "./app-shell";
-import { PageHeader } from "./ui";
+import { LauncherView } from "./launcher-view";
+import { ApiEnvelope, apiFetch } from "../lib/api";
+import { greeting, pushRecent, readRecent } from "../lib/app-meta";
 
-/** Every app the person may open in the business they chose, as tiles. */
+/** Every app the person may open in the business they chose, as an app launcher. */
 export function AppLauncher() {
   const { profile } = useAuth();
   const biz = useBusiness();
+  const router = useRouter();
+  const [recent, setRecent] = useState<string[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => { setNow(new Date()); }, []);
+  useEffect(() => { setRecent(readRecent(profile?.id)); }, [profile?.id]);
+  useEffect(() => {
+    apiFetch<ApiEnvelope<{ count: number }>>("/notifications/unread-count", { quiet: true }).then((r) => setUnread(r.data.count ?? 0)).catch(() => undefined);
+  }, []);
+
   const perms = profile?.permissions ?? [];
-  const groups = navGroups
-    .map((g) => ({ ...g, items: g.items.filter((i) => hasAccess(i.permission, perms, profile?.hasGlobalAccess) && biz.appAllowed(i.href)) }))
-    .filter((g) => g.items.length > 0);
-  const where = biz.active?.name ?? (biz.activeId === "all" ? "All businesses" : "");
+  const groups = useMemo(
+    () => navGroups
+      .map((g) => ({
+        title: g.title,
+        items: g.items
+          .filter((i) => hasAccess(i.permission, perms, profile?.hasGlobalAccess) && biz.appAllowed(i.href))
+          .map((i) => ({ href: i.href, label: i.label, icon: i.icon, badge: i.href === "/notifications" ? unread : undefined }))
+      }))
+      .filter((g) => g.items.length > 0),
+    [profile?.permissions, profile?.hasGlobalAccess, biz.appAllowed, unread]
+  );
+  const first = profile?.fullName?.split(" ")[0];
+  const where = biz.active?.name ?? (biz.activeId === "all" ? "All businesses" : undefined);
   return (
-    <div>
-      <PageHeader kicker={where || "Apps"} title={where ? `${where} apps` : "Apps"} description="Open the app you want to work in." actions={biz.canSwitch ? <Link href="/choose-business" className="rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold hover:bg-field">Switch business</Link> : undefined} />
-      {groups.length === 0 && <p className="text-sm text-ink/60">No apps are shown for this business yet. Ask the owner.</p>}
-      {groups.map((g) => (
-        <section key={g.title} className="mb-7">
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-ink/45">{g.title}</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {g.items.map((i) => (
-              <Link key={i.href} href={i.href} className="flex items-center gap-3 rounded-2xl border border-line bg-white p-4 shadow-panel transition hover:border-brand hover:shadow-md">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><i.icon aria-hidden className="h-5 w-5" /></span>
-                <span className="font-semibold text-ink">{i.label}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
+    <LauncherView
+      greetingText={greeting(now?.getHours() ?? 12, first)}
+      dateText={now ? now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : " "}
+      businessName={where}
+      legalName={biz.active?.legalName}
+      groups={groups}
+      recent={recent}
+      canSwitch={biz.canSwitch}
+      onOpen={(href) => pushRecent(profile?.id, href)}
+      onGo={(href) => router.push(href)}
+    />
   );
 }
