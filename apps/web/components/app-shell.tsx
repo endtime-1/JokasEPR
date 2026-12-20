@@ -679,7 +679,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* ── Main content area ────────────────────────────────────────────── */}
-      <div className="min-w-0">
+      {/* The finance look (cleaner greys, thin borders, quiet tables) now covers every module, so the system reads as one product. The dark sidebar stays outside it. */}
+      <div data-surface="fin" className="min-w-0 bg-canvas text-ink">
         {/* Header */}
         <header className="sticky top-0 z-20 border-b border-line bg-surface/80 backdrop-blur-md">
           <div className="flex items-center justify-between gap-4 px-5 py-3.5 lg:px-8">
