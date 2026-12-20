@@ -46,7 +46,7 @@ function Tile({ app, index, onOpen, size = 76 }: { app: LauncherApp; index: numb
       onClick={() => onOpen(app.href)}
       onMouseMove={tilt}
       onMouseLeave={flat}
-      className="app-tile launcher-rise group flex min-h-[188px] flex-col items-center rounded-2xl border border-line/70 bg-field/60 px-3 pb-4 pt-5 text-center outline-none transition hover:border-brand/40 hover:bg-surface hover:shadow-card focus-visible:border-brand focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-brand"
+      className="app-tile launcher-rise group flex min-h-[188px] flex-col items-center rounded-2xl border border-line/60 bg-surface/75 px-3 pb-4 pt-5 text-center outline-none transition hover:border-brand/40 hover:bg-surface hover:shadow-card focus-visible:border-brand focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-brand"
       style={{ animationDelay: `${Math.min(index, 24) * 22}ms` }}
     >
       <span ref={icon} className="app-icon3d" style={{ ...iconStyle(app.href), ["--ic-size" as string]: `${size}px` }}>
@@ -73,6 +73,9 @@ function RecentChip({ app, onOpen }: { app: LauncherApp; onOpen: (href: string) 
 }
 
 /** The app launcher: greeting, search, recently opened, and every app as a 3D icon, grouped. */
+// one soft colour per group, blended into the panel behind it (r g b)
+const TINTS = ["99 102 241", "234 120 30", "20 184 166", "217 70 140"];
+
 export function LauncherView({ greetingText, dateText, businessName, legalName, groups, recent, canSwitch, onOpen, onGo }: Props) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -94,7 +97,7 @@ export function LauncherView({ greetingText, dateText, businessName, legalName, 
 
   let index = 0;
   return (
-    <div className="mx-auto max-w-[1240px]">
+    <div className="launcher-page relative isolate mx-auto max-w-[1240px]">
       <section className="launcher-hero relative overflow-hidden rounded-[28px] border border-line p-6 shadow-panel sm:p-9">
         <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 h-52 w-52 rounded-full bg-brand/20 blur-3xl" />
         <span aria-hidden className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-indigo-500/15 blur-3xl" />
@@ -145,11 +148,11 @@ export function LauncherView({ greetingText, dateText, businessName, legalName, 
         <p role="status" className="mt-12 text-center text-sm text-muted">No app matches &ldquo;{query}&rdquo;.</p>
       )}
 
-      {shown.map((g) => (
-        <section key={g.title} className="mt-6 rounded-[28px] border border-line bg-surface/70 p-4 shadow-soft sm:p-6" aria-label={g.title}>
+      {shown.map((g, gi) => (
+        <section key={g.title} className="launcher-panel mt-6 rounded-[28px] border border-line p-4 shadow-soft sm:p-6" style={{ ["--g" as string]: TINTS[gi % TINTS.length] }} aria-label={g.title}>
           <div className="mb-4 flex items-center gap-3">
             <h2 className="font-display text-lg font-bold tracking-tight text-ink">{g.title}</h2>
-            <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-bold text-brand">{g.items.length}</span>
+            <span className="launcher-count rounded-full px-2.5 py-0.5 text-xs font-bold">{g.items.length}</span>
           </div>
           <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${g.items.length === 8 ? "md:grid-cols-4 xl:grid-cols-8" : g.items.length === 6 ? "md:grid-cols-3 xl:grid-cols-6" : g.items.length === 4 ? "md:grid-cols-4" : "md:grid-cols-4 xl:grid-cols-6"}`}>
             {g.items.map((a) => <Tile key={a.href} app={a} index={index++} onOpen={onOpen} />)}

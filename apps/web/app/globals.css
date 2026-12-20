@@ -419,3 +419,27 @@ textarea::placeholder {
 }
 .login-float { animation: login-float 6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .login-float { animation: none; } }
+
+/* ── Launcher colour blending ── one mesh behind the whole page, each group panel tinted from it ─ */
+.launcher-page::before {
+  content: ""; position: absolute; z-index: -1; inset: -3rem -4rem; pointer-events: none;
+  background:
+    radial-gradient(38% 22% at 8% 6%, rgb(var(--c-brand) / 0.22), transparent 70%),
+    radial-gradient(34% 20% at 95% 14%, rgb(99 102 241 / 0.2), transparent 70%),
+    radial-gradient(40% 22% at 90% 42%, rgb(234 120 30 / 0.14), transparent 70%),
+    radial-gradient(38% 22% at 6% 55%, rgb(20 184 166 / 0.16), transparent 70%),
+    radial-gradient(40% 22% at 92% 78%, rgb(217 70 140 / 0.15), transparent 70%),
+    radial-gradient(40% 22% at 10% 96%, rgb(99 102 241 / 0.16), transparent 70%);
+  filter: blur(24px);
+}
+.launcher-panel {
+  background:
+    linear-gradient(135deg, rgb(var(--g) / 0.13) 0%, rgb(var(--g) / 0.04) 45%, transparent 75%),
+    rgb(var(--c-surface) / 0.72);
+  backdrop-filter: blur(10px);
+  border-color: rgb(var(--g) / 0.22);
+}
+.launcher-panel h2 { position: relative; padding-left: 14px; }
+.launcher-panel h2::before { content: ""; position: absolute; left: 0; top: 50%; width: 6px; height: 1.1em; border-radius: 3px; transform: translateY(-50%); background: rgb(var(--g)); }
+.launcher-count { background: rgb(var(--g) / 0.15); color: rgb(var(--g)); }
+[data-theme="dark"] .launcher-count { color: rgb(var(--c-ink)); }
