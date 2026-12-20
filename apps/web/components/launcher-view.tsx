@@ -29,7 +29,7 @@ function iconStyle(href: string): CSSProperties {
 }
 
 /** One app: a 3D icon that lifts and tilts toward the pointer, its name and what it is for. */
-function Tile({ app, index, onOpen, size = 84 }: { app: LauncherApp; index: number; onOpen: (href: string) => void; size?: number }) {
+function Tile({ app, index, onOpen, size = 76 }: { app: LauncherApp; index: number; onOpen: (href: string) => void; size?: number }) {
   const icon = useRef<HTMLSpanElement>(null);
   const look = lookFor(app.href);
   const tilt = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -46,7 +46,7 @@ function Tile({ app, index, onOpen, size = 84 }: { app: LauncherApp; index: numb
       onClick={() => onOpen(app.href)}
       onMouseMove={tilt}
       onMouseLeave={flat}
-      className="app-tile launcher-rise group flex flex-col items-center rounded-3xl px-2 pb-4 pt-5 text-center outline-none transition hover:bg-surface/80 hover:shadow-card focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-brand"
+      className="app-tile launcher-rise group flex min-h-[188px] flex-col items-center rounded-2xl border border-line/70 bg-field/60 px-3 pb-4 pt-5 text-center outline-none transition hover:border-brand/40 hover:bg-surface hover:shadow-card focus-visible:border-brand focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-brand"
       style={{ animationDelay: `${Math.min(index, 24) * 22}ms` }}
     >
       <span ref={icon} className="app-icon3d" style={{ ...iconStyle(app.href), ["--ic-size" as string]: `${size}px` }}>
@@ -58,15 +58,15 @@ function Tile({ app, index, onOpen, size = 84 }: { app: LauncherApp; index: numb
         )}
       </span>
       <span className="mt-4 text-[15px] font-bold leading-tight text-ink">{app.label}</span>
-      {look.blurb && <span className="mt-1 hidden max-w-[11rem] text-xs leading-snug text-muted sm:block">{look.blurb}</span>}
+      <span className="mt-1 line-clamp-2 max-w-[10.5rem] text-xs leading-snug text-muted">{look.blurb}</span>
     </Link>
   );
 }
 
 function RecentChip({ app, onOpen }: { app: LauncherApp; onOpen: (href: string) => void }) {
   return (
-    <Link href={app.href} onClick={() => onOpen(app.href)} className="app-tile flex items-center gap-3 rounded-2xl border border-line bg-surface py-2 pl-2 pr-4 shadow-soft outline-none transition hover:-translate-y-0.5 hover:shadow-card focus-visible:ring-2 focus-visible:ring-brand">
-      <span className="app-icon3d" style={{ ...iconStyle(app.href), ["--ic-size" as string]: "40px" }}><app.icon aria-hidden strokeWidth={1.9} /></span>
+    <Link href={app.href} onClick={() => onOpen(app.href)} className="app-tile flex items-center gap-2.5 rounded-xl border border-line bg-surface py-1.5 pl-1.5 pr-3.5 shadow-soft outline-none transition hover:-translate-y-0.5 hover:shadow-card focus-visible:ring-2 focus-visible:ring-brand">
+      <span className="app-icon3d" style={{ ...iconStyle(app.href), ["--ic-size" as string]: "34px" }}><app.icon aria-hidden strokeWidth={1.9} /></span>
       <span className="text-sm font-semibold text-ink">{app.label}</span>
     </Link>
   );
@@ -133,27 +133,25 @@ export function LauncherView({ greetingText, dateText, businessName, legalName, 
             <button onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-4 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-field hover:text-ink"><X aria-hidden className="h-4 w-4" /></button>
           )}
         </div>
+        {!q && recentApps.length > 0 && (
+          <div className="relative mt-5 flex flex-wrap items-center gap-2.5" aria-label="Recently opened">
+            <span className="mr-1 text-xs font-bold uppercase tracking-[0.14em] text-muted">Jump back in</span>
+            {recentApps.map((a) => <RecentChip key={a.href} app={a} onOpen={onOpen} />)}
+          </div>
+        )}
       </section>
-
-      {!q && recentApps.length > 0 && (
-        <section className="mt-8" aria-label="Recently opened">
-          <h2 className="mb-3 px-1 text-xs font-bold uppercase tracking-[0.14em] text-muted">Recently opened</h2>
-          <div className="flex flex-wrap gap-3">{recentApps.map((a) => <RecentChip key={a.href} app={a} onOpen={onOpen} />)}</div>
-        </section>
-      )}
 
       {shown.length === 0 && (
         <p role="status" className="mt-12 text-center text-sm text-muted">No app matches &ldquo;{query}&rdquo;.</p>
       )}
 
       {shown.map((g) => (
-        <section key={g.title} className="mt-9" aria-label={g.title}>
-          <div className="mb-1 flex items-center gap-3 px-1">
-            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-muted">{g.title}</h2>
-            <span className="h-px flex-1 bg-line" />
-            <span className="text-xs text-muted">{g.items.length}</span>
+        <section key={g.title} className="mt-6 rounded-[28px] border border-line bg-surface/70 p-4 shadow-soft sm:p-6" aria-label={g.title}>
+          <div className="mb-4 flex items-center gap-3">
+            <h2 className="font-display text-lg font-bold tracking-tight text-ink">{g.title}</h2>
+            <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-bold text-brand">{g.items.length}</span>
           </div>
-          <div className="grid grid-cols-2 gap-x-2 gap-y-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${g.items.length === 8 ? "md:grid-cols-4 xl:grid-cols-8" : g.items.length === 6 ? "md:grid-cols-3 xl:grid-cols-6" : g.items.length === 4 ? "md:grid-cols-4" : "md:grid-cols-4 xl:grid-cols-6"}`}>
             {g.items.map((a) => <Tile key={a.href} app={a} index={index++} onOpen={onOpen} />)}
           </div>
         </section>

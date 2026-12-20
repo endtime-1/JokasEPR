@@ -398,3 +398,24 @@ textarea::placeholder {
   .app-icon3d, .app-icon3d > svg { transition: none; }
   .app-tile:hover .app-icon3d, .app-tile:focus-visible .app-icon3d { transform: none; }
 }
+
+/* ── Sign-in page ────────────────────────────────────────────────────────────────────────────── */
+.login-brand {
+  background:
+    radial-gradient(70% 55% at 85% 8%, rgb(var(--c-brand) / 0.5) 0%, transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgb(99 102 241 / 0.32) 0%, transparent 60%),
+    radial-gradient(50% 40% at 55% 62%, rgb(20 184 166 / 0.16) 0%, transparent 60%),
+    linear-gradient(155deg, #1a130c 0%, #20150b 50%, #2b1808 100%);
+}
+.login-grid {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(80% 70% at 50% 50%, #000 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(80% 70% at 50% 50%, #000 30%, transparent 100%);
+}
+@keyframes login-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.login-float { animation: login-float 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .login-float { animation: none; } }
