@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useAppMenu } from "./app-menu-context";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
@@ -15,7 +16,7 @@ export type ModuleNavItem = {
 };
 export type ModuleNavGroup = { label: string; icon: LucideIcon; items: ModuleNavItem[] };
 
-function itemActive(pathname: string, item: ModuleNavItem) {
+export function itemActive(pathname: string, item: ModuleNavItem) {
   if (item.isActive) return item.isActive(pathname);
   if (item.exact) return pathname === item.href;
   return pathname === item.href || pathname.startsWith(item.href + "/");
@@ -28,6 +29,18 @@ function itemActive(pathname: string, item: ModuleNavItem) {
 export function ModuleNav({ groups, ariaLabel = "Sections" }: { groups: ModuleNavGroup[]; ariaLabel?: string }) {
   const pathname = usePathname() ?? "";
   const rowRef = useRef<HTMLDivElement>(null);
+  const menu = useAppMenu();
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  // The sections and which page is open: hand them to the sidebar again only when one of these really changes.
+  const sig = menu.railed ? JSON.stringify(groups.map((g) => [g.label, g.items.map((i) => [i.href, i.label, itemActive(pathname, i)])])) : "";
+  const register = menu.register;
+  const railed = menu.railed;
+  useEffect(() => {
+    if (!railed) return;
+    register(groupsRef.current);
+    return () => register(null);
+  }, [railed, sig, register]);
 
   // Prefer the most specific matching link (longest href) so "/x/items" beats the "/x" dashboard.
   let active = groups[0];
@@ -44,6 +57,9 @@ export function ModuleNav({ groups, ariaLabel = "Sections" }: { groups: ModuleNa
   useEffect(() => {
     rowRef.current?.querySelector<HTMLElement>("[data-active]")?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [pathname]);
+
+  // The sidebar carries these sections now: do not draw them a second time.
+  if (railed) return null;
 
   return (
     <div className="mb-6 space-y-3" data-no-print="">

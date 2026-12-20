@@ -10,6 +10,11 @@ import { ThemeToggle } from "./theme-toggle";
 import { InstallAppButton } from "./install-app-button";
 import { GlobalSearch } from "./global-search";
 import { AppsLink, BusinessSwitcher, useBusiness } from "./business-context";
+import { currentBusiness } from "../lib/business";
+import { AppMenuContext } from "./app-menu-context";
+import { AppRail } from "./app-rail";
+import { UserMenu } from "./user-menu";
+import type { ModuleNavGroup } from "./module-nav";
 import {
   AlertTriangle,
   BellRing,
@@ -223,6 +228,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { profile, ready, signOut } = useAuth();
   const biz = useBusiness();
+  // App view (separate businesses on): one app at a time. The sidebar lists only the open app and carries its own menu.
+  const appMode = biz.enabled;
+  const [menuGroups, setMenuGroups] = useState<ModuleNavGroup[] | null>(null);
+  const registerMenu = useCallback((g: ModuleNavGroup[] | null) => setMenuGroups(g), []);
+  // A business chosen in this tab means app view was on: wait for the business list before drawing, so the old menu never flashes.
+  const [hintOn] = useState(() => currentBusiness() !== null);
+  // A page in an app with menus gets a moment to hand its menu over; if it never does, the sidebar is left out.
+  const [railWait, setRailWait] = useState(true);
+  useEffect(() => {
+    setRailWait(true);
+    const t = setTimeout(() => setRailWait(false), 800);
+    return () => clearTimeout(t);
+  }, [pathname]);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -440,7 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   ) : null;
 
-  if (!ready) {
+  if (!ready || (hintOn && !biz.ready)) {
     return (
       <>
         {apiDownBannerEl}
@@ -496,6 +514,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .filter((group) => group.items.length > 0);
 
   const allNavHrefs = visibleGroups.flatMap((g) => g.items.map((i) => i.href));
+
+  // Apps whose pages draw a section menu: their sidebar space is kept from the first paint so the page does not jump.
+  const RAIL_APPS = ["/poultry", "/inventory", "/feed-production", "/soya-processing", "/market-planning", "/maintenance", "/sales", "/procurement", "/quality", "/hr"];
+  const inRailApp = RAIL_APPS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const openApp = allItemsFor(pathname);
+  const showSidebar = !appMode || (!!openApp && (!!menuGroups?.length || (inRailApp && railWait)));
+
+  function allItemsFor(path: string) {
+    let best: NavItem | undefined;
+    for (const item of navGroups.flatMap((g) => g.items)) {
+      if ((path === item.href || path.startsWith(`${item.href}/`)) && (!best || item.href.length > best.href.length)) best = item;
+    }
+    return best;
+  }
 
   const renderNav = (onNavigate?: () => void) => (
     <nav aria-label="Main navigation" className="space-y-0.5">
@@ -573,7 +605,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Nav */}
       <div data-nav-scroll="" className="relative flex-1 overflow-y-auto">
-        {renderNav(onNavigate)}
+        {appMode && openApp ? <AppRail title={openApp.label} icon={openApp.icon} groups={menuGroups ?? (inRailApp && railWait ? null : [])} pathname={pathname} onNavigate={onNavigate} /> : renderNav(onNavigate)}
         <div className="pointer-events-none sticky bottom-0 h-8 bg-gradient-to-t from-sidebar to-transparent" />
       </div>
 
@@ -610,17 +642,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <div className="min-h-screen bg-canvas text-ink lg:grid lg:grid-cols-[300px_1fr]">
+      <AppMenuContext.Provider value={{ railed: appMode, groups: menuGroups, register: registerMenu }}>
+      <div className={`min-h-screen bg-canvas text-ink ${showSidebar ? "lg:grid lg:grid-cols-[300px_1fr]" : ""}`}>
       {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden"
+      {showSidebar && <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden"
         style={{ background: "rgb(var(--c-sidebar))" }}>
         <div className="relative flex h-full flex-col px-5 py-6">
           {sidebarContent()}
         </div>
-      </aside>
+      </aside>}
 
       {/* ── Mobile sidebar overlay ──────────────────────────────────────── */}
-      {mobileOpen && (
+      {showSidebar && mobileOpen && (
         <>
           <div
             className="fixed inset-0 z-40 animate-fade-in bg-black/50 backdrop-blur-sm lg:hidden"
@@ -652,14 +685,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between gap-4 px-5 py-3.5 lg:px-8">
             <div className="flex items-center gap-3">
               {/* Hamburger — mobile only */}
-              <button
+              {showSidebar && <button
                 className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white text-ink/60 shadow-sm transition hover:bg-field hover:text-ink lg:hidden"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open navigation menu"
                 aria-expanded={mobileOpen}
               >
                 <Menu aria-hidden className="h-4 w-4" />
-              </button>
+              </button>}
 
               {/* Breadcrumb — desktop */}
               <div className="hidden items-center gap-2.5 lg:flex">
@@ -710,6 +743,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <InstallAppButton />
               <ThemeToggle />
               <NotificationBell />
+              {appMode && <UserMenu />}
             </div>
           </div>
         </header>
@@ -750,6 +784,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
     </div>
+    </AppMenuContext.Provider>
     </>
   );
 }
