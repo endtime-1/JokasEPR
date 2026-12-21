@@ -601,14 +601,14 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        {kicker && <p className="app-kicker">{kicker}</p>}
+        {kicker && <p className="app-kicker flex items-center gap-1.5"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />{kicker}</p>}
         <h1
-          className={`font-bold tracking-tight text-ink ${kicker ? "mt-1 text-2xl" : "text-2xl"}`}
+          className={`font-display font-extrabold tracking-tight text-ink ${kicker ? "mt-1.5 text-[26px] leading-tight" : "text-[26px] leading-tight"}`}
         >
           {title}
         </h1>
         {description && (
-          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink/60">{description}</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink/55">{description}</p>
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
