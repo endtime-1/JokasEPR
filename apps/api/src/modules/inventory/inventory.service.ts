@@ -1306,7 +1306,8 @@ export class InventoryService {
   }
 
   private async requireItem(companyId: string, warehouseId: string, productId: string) {
-    const item = await this.prisma.inventoryItem.findFirst({ where: { companyId, warehouseId, productId, deletedAt: null } });
+    // Looked up by exact warehouse and product, so a transfer approved from the receiving business still finds the sender’s stock.
+    const item = await acrossBusinesses(() => this.prisma.inventoryItem.findFirst({ where: { companyId, warehouseId, productId, deletedAt: null } }));
     if (!item) throw new NotFoundException("Inventory item was not found.");
     return item;
   }
