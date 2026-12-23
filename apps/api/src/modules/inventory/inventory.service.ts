@@ -1,3 +1,4 @@
+import { acrossBusinesses, currentBranchScope } from "../../common/business-scope";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { AuthenticatedUser } from "@jokas/shared";
 import { Prisma } from "@prisma/client";
@@ -303,7 +304,7 @@ export class InventoryService {
 
   async approveTransfer(user: AuthenticatedUser, id: string, dto: ApproveTransferDto, context: RequestContext) {
     if (!user.permissions.includes("inventory.manage")) throw new ForbiddenException("You cannot approve stock transfers.");
-    const transfer = await this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } });
+    const transfer = await acrossBusinesses(() => this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } }));
     if (!transfer) throw new NotFoundException("Stock transfer was not found.");
     this.assertWarehouseAccess(user, transfer.fromWarehouseId);
     if (transfer.status !== "PENDING_APPROVAL") throw new BadRequestException(`This transfer is ${transfer.status.toLowerCase().replace(/_/g, " ")} — only pending transfers can be approved.`);
@@ -329,7 +330,7 @@ export class InventoryService {
 
   async rejectTransfer(user: AuthenticatedUser, id: string, dto: RejectTransferDto, context: RequestContext) {
     if (!user.permissions.includes("inventory.manage")) throw new ForbiddenException("You cannot reject stock transfers.");
-    const transfer = await this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } });
+    const transfer = await acrossBusinesses(() => this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } }));
     if (!transfer) throw new NotFoundException("Stock transfer was not found.");
     this.assertWarehouseAccess(user, transfer.fromWarehouseId);
     if (transfer.status !== "PENDING_APPROVAL") throw new BadRequestException(`This transfer is ${transfer.status.toLowerCase().replace(/_/g, " ")} — only pending transfers can be rejected.`);
@@ -343,7 +344,7 @@ export class InventoryService {
   }
 
   async receiveTransfer(user: AuthenticatedUser, id: string, dto: ReceiveTransferDto, context: RequestContext) {
-    const transfer = await this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } });
+    const transfer = await acrossBusinesses(() => this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } }));
     if (!transfer) throw new NotFoundException("Stock transfer was not found.");
     this.assertWarehouseAccess(user, transfer.toWarehouseId);
     if (transfer.status !== "IN_TRANSIT") throw new BadRequestException(`This transfer is ${transfer.status.toLowerCase().replace(/_/g, " ")} — only in-transit transfers can be received.`);
@@ -377,7 +378,7 @@ export class InventoryService {
   }
 
   async cancelTransfer(user: AuthenticatedUser, id: string, context: RequestContext) {
-    const transfer = await this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } });
+    const transfer = await acrossBusinesses(() => this.prisma.stockTransfer.findFirst({ where: { companyId: user.companyId, id, deletedAt: null } }));
     if (!transfer) throw new NotFoundException("Stock transfer was not found.");
     this.assertWarehouseAccess(user, transfer.fromWarehouseId);
     if (!["DRAFT", "PENDING_APPROVAL"].includes(transfer.status)) throw new BadRequestException("Only a draft or pending transfer can be cancelled — once stock is in transit it must be received.");
@@ -405,7 +406,12 @@ export class InventoryService {
     if (!user.hasGlobalAccess && user.warehouseIds.length > 0) {
       scope.AND = [{ OR: [{ fromWarehouseId: { in: user.warehouseIds } }, { toWarehouseId: { in: user.warehouseIds } }] }];
     }
-    const data = await this.prisma.stockTransfer.findMany({
+    // In a business view a transfer belongs to the business that sends it and to the one that receives it.
+    const mine = currentBranchScope();
+    if (mine) {
+      scope.AND = [...(Array.isArray(scope.AND) ? scope.AND : scope.AND ? [scope.AND] : []), { OR: [{ branchId: { in: mine } }, { fromWarehouse: { branchId: { in: mine } } }, { toWarehouse: { branchId: { in: mine } } }] }];
+    }
+    const data = await acrossBusinesses(() => this.prisma.stockTransfer.findMany({
       where: scope,
       orderBy: { createdAt: "desc" },
       take: Math.min(query.take ?? 100, 300),
@@ -415,7 +421,7 @@ export class InventoryService {
         toWarehouse: { select: { code: true, name: true, branch: { select: { name: true } } } },
         discrepancies: { where: { deletedAt: null }, select: { id: true, status: true, differenceQuantity: true } },
       },
-    });
+    }));
     return { data };
   }
 
@@ -1306,7 +1312,8 @@ export class InventoryService {
   }
 
   private async getWarehouse(companyId: string, warehouseId: string) {
-    const warehouse = await this.prisma.warehouse.findFirst({ where: { companyId, id: warehouseId, deletedAt: null } });
+    // A transfer between businesses (eggs from Jokas to Akoko) names a warehouse in the other business: look it up whole.
+    const warehouse = await acrossBusinesses(() => this.prisma.warehouse.findFirst({ where: { companyId, id: warehouseId, deletedAt: null } }));
     if (!warehouse) throw new NotFoundException("Warehouse was not found.");
     return warehouse;
   }

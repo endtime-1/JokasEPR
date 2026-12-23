@@ -29,3 +29,11 @@ export function scopeWhere(where: Record<string, unknown> | undefined, branchIds
   const and = Array.isArray(own.AND) ? own.AND : own.AND ? [own.AND] : [];
   return { ...own, AND: [...and, cond] };
 }
+
+/**
+ * Run a lookup without the business narrowing. For the few places where work really does cross from one business to the
+ * other, such as eggs sent from Jokas to Akoko: the receiving side must be able to see the transfer and its own warehouse.
+ */
+export function acrossBusinesses<T>(fn: () => Promise<T>): Promise<T> {
+  return businessContext.run({}, fn);
+}
