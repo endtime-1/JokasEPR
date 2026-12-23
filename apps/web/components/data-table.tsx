@@ -20,6 +20,10 @@ type Column<T> = {
   csv?: (row: T) => string | number | null | undefined;
 };
 
+// Dates, references, figures and statuses stay on one line so a row reads straight across; names and addresses may wrap.
+const SHORT_KEY = /(date|time|ref|number|code|status|qty|quantity|amount|total|price|cost|balance|stage|type|^no$|^id$)/i;
+const keepOnOneLine = (col: { key: string; align?: string }) => col.align === "right" || SHORT_KEY.test(col.key);
+
 const dateMs = (v: unknown): number => {
   if (v == null) return 0;
   const t = Date.parse(String(v));
@@ -237,7 +241,7 @@ export function DataTable<T extends Record<string, unknown>>({
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-4 py-3 font-semibold ${col.align === "right" ? "text-right" : ""} ${
+                  className={`whitespace-nowrap px-4 py-3 font-semibold ${col.align === "right" ? "text-right" : ""} ${
                     col.sortable !== false && !isServerPaged ? "select-none hover:bg-field/80" : ""
                   } ${col.key === "actions" ? "sticky right-0 z-10 border-l border-line bg-field" : ""}`}
                   aria-sort={
@@ -310,10 +314,10 @@ export function DataTable<T extends Record<string, unknown>>({
                   key={i}
                   className="border-t border-line/60 transition-colors hover:bg-field/60"
                 >
-                  {columns.map((col) => (
+                  {columns.map((col, ci) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3.5 align-top text-ink/80 ${col.align === "right" ? "text-right tabular-nums" : ""} ${
+                      className={`px-4 py-3.5 align-top ${ci === 0 ? "font-medium text-ink" : "text-ink/80"} ${keepOnOneLine(col) ? "whitespace-nowrap" : ""} ${col.align === "right" ? "text-right tabular-nums" : ""} ${
                         col.key === "actions" ? "sticky right-0 z-10 border-l border-line bg-surface" : ""
                       }`}
                     >
